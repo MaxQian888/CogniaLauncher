@@ -1722,7 +1722,7 @@ describe('useWsl', () => {
 
   it('polls backup schedules and updates next run after a due backup', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-03-29T09:00:00.000Z'));
+    jest.setSystemTime(Date.parse('2026-03-29T09:00:00.000Z'));
 
     mockWslBackupDistro.mockResolvedValue({
       fileName: 'Ubuntu-2026-03-29.tar',
@@ -1770,7 +1770,7 @@ describe('useWsl', () => {
 
   it('runs missed backup detection immediately on mount', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-03-29T09:00:00.000Z'));
+    jest.setSystemTime(Date.parse('2026-03-29T09:00:00.000Z'));
 
     mockWslBackupDistro.mockResolvedValue({
       fileName: 'Ubuntu-2026-03-29.tar',
@@ -1806,7 +1806,7 @@ describe('useWsl', () => {
 
   it('cleans up stale backups beyond retention after a scheduled backup succeeds', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-03-29T09:00:00.000Z'));
+    jest.setSystemTime(Date.parse('2026-03-29T09:00:00.000Z'));
 
     mockWslBackupDistro.mockResolvedValue({
       fileName: 'Ubuntu-new.tar',

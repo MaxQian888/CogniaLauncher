@@ -196,6 +196,7 @@ describe("CustomizeDialog", () => {
       <CustomizeDialog open={true} onOpenChange={jest.fn()} />,
     );
 
+    expect(screen.getByTestId("dashboard-style-presets-summary")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-style-preset-balanced-workbench")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-style-preset-focus-flow")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-style-preset-analytics-deck")).toBeInTheDocument();

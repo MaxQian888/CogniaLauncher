@@ -13,6 +13,6 @@
   },
   "devDependencies": {
     "@extism/js-pdk": "^1.1.1",
-    "esbuild": "^0.20.0"
+    "esbuild": "^0.28.0"
   }
 }

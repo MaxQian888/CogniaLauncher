@@ -21,7 +21,7 @@ import { useSettings } from '@/hooks/settings/use-settings';
 import { useDashboardInsights } from '@/hooks/dashboard/use-dashboard-insights';
 import { useAppInit } from '@/hooks/desktop/use-app-init';
 import { useLocale } from '@/components/providers/locale-provider';
-import { DASHBOARD_STYLE_PRESETS, useDashboardStore } from '@/lib/stores/dashboard';
+import { DASHBOARD_STYLE_PRESETS, useDashboardStore, type WidgetType } from '@/lib/stores/dashboard';
 import { DashboardStatusBadge } from '@/components/dashboard/dashboard-primitives';
 import { isTauri } from '@/lib/tauri';
 import {
@@ -35,6 +35,31 @@ const DEFAULT_STARTUP_SCAN_FLAGS = {
   scanEnvironments: true,
   scanPackages: true,
 } as const;
+
+const PRIORITY_ACTION_TYPES: WidgetType[] = [
+  "quick-search",
+  "quick-actions",
+];
+
+const PRIORITY_SUPPORT_TYPES: WidgetType[] = [
+  "attention-center",
+  "health-check",
+  "updates-available",
+  "welcome",
+];
+
+const ANALYTICS_LEAD_TYPES: WidgetType[] = [
+  "workspace-trends",
+];
+
+const ANALYTICS_SUPPORT_TYPES: WidgetType[] = [
+  "provider-health-matrix",
+  "activity-timeline",
+  "download-stats",
+  "environment-chart",
+  "package-chart",
+  "cache-usage",
+];
 
 function resolveStartupScanFlags(config: Record<string, string> | null | undefined) {
   const readFlag = (
@@ -81,7 +106,14 @@ async function yieldToBrowser() {
 }
 
 export default function DashboardPage() {
-  const { environments, fetchEnvironments, loading: envsLoading, error: envsError } = useEnvironments();
+  const {
+    environments,
+    fetchEnvironments,
+    loading: envsLoading,
+    error: envsError,
+    startupFollowUp: envStartupFollowUp,
+    runStartupFollowUpScan: runEnvironmentStartupFollowUpScan,
+  } = useEnvironments();
   const {
     installedPackages,
     fetchInstalledPackages,
@@ -89,6 +121,8 @@ export default function DashboardPage() {
     providers,
     loading: pkgsLoading,
     error: pkgsError,
+    startupFollowUp: pkgStartupFollowUp,
+    runStartupFollowUpScan: runPackageStartupFollowUpScan,
   } = usePackages();
   const {
     config,
@@ -172,15 +206,15 @@ export default function DashboardPage() {
 
       // Phase 3: heavy scans (subprocess-intensive, run after UI is interactive).
       // Keep them serialized so startup does not trigger both global scans at once.
-      if (startupFlags.scanEnvironments) {
-        await yieldToBrowser();
-        await fetchEnvironments();
-      }
+      await yieldToBrowser();
+      await runEnvironmentStartupFollowUpScan({
+        enabled: startupFlags.scanEnvironments,
+      });
 
-      if (startupFlags.scanPackages) {
-        await yieldToBrowser();
-        await fetchInstalledPackages();
-      }
+      await yieldToBrowser();
+      await runPackageStartupFollowUpScan({
+        enabled: startupFlags.scanPackages,
+      });
 
       if (!cancelled) {
         setLastRefreshed(new Date());
@@ -192,7 +226,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [fetchEnvironments, fetchInstalledPackages, isStartupReady, startupConfig]);
+  }, [isStartupReady, runEnvironmentStartupFollowUpScan, runPackageStartupFollowUpScan, startupConfig]);
 
   const scheduleCacheInfoRefresh = useCallback(() => {
     if (!isTauri()) return;
@@ -228,8 +262,8 @@ export default function DashboardPage() {
     setDismissedErrorSignature(null);
     try {
       await Promise.all([
-        fetchEnvironments(true),
-        fetchInstalledPackages(undefined, true),
+        runEnvironmentStartupFollowUpScan({ enabled: true, force: true }),
+        runPackageStartupFollowUpScan({ enabled: true, force: true }),
         fetchProviders(),
         fetchCacheInfo(),
         fetchPlatformInfo(),
@@ -238,7 +272,13 @@ export default function DashboardPage() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [fetchEnvironments, fetchInstalledPackages, fetchProviders, fetchCacheInfo, fetchPlatformInfo]);
+  }, [
+    fetchProviders,
+    fetchCacheInfo,
+    fetchPlatformInfo,
+    runEnvironmentStartupFollowUpScan,
+    runPackageStartupFollowUpScan,
+  ]);
 
   const handleToggleEditMode = useCallback(() => {
     const next = !isEditMode;
@@ -290,23 +330,38 @@ export default function DashboardPage() {
     ? t('dashboard.lastUpdated', { time: lastRefreshed.toLocaleTimeString() })
     : null;
 
-  const isLoading = envsLoading || pkgsLoading || settingsLoading;
+  const envFollowUpLoading = envStartupFollowUp.phase === 'pending';
+  const pkgFollowUpLoading = pkgStartupFollowUp.phase === 'pending';
+  const envFollowUpError = envStartupFollowUp.phase === 'failed' ? envStartupFollowUp.error : null;
+  const pkgFollowUpError = pkgStartupFollowUp.phase === 'failed' ? pkgStartupFollowUp.error : null;
+  const isLoading = envsLoading || pkgsLoading || settingsLoading || envFollowUpLoading || pkgFollowUpLoading;
   const isPresetDiverged = hasActiveStylePresetDiverged();
   const activeStylePresetLabel = activeStylePresetId === 'custom'
     ? t('dashboard.stylePresets.custom.title')
     : t(DASHBOARD_STYLE_PRESETS[activeStylePresetId].titleKey);
+  const headerMeta = (
+    <>
+      <DashboardStatusBadge tone="muted">{activeStylePresetLabel}</DashboardStatusBadge>
+      {isPresetDiverged ? (
+        <DashboardStatusBadge tone="warning">
+          {t('dashboard.stylePresets.diverged')}
+        </DashboardStatusBadge>
+      ) : null}
+      {lastRefreshedText ? <span>{lastRefreshedText}</span> : null}
+    </>
+  );
   const sectionStates = [
     {
       id: 'environments',
       label: t('dashboard.overview.sections.environments'),
-      isLoading: (envsLoading && environments.length === 0) || envScanBlockedByStartup,
-      error: envsError,
+      isLoading: (envsLoading && environments.length === 0) || envScanBlockedByStartup || envFollowUpLoading,
+      error: envsError || envFollowUpError,
     },
     {
       id: 'packages',
       label: t('dashboard.overview.sections.packages'),
-      isLoading: (pkgsLoading && installedPackages.length === 0) || packageScanBlockedByStartup,
-      error: pkgsError,
+      isLoading: (pkgsLoading && installedPackages.length === 0) || packageScanBlockedByStartup || pkgFollowUpLoading,
+      error: pkgsError || pkgFollowUpError,
     },
     {
       id: 'system',
@@ -333,128 +388,159 @@ export default function DashboardPage() {
     : pendingSections.length > 0 || isRefreshing
       ? <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
       : <CheckCircle2 className="h-4 w-4" />;
+  const widgetGridProps = {
+    environments,
+    packages: installedPackages,
+    providers,
+    cacheInfo,
+    platformInfo,
+    cogniaDir,
+    isLoading,
+    onRefreshAll: handleRefreshAll,
+    isRefreshing,
+    feedback: {
+      environments: {
+        isLoading: envsLoading || envFollowUpLoading,
+        error: envsError || envFollowUpError,
+      },
+      packages: {
+        isLoading: pkgsLoading || pkgFollowUpLoading,
+        error: pkgsError || pkgFollowUpError,
+      },
+      settings: { isLoading: settingsLoading, error: settingsError },
+    },
+    insights,
+  } as const;
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="space-y-5 p-4 md:space-y-6 md:p-6">
-        {/* Header with Customize Controls */}
-        <div className="space-y-4 rounded-3xl border bg-card/60 p-4 shadow-sm backdrop-blur-sm md:p-5">
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+      <div
+        className="dashboard-workbench space-y-5 p-4 md:space-y-6 md:p-6"
+        data-testid="dashboard-workbench-root"
+      >
+        <section data-testid="dashboard-zone-header" aria-label="dashboard-workbench-header">
+          {/* Header with Customize Controls */}
+          <div className="space-y-4 rounded-3xl border bg-card/60 p-4 shadow-sm backdrop-blur-sm md:p-5">
             <PageHeader
               title={t('dashboard.title')}
               description={t('dashboard.description')}
-            />
-            <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-start xl:justify-end">
-              <div
-                className="flex items-center gap-1 rounded-full border border-border/70 bg-background/80 p-1"
-                data-testid="dashboard-analytics-controls"
-              >
-                <Button
-                  variant={visualContext.range === "7d" ? "default" : "ghost"}
-                  size="sm"
-                  className="h-7 rounded-full px-2.5 text-xs"
-                  onClick={() => handleSetRange("7d")}
-                  data-testid="dashboard-analytics-range-7d"
+              meta={headerMeta}
+              actions={(
+                <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-start xl:justify-end">
+                <div
+                  className="flex items-center gap-1 rounded-full border border-border/70 bg-background/80 p-1"
+                  data-testid="dashboard-analytics-controls"
                 >
-                  7d
+                  <Button
+                    variant={visualContext.range === "7d" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 rounded-full px-2.5 text-xs"
+                    onClick={() => handleSetRange("7d")}
+                    data-testid="dashboard-analytics-range-7d"
+                  >
+                    7d
+                  </Button>
+                  <Button
+                    variant={visualContext.range === "30d" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 rounded-full px-2.5 text-xs"
+                    onClick={() => handleSetRange("30d")}
+                    data-testid="dashboard-analytics-range-30d"
+                  >
+                    30d
+                  </Button>
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-between gap-2 sm:w-auto"
+                      data-testid="dashboard-style-preset-trigger"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4" />
+                        <span>{activeStylePresetLabel}</span>
+                      </span>
+                      {isPresetDiverged && (
+                        <DashboardStatusBadge tone="warning">
+                          {t('dashboard.stylePresets.diverged')}
+                        </DashboardStatusBadge>
+                      )}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel>{t('dashboard.stylePresets.currentLabel')}</DropdownMenuLabel>
+                    {Object.values(DASHBOARD_STYLE_PRESETS).map((preset) => (
+                      <DropdownMenuItem
+                        key={preset.id}
+                        onClick={() => handleApplyStylePreset(preset.id)}
+                        className="flex items-start justify-between gap-3"
+                        data-testid={`dashboard-style-preset-option-${preset.id}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium">{t(preset.titleKey)}</div>
+                          <div className="text-xs text-muted-foreground">{t(preset.descriptionKey)}</div>
+                        </div>
+                        {activeStylePresetId === preset.id && !isPresetDiverged ? (
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 text-primary" />
+                        ) : null}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={handleOpenCustomize}>
+                      {t('dashboard.stylePresets.customizeShortcut')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRefreshAll}
+                  disabled={isRefreshing}
+                  className="w-full gap-2 sm:w-auto"
+                  data-testid="dashboard-header-refresh"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                  <span>{t('dashboard.quickActions.refreshAll')}</span>
                 </Button>
                 <Button
-                  variant={visualContext.range === "30d" ? "default" : "ghost"}
+                  variant={isEditMode ? 'default' : 'outline'}
                   size="sm"
-                  className="h-7 rounded-full px-2.5 text-xs"
-                  onClick={() => handleSetRange("30d")}
-                  data-testid="dashboard-analytics-range-30d"
+                  onClick={handleToggleEditMode}
+                  className="w-full gap-2 sm:w-auto"
+                  data-testid="dashboard-header-edit-mode"
                 >
-                  30d
+                  {isEditMode ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      <span>{t('dashboard.widgets.doneEditing')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="h-4 w-4" />
+                      <span>{t('dashboard.widgets.editLayout')}</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenCustomize}
+                  className="w-full gap-2 sm:w-auto"
+                  data-hint="dashboard-customize"
+                  data-testid="dashboard-header-customize"
+                >
+                  <Settings2 className="h-4 w-4" />
+                  <span>{t('dashboard.widgets.customize')}</span>
                 </Button>
               </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full justify-between gap-2 sm:w-auto"
-                    data-testid="dashboard-style-preset-trigger"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Sparkles className="h-4 w-4" />
-                      <span>{activeStylePresetLabel}</span>
-                    </span>
-                    {isPresetDiverged && (
-                      <DashboardStatusBadge tone="warning">
-                        {t('dashboard.stylePresets.diverged')}
-                      </DashboardStatusBadge>
-                    )}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <DropdownMenuLabel>{t('dashboard.stylePresets.currentLabel')}</DropdownMenuLabel>
-                  {Object.values(DASHBOARD_STYLE_PRESETS).map((preset) => (
-                    <DropdownMenuItem
-                      key={preset.id}
-                      onClick={() => handleApplyStylePreset(preset.id)}
-                      className="flex items-start justify-between gap-3"
-                      data-testid={`dashboard-style-preset-option-${preset.id}`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium">{t(preset.titleKey)}</div>
-                        <div className="text-xs text-muted-foreground">{t(preset.descriptionKey)}</div>
-                      </div>
-                      {activeStylePresetId === preset.id && !isPresetDiverged ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-primary" />
-                      ) : null}
-                    </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleOpenCustomize}>
-                    {t('dashboard.stylePresets.customizeShortcut')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRefreshAll}
-                disabled={isRefreshing}
-                className="w-full gap-2 sm:w-auto"
-                data-testid="dashboard-header-refresh"
-              >
-                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>{t('dashboard.quickActions.refreshAll')}</span>
-              </Button>
-              <Button
-                variant={isEditMode ? 'default' : 'outline'}
-                size="sm"
-                onClick={handleToggleEditMode}
-                className="w-full gap-2 sm:w-auto"
-                data-testid="dashboard-header-edit-mode"
-              >
-                {isEditMode ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    <span>{t('dashboard.widgets.doneEditing')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Pencil className="h-4 w-4" />
-                    <span>{t('dashboard.widgets.editLayout')}</span>
-                  </>
-                )}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleOpenCustomize}
-                className="w-full gap-2 sm:w-auto"
-                data-hint="dashboard-customize"
-                data-testid="dashboard-header-customize"
-              >
-                <Settings2 className="h-4 w-4" />
-                <span>{t('dashboard.widgets.customize')}</span>
-              </Button>
-            </div>
+              )}
+            />
           </div>
+        </section>
 
+        <section data-testid="dashboard-zone-summary" aria-label="dashboard-workbench-summary">
           <Alert
             data-testid="dashboard-workspace-status"
             variant={degradedSections.length > 0 ? 'destructive' : 'default'}
@@ -481,57 +567,132 @@ export default function DashboardPage() {
               )}
             </AlertDescription>
           </Alert>
-        </div>
+          {!isEditMode ? (
+            <WidgetGrid
+              {...widgetGridProps}
+              homeZone="summary"
+              forceReadOnly={true}
+            />
+          ) : null}
+        </section>
 
-        {/* Error Banner */}
-        {activeError && (
-          <Alert variant="destructive" className="border-destructive/50 bg-destructive/5">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription className="flex items-center gap-2">
-              <span className="flex-1">{activeError}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t('common.close')}
-                onClick={() => setDismissedErrorSignature(errorSignature)}
-                className="h-6 w-6 text-destructive/70 hover:text-destructive"
+        <section data-testid="dashboard-zone-priority" aria-label="dashboard-workbench-priority" className="space-y-5">
+          {/* Error Banner */}
+          {activeError && (
+            <Alert variant="destructive" className="border-destructive/50 bg-destructive/5">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription className="flex items-center gap-2">
+                <span className="flex-1">{activeError}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('common.close')}
+                  onClick={() => setDismissedErrorSignature(errorSignature)}
+                  className="h-6 w-6 text-destructive/70 hover:text-destructive"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Edit Mode Banner */}
+          {isEditMode && (
+            <Alert
+              data-testid="dashboard-edit-mode-banner"
+              className="border-dashed border-primary/50 bg-primary/5 text-primary"
+            >
+              <Pencil className="h-4 w-4" />
+              <AlertDescription>{t('dashboard.widgets.editModeHint')}</AlertDescription>
+            </Alert>
+          )}
+          {!isEditMode ? (
+            <div
+              data-testid="dashboard-priority-deck"
+              className="dashboard-priority-deck space-y-4 xl:space-y-0"
+            >
+              <div
+                data-testid="dashboard-priority-actions"
+                className="dashboard-priority-actions rounded-3xl border border-border/70 bg-card/50 p-3 md:p-4"
               >
-                <X className="h-4 w-4" />
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
+                <WidgetGrid
+                  {...widgetGridProps}
+                  homeZone="priority"
+                  homeTypes={PRIORITY_ACTION_TYPES}
+                  forceReadOnly={true}
+                />
+              </div>
+              <div
+                data-testid="dashboard-priority-support"
+                className="dashboard-priority-support rounded-3xl border border-border/60 bg-card/35 p-3 md:p-4"
+              >
+                <WidgetGrid
+                  {...widgetGridProps}
+                  homeZone="priority"
+                  homeTypes={PRIORITY_SUPPORT_TYPES}
+                  forceReadOnly={true}
+                />
+              </div>
+            </div>
+          ) : null}
+        </section>
 
-        {/* Edit Mode Banner */}
-        {isEditMode && (
-          <Alert
-            data-testid="dashboard-edit-mode-banner"
-            className="border-dashed border-primary/50 bg-primary/5 text-primary"
-          >
-            <Pencil className="h-4 w-4" />
-            <AlertDescription>{t('dashboard.widgets.editModeHint')}</AlertDescription>
-          </Alert>
-        )}
+        <section data-testid="dashboard-zone-analytics" aria-label="dashboard-workbench-analytics">
+          {!isEditMode ? (
+            <div
+              data-testid="dashboard-analytics-deck"
+              className="dashboard-analytics-deck space-y-4"
+            >
+              <div
+                data-testid="dashboard-analytics-lead"
+                className="dashboard-analytics-lead rounded-3xl border border-border/70 bg-card/45 p-3 md:p-4"
+              >
+                <WidgetGrid
+                  {...widgetGridProps}
+                  homeZone="analytics"
+                  homeTypes={ANALYTICS_LEAD_TYPES}
+                  forceReadOnly={true}
+                />
+              </div>
+              <div
+                data-testid="dashboard-analytics-support"
+                className="dashboard-analytics-support rounded-3xl border border-border/60 bg-card/30 p-3 md:p-4"
+              >
+                <WidgetGrid
+                  {...widgetGridProps}
+                  homeZone="analytics"
+                  homeTypes={ANALYTICS_SUPPORT_TYPES}
+                  forceReadOnly={true}
+                />
+              </div>
+            </div>
+          ) : (
+            <WidgetGrid
+              {...widgetGridProps}
+            />
+          )}
+        </section>
 
-        {/* Customizable Widget Grid */}
-        <WidgetGrid
-          environments={environments}
-          packages={installedPackages}
-          providers={providers}
-          cacheInfo={cacheInfo}
-          platformInfo={platformInfo}
-          cogniaDir={cogniaDir}
-          isLoading={isLoading}
-          onRefreshAll={handleRefreshAll}
-          isRefreshing={isRefreshing}
-          feedback={{
-            environments: { isLoading: envsLoading, error: envsError },
-            packages: { isLoading: pkgsLoading, error: pkgsError },
-            settings: { isLoading: settingsLoading, error: settingsError },
-          }}
-          insights={insights}
-        />
+        <section data-testid="dashboard-zone-secondary" aria-label="dashboard-workbench-secondary">
+          {!isEditMode ? (
+            <WidgetGrid
+              {...widgetGridProps}
+              homeZone="secondary"
+              forceReadOnly={true}
+            />
+          ) : null}
+        </section>
+
+        <section data-testid="dashboard-zone-quiet" aria-label="dashboard-workbench-quiet">
+          {!isEditMode ? (
+            <WidgetGrid
+              {...widgetGridProps}
+              homeZone="quiet"
+              forceReadOnly={true}
+            />
+          ) : null}
+        </section>
 
         {/* Customize Dialog */}
         <CustomizeDialog

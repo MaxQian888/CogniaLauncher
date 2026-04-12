@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 interface PageHeaderProps {
   title: ReactNode;
   description?: string;
+  meta?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }
@@ -13,6 +14,7 @@ interface PageHeaderProps {
 export function PageHeader({
   title,
   description,
+  meta,
   actions,
   className,
 }: PageHeaderProps) {
@@ -30,9 +32,20 @@ export function PageHeader({
         {description ? (
           <p className="text-sm text-muted-foreground">{description}</p>
         ) : null}
+        {meta ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {meta}
+          </div>
+        ) : null}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        <div
+          role="toolbar"
+          aria-label="page-header-actions"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {actions}
+        </div>
       ) : null}
     </div>
   );

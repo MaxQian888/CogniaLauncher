@@ -42,10 +42,12 @@ export function QuickActions({
     <Card
       className={cn(
         presentation.emphasis === "strong" && "border-primary/20 shadow-sm",
+        "bg-card/90",
         className,
       )}
       data-density={presentation.density}
       data-emphasis={presentation.emphasis}
+      data-testid="dashboard-quick-actions-surface"
     >
       <CardHeader className={cn("pb-3", presentation.density === "compact" && "pb-2")}>
         <CardTitle className="text-base font-medium">
@@ -58,11 +60,12 @@ export function QuickActions({
       <CardContent className={cn(presentation.density === "compact" && "pt-0")}>
         <div
           className={cn(
-            "grid gap-2 sm:grid-cols-2 xl:flex xl:flex-wrap xl:items-center xl:gap-2.5",
+            "grid gap-2 rounded-2xl border border-border/60 bg-background/60 p-2 sm:grid-cols-2 xl:flex xl:flex-wrap xl:items-center xl:gap-2.5",
             presentation.density === "compact" && "gap-1.5 xl:gap-2",
           )}
-          role="group"
-          aria-label={t("dashboard.quickActions.title")}
+          role="toolbar"
+          aria-label="dashboard-quick-actions-toolbar"
+          data-testid="dashboard-quick-actions-toolbar"
         >
           <Button
             variant="default"

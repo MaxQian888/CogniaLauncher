@@ -62,12 +62,10 @@ export function StatsCard({
   return (
     <Card
       className={cn(
-        "transition-all duration-200",
+        "border-border/70 bg-card/95 transition-all duration-200",
         isClickable && [
           "cursor-pointer",
-          "hover:shadow-md hover:border-primary/20",
-          "hover:scale-[1.02]",
-          "active:scale-[0.98]",
+          "hover:shadow-sm hover:border-primary/30",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         ],
         className,
@@ -103,7 +101,9 @@ export function StatsCard({
       </CardHeader>
       <CardContent>
         <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-bold">{value}</span>
+          <span data-testid="stats-card-value" className="text-2xl font-semibold tracking-tight">
+            {value}
+          </span>
           {trend && (
             <TrendIndicator direction={trend.direction} label={trend.label} />
           )}

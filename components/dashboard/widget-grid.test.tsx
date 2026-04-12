@@ -79,6 +79,7 @@ jest.mock("./widget-wrapper", () => ({
     onToggleVisibility,
     onResize,
     presentation,
+    homePriority,
     toolbarExtras,
   }: {
     widget: { id: string };
@@ -87,12 +88,14 @@ jest.mock("./widget-wrapper", () => ({
     onToggleVisibility: (id: string) => void;
     onResize: (id: string, size: "sm" | "md" | "lg" | "full") => void;
     presentation?: { density: string; emphasis: string };
+    homePriority?: "high" | "medium" | "low";
     toolbarExtras?: React.ReactNode;
   }) => (
     <div
       data-testid={`widget-wrapper-${widget.id}`}
       data-density={presentation?.density}
       data-emphasis={presentation?.emphasis}
+      data-home-priority={homePriority}
     >
       <button data-testid={`widget-remove-${widget.id}`} onClick={() => onRemove(widget.id)}>
         remove
@@ -419,6 +422,85 @@ describe("WidgetGrid", () => {
     expect(screen.getByTestId("package-list")).toHaveAttribute("data-density", "compact");
     expect(screen.getByTestId("quick-actions")).toHaveAttribute("data-emphasis", "strong");
     expect(screen.getByTestId("health-check")).toHaveAttribute("data-emphasis", "strong");
+  });
+
+  it("assigns homepage priority semantics to key widget wrappers", () => {
+    mockWidgets = [
+      { id: "w-high", type: "quick-actions", size: "full", visible: true },
+      { id: "w-medium", type: "workspace-trends", size: "lg", visible: true },
+      { id: "w-low", type: "package-list", size: "md", visible: true },
+    ];
+
+    render(<WidgetGrid {...defaultProps} />);
+
+    expect(screen.getByTestId("widget-wrapper-w-high")).toHaveAttribute("data-home-priority", "high");
+    expect(screen.getByTestId("widget-wrapper-w-medium")).toHaveAttribute("data-home-priority", "medium");
+    expect(screen.getByTestId("widget-wrapper-w-low")).toHaveAttribute("data-home-priority", "low");
+  });
+
+  it("filters widgets by home zone when requested", () => {
+    mockWidgets = [
+      { id: "w-summary", type: "stats-overview", size: "full", visible: true },
+      { id: "w-priority", type: "quick-actions", size: "full", visible: true },
+      { id: "w-secondary", type: "package-list", size: "md", visible: true },
+    ];
+
+    render(<WidgetGrid {...defaultProps} homeZone="priority" forceReadOnly={true} />);
+
+    expect(screen.getByRole("list", { name: /dashboard.title/i })).toHaveAttribute("data-home-zone", "priority");
+    expect(screen.queryByTestId("widget-wrapper-w-summary")).not.toBeInTheDocument();
+    expect(screen.getByTestId("widget-wrapper-w-priority")).toBeInTheDocument();
+    expect(screen.queryByTestId("widget-wrapper-w-secondary")).not.toBeInTheDocument();
+  });
+
+  it("filters widgets by an explicit home type list when requested", () => {
+    mockWidgets = [
+      { id: "w-summary", type: "stats-overview", size: "full", visible: true },
+      { id: "w-search", type: "quick-search", size: "full", visible: true },
+      { id: "w-actions", type: "quick-actions", size: "full", visible: true },
+      { id: "w-health", type: "health-check", size: "md", visible: true },
+    ];
+
+    render(
+      <WidgetGrid
+        {...defaultProps}
+        homeZone="priority"
+        homeTypes={["quick-search", "quick-actions"]}
+        forceReadOnly={true}
+      />,
+    );
+
+    const ids = Array.from(
+      screen.getByRole("list", { name: /dashboard.title/i }).querySelectorAll("[data-testid^='widget-wrapper-']"),
+    ).map((node) => node.getAttribute("data-testid"));
+
+    expect(ids).toEqual([
+      "widget-wrapper-w-search",
+      "widget-wrapper-w-actions",
+    ]);
+    expect(screen.queryByTestId("widget-wrapper-w-health")).not.toBeInTheDocument();
+  });
+
+  it("applies zone-specific ordering for priority surfaces", () => {
+    mockWidgets = [
+      { id: "w-health", type: "health-check", size: "md", visible: true },
+      { id: "w-attention", type: "attention-center", size: "md", visible: true },
+      { id: "w-actions", type: "quick-actions", size: "full", visible: true },
+      { id: "w-search", type: "quick-search", size: "full", visible: true },
+    ];
+
+    render(<WidgetGrid {...defaultProps} homeZone="priority" forceReadOnly={true} />);
+
+    const ids = Array.from(
+      screen.getByRole("list", { name: /dashboard.title/i }).querySelectorAll("[data-testid^='widget-wrapper-']"),
+    ).map((node) => node.getAttribute("data-testid"));
+
+    expect(ids).toEqual([
+      "widget-wrapper-w-search",
+      "widget-wrapper-w-actions",
+      "widget-wrapper-w-attention",
+      "widget-wrapper-w-health",
+    ]);
   });
 
   it("wires drag end to reorder widgets with source and target indices", () => {

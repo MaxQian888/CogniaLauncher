@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getLogicalEnvType,
   useEnvironmentStore,
@@ -21,6 +21,15 @@ import {
 
 const ENV_PROVIDERS_CACHE_TTL_MS = 10 * 60 * 1000;
 const DETECTED_VERSIONS_CACHE_TTL_MS = 10 * 1000;
+
+type StartupFollowUpPhase = 'idle' | 'pending' | 'ready' | 'skipped' | 'failed';
+
+type StartupFollowUpState = {
+  phase: StartupFollowUpPhase;
+  hasCachedData: boolean;
+  error: string | null;
+  lastCompletedAt: number | null;
+};
 
 type InstallTerminalState = "completed" | "failed" | "cancelled";
 
@@ -76,11 +85,18 @@ export function useEnvironments() {
   const providersCacheTimestampRef = useRef<number | null>(null);
   const detectionSourcesCacheRef = useRef<Map<string, string[]>>(new Map());
   const defaultDetectionSourcesCacheRef = useRef<Map<string, string[]>>(new Map());
+  const startupFollowUpRequestIdRef = useRef(0);
   const detectedVersionsCacheRef = useRef<{
     path: string;
     timestamp: number;
     versions: tauri.DetectedEnvironment[];
   } | null>(null);
+  const [startupFollowUp, setStartupFollowUp] = useState<StartupFollowUpState>({
+    phase: 'idle',
+    hasCachedData: false,
+    error: null,
+    lastCompletedAt: null,
+  });
 
   const normalizeEnvType = useCallback((envType: string): string => (
     envType.trim().toLowerCase()
@@ -235,6 +251,61 @@ export function useEnvironments() {
     environmentListInFlightRef.current.set(requestKey, request);
     return request;
   }, [isScanFresh]);
+
+  const runStartupFollowUpScan = useCallback(async (options?: {
+    enabled?: boolean;
+    force?: boolean;
+  }) => {
+    const enabled = options?.enabled ?? true;
+    const force = options?.force;
+    const requestId = ++startupFollowUpRequestIdRef.current;
+    const snapshot = useEnvironmentStore.getState();
+    const hasCachedData = snapshot.environments.length > 0;
+
+    if (!enabled) {
+      setStartupFollowUp((prev) => ({
+        ...prev,
+        phase: 'skipped',
+        hasCachedData,
+        error: null,
+      }));
+      return snapshot.environments;
+    }
+
+    setStartupFollowUp((prev) => ({
+      phase: 'pending',
+      hasCachedData,
+      error: null,
+      lastCompletedAt: prev.lastCompletedAt,
+    }));
+
+    const result = await fetchEnvironments(force);
+    if (requestId !== startupFollowUpRequestIdRef.current) {
+      return result;
+    }
+
+    const latest = useEnvironmentStore.getState();
+    const latestHasCachedData = latest.environments.length > 0;
+    const latestError = latest.error;
+
+    setStartupFollowUp((prev) => (
+      latestError
+        ? {
+            phase: 'failed',
+            hasCachedData: latestHasCachedData,
+            error: latestError,
+            lastCompletedAt: prev.lastCompletedAt,
+          }
+        : {
+            phase: 'ready',
+            hasCachedData: latestHasCachedData,
+            error: null,
+            lastCompletedAt: Date.now(),
+          }
+    ));
+
+    return result;
+  }, [fetchEnvironments]);
 
   const getDetectionSources = useCallback(async (envType: string, force?: boolean) => {
     const logicalEnvType = toLogicalEnvType(envType);
@@ -1064,9 +1135,11 @@ export function useEnvironments() {
     availableVersions,
     loading,
     error,
+    startupFollowUp,
 
     // Actions (stable references, don't cause re-renders)
     fetchEnvironments,
+    runStartupFollowUpScan,
     loadEnvSettings,
     saveEnvSettings,
     installVersion,

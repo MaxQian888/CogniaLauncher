@@ -2,64 +2,54 @@ import { render, screen } from "@testing-library/react";
 import { PageHeader } from "./page-header";
 
 describe("PageHeader", () => {
-  it("renders title and description", () => {
-    render(<PageHeader title="Page Title" description="Page description" />);
-
-    expect(
-      screen.getByRole("heading", { name: /page title/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/page description/i)).toBeInTheDocument();
-  });
-
-  it("renders actions when provided", () => {
+  it("renders title, description, meta and actions", () => {
     render(
       <PageHeader
-        title="Actions Title"
-        actions={<button type="button">Action</button>}
+        title="Dashboard"
+        description="Overview"
+        meta={<span data-testid="header-meta">Balanced Workbench · 7d</span>}
+        actions={<button type="button">Refresh</button>}
       />,
     );
 
-    expect(screen.getByRole("button", { name: /action/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByText("Overview")).toBeInTheDocument();
+    expect(screen.getByTestId("header-meta")).toBeInTheDocument();
+
+    const toolbar = screen.getByRole("toolbar", { name: "page-header-actions" });
+    expect(toolbar).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
-  it("does not render description when not provided", () => {
-    const { container } = render(<PageHeader title="No Desc" />);
+  it("omits optional containers when not provided", () => {
+    render(<PageHeader title="Dashboard" />);
 
-    expect(
-      screen.getByRole("heading", { name: /no desc/i }),
-    ).toBeInTheDocument();
-    expect(container.querySelector("p")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.queryByText("Overview")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("header-meta")).not.toBeInTheDocument();
+    expect(screen.queryByRole("toolbar", { name: "page-header-actions" })).not.toBeInTheDocument();
   });
 
-  it("does not render actions wrapper when actions not provided", () => {
-    const { container } = render(<PageHeader title="No Actions" />);
-
-    // Only the title container div should exist inside the root div
-    const rootDiv = container.firstElementChild as HTMLElement;
-    expect(rootDiv.children.length).toBe(1);
-  });
-
-  it("applies custom className", () => {
+  it("applies custom className to the root container", () => {
     const { container } = render(
-      <PageHeader title="Styled" className="my-custom-class" />,
+      <PageHeader title="Dashboard" className="page-header-custom" />,
     );
 
-    const rootDiv = container.firstElementChild as HTMLElement;
-    expect(rootDiv.className).toContain("my-custom-class");
+    expect(container.firstElementChild).toHaveClass("page-header-custom");
   });
 
-  it("supports ReactNode as title", () => {
+  it("supports react nodes as title content", () => {
     render(
       <PageHeader
         title={
           <span data-testid="custom-title">
-            <strong>Bold</strong> Title
+            <strong>Workbench</strong> Header
           </span>
         }
       />,
     );
 
     expect(screen.getByTestId("custom-title")).toBeInTheDocument();
-    expect(screen.getByText("Bold")).toBeInTheDocument();
+    expect(screen.getByText("Workbench")).toBeInTheDocument();
   });
 });

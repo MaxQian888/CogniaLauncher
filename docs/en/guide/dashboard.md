@@ -54,6 +54,30 @@ Preset behavior is intentionally explicit:
 - **Custom layout fallback** — Existing customized layouts remain intact after upgrade and are represented as a custom layout until the user explicitly applies a preset.
 - **Default recovery** — Reset-to-default restores the canonical default preset state and closes the customize flow cleanly.
 
+### Homepage Workbench Zones
+
+The homepage now follows explicit workbench zone semantics to improve scanning speed and reduce visual noise:
+
+- **Workbench Header** — Title, brief context, preset/range metadata, and toolbar-style controls.
+- **Summary Zone** — Workspace readiness and section-level health summary.
+- **Priority Zone** — Error/edit banners and immediate operator attention surfaces.
+- **Analytics Zone** — Main widget canvas with trends and insight-first modules.
+- **Secondary Zone** — Reserved semantic slot for lower-priority detail surfaces.
+- **Quiet Zone** — Reserved semantic slot for low-interruption timeline/detail content.
+
+Widget wrappers now expose a `data-home-priority` signal (`high` / `medium` / `low`) so visual emphasis can stay consistent across card-level refinements without changing widget business logic.
+
+When the homepage is **not** in edit mode, zone rendering also applies a deterministic reading order:
+
+- `priority` prefers search and quick actions before attention/recovery widgets
+- `analytics` promotes trends before secondary charts
+- `secondary` keeps operational lists and system detail quieter and later
+
+The current workbench composition also groups the homepage into explicit decks:
+
+- **Priority deck** — a primary action surface for search and quick actions, followed by a quieter support stack
+- **Analytics deck** — a lead trend panel followed by supporting insight cards
+
 ### Dashboard Insights Workbench
 
 The homepage now includes a second insight layer that aggregates signals from health checks, downloads, install history, and recent tool usage:

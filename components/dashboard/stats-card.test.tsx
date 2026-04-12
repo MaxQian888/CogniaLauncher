@@ -19,6 +19,7 @@ describe("StatsCard", () => {
 
     expect(screen.getByText("Test Title")).toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByTestId("stats-card-value")).toHaveTextContent("42");
   });
 
   it("renders description when provided", () => {
@@ -65,6 +66,8 @@ describe("StatsCard", () => {
 
     const card = screen.getByRole("button");
     expect(card).toHaveAttribute("tabIndex", "0");
+    expect(card).toHaveClass("hover:border-primary/30");
+    expect(card).not.toHaveClass("hover:scale-[1.02]");
   });
 
   it("does not have button role when not clickable", () => {

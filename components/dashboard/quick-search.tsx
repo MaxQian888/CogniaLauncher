@@ -87,9 +87,13 @@ export function QuickSearch({
   }, [focusQuickSearch]);
 
   return (
-    <div className={cn("relative", className)} ref={containerRef}>
+    <div
+      className={cn("relative", className)}
+      ref={containerRef}
+      data-testid="dashboard-quick-search-surface"
+    >
       <Command
-        className="rounded-lg border bg-background shadow-none"
+        className="rounded-2xl border border-border/70 bg-card/90 shadow-sm backdrop-blur-sm"
       >
         <div className="relative">
           <CommandInput
@@ -123,7 +127,7 @@ export function QuickSearch({
         </div>
 
         {showDropdown && (
-          <CommandList className="absolute top-full left-0 right-0 mt-1 z-50 rounded-lg border bg-popover shadow-lg max-h-80">
+          <CommandList className="absolute top-full left-0 right-0 mt-2 z-50 max-h-80 rounded-2xl border border-border/70 bg-popover/95 shadow-lg backdrop-blur-sm">
             {query.trim() ? (
               <>
                 {!hasResults && (

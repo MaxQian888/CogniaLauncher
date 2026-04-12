@@ -30,24 +30,18 @@ export const junitReporterOptions = {
   usePathForSuiteName: true,
 };
 
-export function createScopedCoverageReporters(
-  scope: string,
-): Config["reporters"] {
-  return [
-    "default",
-    [
-      "jest-junit",
-      {
-        ...junitReporterOptions,
-        outputDirectory: `coverage/${scope}`,
-      },
-    ],
-  ];
-}
+export type ScopedProjectDefinition = {
+  displayName: string;
+  testMatch: string[];
+  collectCoverageFrom: string[];
+  coverageDirectory?: string;
+  coverageThreshold?: Config["coverageThreshold"];
+  roots?: string[];
+  reporters?: Config["reporters"];
+};
 
 export const baseJestConfig: Config = {
   clearMocks: true,
-  collectCoverage: false,
   collectCoverageFrom: [
     "app/**/*.{js,jsx,ts,tsx}",
     "components/**/*.{js,jsx,ts,tsx}",
@@ -68,7 +62,6 @@ export const baseJestConfig: Config = {
     "/out/",
     "/coverage/",
   ],
-  coverageProvider: "v8",
   coverageReporters: [
     "json",
     "text",
@@ -126,7 +119,6 @@ export const baseJestConfig: Config = {
   ],
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testEnvironment: "jsdom",
-  forceExit: process.env.JEST_FORCE_EXIT === "true",
   testTimeout: 10000,
   testMatch: [
     "**/__tests__/**/*.?([mc])[jt]s?(x)",
@@ -142,6 +134,51 @@ export const baseJestConfig: Config = {
   ],
 };
 
-export function createProjectJestConfig(config: Config) {
-  return createNextJestConfig(config);
+export function createScopedCoverageReporters(
+  scope: string,
+): Config["reporters"] {
+  return [
+    "default",
+    [
+      "jest-junit",
+      {
+        ...junitReporterOptions,
+        outputDirectory: `coverage/${scope}`,
+      },
+    ],
+  ];
+}
+
+export function createScopedProjectConfig(
+  definition: ScopedProjectDefinition,
+): Config {
+  const projectBase = { ...baseJestConfig };
+  delete projectBase.collectCoverage;
+  delete projectBase.coverageProvider;
+  delete projectBase.forceExit;
+
+  return {
+    ...projectBase,
+    displayName: definition.displayName,
+    testMatch: definition.testMatch,
+    collectCoverageFrom: definition.collectCoverageFrom,
+    coverageDirectory:
+      definition.coverageDirectory ?? `coverage/${definition.displayName}`,
+    coverageThreshold:
+      definition.coverageThreshold ?? {
+        global: baseJestConfig.coverageThreshold?.global ?? {},
+      },
+    reporters:
+      definition.reporters ??
+      createScopedCoverageReporters(definition.displayName),
+    roots: definition.roots,
+  };
+}
+
+export async function createProjectJestConfig(config: Config) {
+  const configured = createNextJestConfig(config);
+  if (typeof configured === "function") {
+    return await configured();
+  }
+  return configured;
 }

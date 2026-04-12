@@ -16,6 +16,15 @@ import {
 const PROVIDER_CACHE_TTL_MS = 10 * 60 * 1000;
 const SUGGESTION_CACHE_TTL_MS = 30 * 1000;
 
+type StartupFollowUpPhase = 'idle' | 'pending' | 'ready' | 'skipped' | 'failed';
+
+type StartupFollowUpState = {
+  phase: StartupFollowUpPhase;
+  hasCachedData: boolean;
+  error: string | null;
+  lastCompletedAt: number | null;
+};
+
 type PendingPreflightResolver = {
   resolve: (value: boolean) => void;
   reject: (error: Error) => void;
@@ -60,9 +69,16 @@ export function usePackages() {
   const providerCacheTimestampRef = useRef<number | null>(null);
   const suggestionCacheRef = useRef<Map<string, { items: tauri.SearchSuggestion[]; timestamp: number }>>(new Map());
   const pendingPreflightResolverRef = useRef<PendingPreflightResolver | null>(null);
+  const startupFollowUpRequestIdRef = useRef(0);
   const [preflightSummary, setPreflightSummary] = useState<tauri.PackagePreflightSummary | null>(null);
   const [preflightPackages, setPreflightPackages] = useState<string[]>([]);
   const [isPreflightOpen, setIsPreflightOpen] = useState(false);
+  const [startupFollowUp, setStartupFollowUp] = useState<StartupFollowUpState>({
+    phase: 'idle',
+    hasCachedData: false,
+    error: null,
+    lastCompletedAt: null,
+  });
 
   const searchPackages = useCallback(async (query: string, provider?: string) => {
     store.setLoading(true);
@@ -182,6 +198,61 @@ export function usePackages() {
     installedPackagesInFlightRef.current.set(requestKey, request);
     return request;
   }, []);
+
+  const runStartupFollowUpScan = useCallback(async (options?: {
+    enabled?: boolean;
+    force?: boolean;
+  }) => {
+    const enabled = options?.enabled ?? true;
+    const force = options?.force;
+    const requestId = ++startupFollowUpRequestIdRef.current;
+    const snapshot = usePackageStore.getState();
+    const hasCachedData = snapshot.installedPackages.length > 0;
+
+    if (!enabled) {
+      setStartupFollowUp((prev) => ({
+        ...prev,
+        phase: 'skipped',
+        hasCachedData,
+        error: null,
+      }));
+      return snapshot.installedPackages;
+    }
+
+    setStartupFollowUp((prev) => ({
+      phase: 'pending',
+      hasCachedData,
+      error: null,
+      lastCompletedAt: prev.lastCompletedAt,
+    }));
+
+    const result = await fetchInstalledPackages(undefined, force);
+    if (requestId !== startupFollowUpRequestIdRef.current) {
+      return result;
+    }
+
+    const latest = usePackageStore.getState();
+    const latestHasCachedData = latest.installedPackages.length > 0;
+    const latestError = latest.error;
+
+    setStartupFollowUp((prev) => (
+      latestError
+        ? {
+            phase: 'failed',
+            hasCachedData: latestHasCachedData,
+            error: latestError,
+            lastCompletedAt: prev.lastCompletedAt,
+          }
+        : {
+            phase: 'ready',
+            hasCachedData: latestHasCachedData,
+            error: null,
+            lastCompletedAt: Date.now(),
+          }
+    ));
+
+    return result;
+  }, [fetchInstalledPackages]);
 
   const clearPreflightState = useCallback(() => {
     setIsPreflightOpen(false);
@@ -605,6 +676,8 @@ export function usePackages() {
     fetchPackageVersions,
     checkPackageInstalled,
     validateBeforeInstall,
+    startupFollowUp,
+    runStartupFollowUpScan,
     preflightSummary,
     preflightPackages,
     isPreflightOpen,

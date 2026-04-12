@@ -139,7 +139,10 @@ export function CustomizeDialog({ open, onOpenChange }: CustomizeDialogProps) {
           })}
         </div>
 
-        <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+        <div
+          className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3"
+          data-testid="dashboard-style-presets-summary"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-medium">{t("dashboard.stylePresets.currentLabel")}</p>

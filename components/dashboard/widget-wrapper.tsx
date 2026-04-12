@@ -24,6 +24,7 @@ interface WidgetWrapperProps {
   onToggleVisibility: (id: string) => void;
   onResize: (id: string, size: WidgetSize) => void;
   presentation?: DashboardPresentation;
+  homePriority?: "high" | "medium" | "low";
   toolbarExtras?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -37,6 +38,7 @@ export function WidgetWrapper({
   onToggleVisibility,
   onResize,
   presentation = { density: "comfortable", emphasis: "balanced" },
+  homePriority = "low",
   toolbarExtras,
   children,
 }: WidgetWrapperProps) {
@@ -68,9 +70,15 @@ export function WidgetWrapper({
       aria-roledescription="dashboard widget"
       data-density={presentation.density}
       data-emphasis={presentation.emphasis}
+      data-home-priority={homePriority}
       className={cn(
         WIDGET_SIZE_CLASSES[widget.size],
         "relative group/widget transition-all duration-200 *:h-full",
+        homePriority === "high" && "rounded-2xl",
+        homePriority === "medium" && "rounded-xl",
+        homePriority === "low" && "rounded-lg",
+        !isEditMode && homePriority === "high" && "motion-safe:hover:-translate-y-0.5",
+        !isEditMode && homePriority === "medium" && "motion-safe:hover:-translate-y-px",
         presentation.density === "compact" && "rounded-lg",
         presentation.emphasis === "strong" && "shadow-sm",
         isDragging && "z-50 opacity-80 scale-[1.02] shadow-xl",

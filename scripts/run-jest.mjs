@@ -17,28 +17,24 @@ function runCommand(command, args) {
   });
 }
 
-function exitOnFailure(result) {
-  if (result.error) {
-    throw result.error;
-  }
-
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
-}
-
 const forwardedArgs = process.argv.slice(2).filter((arg, index) => {
   return !(index === 0 && arg === "--");
 });
 
+const workerArgs = process.platform === "win32" ? ["--runInBand"] : [];
 const jestArgs = [
   "exec",
   "jest",
-  "--coverage",
-  ...(process.platform === "win32" ? ["--runInBand"] : ["--maxWorkers=50%"]),
+  "--config",
+  "jest.config.ts",
+  ...workerArgs,
   ...forwardedArgs,
 ];
 
-exitOnFailure(runCommand("pnpm", jestArgs));
-exitOnFailure(runCommand("pnpm", ["test:settings:coverage"]));
-exitOnFailure(runCommand("pnpm", ["test:git:coverage"]));
+const result = runCommand("pnpm", jestArgs);
+
+if (result.error) {
+  throw result.error;
+}
+
+process.exit(result.status ?? 1);

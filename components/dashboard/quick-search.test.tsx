@@ -136,6 +136,7 @@ describe("QuickSearch", () => {
       <QuickSearch environments={mockEnvironments} packages={mockPackages} />,
     );
 
+    expect(screen.getByTestId("dashboard-quick-search-surface")).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText("Search environments, packages..."),
     ).toBeInTheDocument();

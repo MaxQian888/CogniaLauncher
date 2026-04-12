@@ -291,6 +291,112 @@ const WIDGET_RENDERERS: Record<WidgetType, (p: WidgetRenderProps, widget: Widget
   ),
 };
 
+type HomePriority = "high" | "medium" | "low";
+type HomeZone = "summary" | "priority" | "analytics" | "secondary" | "quiet";
+
+const HIGH_PRIORITY_WIDGETS = new Set<WidgetType>([
+  "stats-overview",
+  "attention-center",
+  "health-check",
+  "updates-available",
+  "quick-actions",
+  "quick-search",
+]);
+
+const MEDIUM_PRIORITY_WIDGETS = new Set<WidgetType>([
+  "workspace-trends",
+  "activity-timeline",
+  "provider-health-matrix",
+  "download-stats",
+  "environment-chart",
+  "package-chart",
+  "cache-usage",
+]);
+
+function resolveHomePriority(type: WidgetType): HomePriority {
+  if (HIGH_PRIORITY_WIDGETS.has(type)) {
+    return "high";
+  }
+  if (MEDIUM_PRIORITY_WIDGETS.has(type)) {
+    return "medium";
+  }
+  return "low";
+}
+
+const SUMMARY_WIDGETS = new Set<WidgetType>(["stats-overview"]);
+const PRIORITY_WIDGETS = new Set<WidgetType>([
+  "quick-search",
+  "quick-actions",
+  "attention-center",
+  "health-check",
+  "updates-available",
+  "welcome",
+]);
+const ANALYTICS_WIDGETS = new Set<WidgetType>([
+  "workspace-trends",
+  "activity-timeline",
+  "provider-health-matrix",
+  "download-stats",
+  "environment-chart",
+  "package-chart",
+  "cache-usage",
+]);
+const QUIET_WIDGETS = new Set<WidgetType>(["recent-activity-feed"]);
+
+const HOME_ZONE_ORDER: Record<HomeZone, WidgetType[]> = {
+  summary: ["stats-overview"],
+  priority: [
+    "quick-search",
+    "quick-actions",
+    "attention-center",
+    "health-check",
+    "updates-available",
+    "welcome",
+  ],
+  analytics: [
+    "workspace-trends",
+    "provider-health-matrix",
+    "activity-timeline",
+    "download-stats",
+    "environment-chart",
+    "package-chart",
+    "cache-usage",
+  ],
+  secondary: [
+    "environment-list",
+    "package-list",
+    "system-info",
+    "wsl-status",
+    "envvar-status",
+    "toolbox-favorites",
+  ],
+  quiet: ["recent-activity-feed"],
+};
+
+function resolveHomeZone(type: WidgetType): HomeZone {
+  if (SUMMARY_WIDGETS.has(type)) {
+    return "summary";
+  }
+  if (PRIORITY_WIDGETS.has(type)) {
+    return "priority";
+  }
+  if (ANALYTICS_WIDGETS.has(type)) {
+    return "analytics";
+  }
+  if (QUIET_WIDGETS.has(type)) {
+    return "quiet";
+  }
+  return "secondary";
+}
+
+const HOME_ZONE_LAYOUT_CLASSES: Record<HomeZone, string> = {
+  summary: "gap-3 grid-cols-1 lg:grid-cols-1",
+  priority: "gap-3 grid-cols-1 lg:grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.95fr)]",
+  analytics: "gap-4 grid-cols-1 lg:grid-cols-1 xl:grid-cols-2",
+  secondary: "gap-4 grid-cols-1 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3",
+  quiet: "gap-4 grid-cols-1 lg:grid-cols-1",
+};
+
 interface WidgetGridProps {
   environments: EnvironmentInfo[];
   packages: InstalledPackage[];
@@ -307,6 +413,9 @@ interface WidgetGridProps {
     settings: { isLoading: boolean; error: string | null };
   };
   insights: DashboardInsightsResult;
+  homeZone?: HomeZone;
+  homeTypes?: WidgetType[];
+  forceReadOnly?: boolean;
 }
 
 export function WidgetGrid({
@@ -321,6 +430,9 @@ export function WidgetGrid({
   isRefreshing,
   feedback,
   insights,
+  homeZone,
+  homeTypes,
+  forceReadOnly = false,
 }: WidgetGridProps) {
   const { t } = useLocale();
   const widgets = useDashboardStore((s) => s.widgets);
@@ -331,6 +443,9 @@ export function WidgetGrid({
   const toggleWidgetVisibility = useDashboardStore((s) => s.toggleWidgetVisibility);
   const updateWidget = useDashboardStore((s) => s.updateWidget);
 
+  const effectiveEditMode = isEditMode && !forceReadOnly && !homeZone;
+  const canReorder = !forceReadOnly && !homeZone;
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
@@ -340,18 +455,46 @@ export function WidgetGrid({
     }),
   );
 
+  const filteredWidgets = useMemo(
+    () => {
+      if (!homeZone) {
+        return homeTypes
+          ? widgets.filter((widget) => homeTypes.includes(widget.type as WidgetType))
+          : widgets;
+      }
+
+      const order = HOME_ZONE_ORDER[homeZone];
+      const orderIndex = new Map(order.map((type, index) => [type, index]));
+
+      return widgets
+        .filter((widget) => resolveHomeZone(widget.type as WidgetType) === homeZone)
+        .filter((widget) => (homeTypes ? homeTypes.includes(widget.type as WidgetType) : true))
+        .sort((left, right) => {
+          const leftIndex = orderIndex.get(left.type as WidgetType) ?? Number.MAX_SAFE_INTEGER;
+          const rightIndex = orderIndex.get(right.type as WidgetType) ?? Number.MAX_SAFE_INTEGER;
+
+          if (leftIndex !== rightIndex) {
+            return leftIndex - rightIndex;
+          }
+
+          return left.id.localeCompare(right.id);
+        });
+    },
+    [homeTypes, homeZone, widgets],
+  );
+
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (over && active.id !== over.id) {
-        const oldIndex = widgets.findIndex((w) => w.id === active.id);
-        const newIndex = widgets.findIndex((w) => w.id === over.id);
+        const oldIndex = filteredWidgets.findIndex((w) => w.id === active.id);
+        const newIndex = filteredWidgets.findIndex((w) => w.id === over.id);
         if (oldIndex !== -1 && newIndex !== -1) {
           reorderWidgets(oldIndex, newIndex);
         }
       }
     },
-    [widgets, reorderWidgets],
+    [filteredWidgets, reorderWidgets],
   );
 
   const handleResize = useCallback(
@@ -428,33 +571,40 @@ export function WidgetGrid({
     [renderProps, t],
   );
 
-  const widgetIds = widgets.map((w) => w.id);
+  const widgetIds = filteredWidgets.map((w) => w.id);
+
+  if (filteredWidgets.length === 0 && homeZone) {
+    return null;
+  }
 
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      onDragEnd={handleDragEnd}
+      onDragEnd={canReorder ? handleDragEnd : undefined}
     >
       <SortableContext items={widgetIds} strategy={rectSortingStrategy}>
         <div
           className={cn(
             "grid grid-cols-1 gap-4 lg:grid-cols-2",
-            isEditMode && "rounded-xl border border-dashed border-primary/40 bg-primary/2 p-2",
+            homeZone && HOME_ZONE_LAYOUT_CLASSES[homeZone],
+            effectiveEditMode && "rounded-xl border border-dashed border-primary/40 bg-primary/2 p-2",
           )}
+          data-home-zone={homeZone ?? "all"}
           data-tour="dashboard-widgets"
           data-hint="dashboard-drag"
           role="list"
           aria-label={t("dashboard.title")}
-          aria-live={isEditMode ? "polite" : "off"}
+          aria-live={effectiveEditMode ? "polite" : "off"}
         >
-          {widgets.map((widget) => (
+          {filteredWidgets.map((widget) => (
             <WidgetWrapper
               key={widget.id}
               widget={widget}
-              isEditMode={isEditMode}
-              canRemove={canRemoveWidgetById(widgets, widget.id)}
-              canToggleVisibility={canToggleWidgetVisibilityById(widgets, widget.id)}
+              homePriority={resolveHomePriority(widget.type as WidgetType)}
+              isEditMode={effectiveEditMode}
+              canRemove={canRemoveWidgetById(filteredWidgets, widget.id)}
+              canToggleVisibility={canToggleWidgetVisibilityById(filteredWidgets, widget.id)}
               onRemove={handleRemove}
               onToggleVisibility={handleToggleVisibility}
               onResize={handleResize}

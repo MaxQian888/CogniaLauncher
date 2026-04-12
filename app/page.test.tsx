@@ -27,6 +27,24 @@ jest.mock("@/lib/cache/invalidation", () => ({
 
 const mockFetchEnvironments = jest.fn().mockResolvedValue(undefined);
 const mockFetchInstalledPackages = jest.fn().mockResolvedValue(undefined);
+const mockRunEnvironmentStartupFollowUpScan = jest.fn().mockImplementation((
+  options?: { enabled?: boolean; force?: boolean },
+) => {
+  if (options?.enabled === false) {
+    return Promise.resolve([]);
+  }
+
+  return mockFetchEnvironments(options?.force);
+});
+const mockRunPackageStartupFollowUpScan = jest.fn().mockImplementation((
+  options?: { enabled?: boolean; force?: boolean },
+) => {
+  if (options?.enabled === false) {
+    return Promise.resolve([]);
+  }
+
+  return mockFetchInstalledPackages(undefined, options?.force);
+});
 const mockFetchProviders = jest.fn().mockResolvedValue(undefined);
 const mockFetchCacheInfo = jest.fn().mockResolvedValue(undefined);
 const mockFetchConfig = jest.fn().mockResolvedValue({});
@@ -52,6 +70,16 @@ let mockDashboardActiveStylePresetId = "balanced-workbench";
 let mockDashboardHasPresetDiverged = false;
 let mockSettingsConfig: Record<string, string> = {};
 let mockStartupReady = true;
+let mockEnvStartupFollowUp = {
+  phase: "idle",
+  hasCachedData: false,
+  error: null as string | null,
+};
+let mockPkgStartupFollowUp = {
+  phase: "idle",
+  hasCachedData: false,
+  error: null as string | null,
+};
 
 // Mock hooks used by the dashboard page
 jest.mock("@/hooks/desktop/use-app-init", () => ({
@@ -81,8 +109,11 @@ jest.mock("@/hooks/environments/use-environments", () => ({
     ],
     fetchEnvironments: (...args: Parameters<typeof mockFetchEnvironments>) =>
       mockFetchEnvironments(...args),
+    runStartupFollowUpScan: (...args: Parameters<typeof mockRunEnvironmentStartupFollowUpScan>) =>
+      mockRunEnvironmentStartupFollowUpScan(...args),
     loading: false,
     error: mockEnvsError,
+    startupFollowUp: mockEnvStartupFollowUp,
   }),
 }));
 
@@ -93,11 +124,14 @@ jest.mock("@/hooks/packages/use-packages", () => ({
     ],
     fetchInstalledPackages: (...args: Parameters<typeof mockFetchInstalledPackages>) =>
       mockFetchInstalledPackages(...args),
+    runStartupFollowUpScan: (...args: Parameters<typeof mockRunPackageStartupFollowUpScan>) =>
+      mockRunPackageStartupFollowUpScan(...args),
     fetchProviders: (...args: Parameters<typeof mockFetchProviders>) =>
       mockFetchProviders(...args),
     providers: [{ id: "npm", display_name: "NPM" }],
     loading: false,
     error: mockPkgsError,
+    startupFollowUp: mockPkgStartupFollowUp,
   }),
 }));
 
@@ -373,6 +407,30 @@ describe("Dashboard Page", () => {
     mockDashboardHasPresetDiverged = false;
     mockSettingsConfig = {};
     mockStartupReady = true;
+    mockRunEnvironmentStartupFollowUpScan.mockImplementation((options?: { enabled?: boolean; force?: boolean }) => {
+      if (options?.enabled === false) {
+        return Promise.resolve([]);
+      }
+
+      return mockFetchEnvironments(options?.force);
+    });
+    mockRunPackageStartupFollowUpScan.mockImplementation((options?: { enabled?: boolean; force?: boolean }) => {
+      if (options?.enabled === false) {
+        return Promise.resolve([]);
+      }
+
+      return mockFetchInstalledPackages(undefined, options?.force);
+    });
+    mockEnvStartupFollowUp = {
+      phase: "idle",
+      hasCachedData: false,
+      error: null,
+    };
+    mockPkgStartupFollowUp = {
+      phase: "idle",
+      hasCachedData: false,
+      error: null,
+    };
   });
 
   it("renders the dashboard title", async () => {
@@ -389,6 +447,50 @@ describe("Dashboard Page", () => {
     await waitFor(() => {
       expect(screen.getByText(/overview of your development environment/i)).toBeInTheDocument();
     });
+  });
+
+  it("renders homepage workbench zones", async () => {
+    renderWithProviders(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dashboard-workbench-root")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-header")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-summary")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-priority")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-analytics")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-secondary")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-zone-quiet")).toBeInTheDocument();
+    });
+  });
+
+  it("routes homepage widgets into the expected non-edit workbench zones", async () => {
+    renderWithProviders(<DashboardPage />);
+
+    const summaryZone = await screen.findByTestId("dashboard-zone-summary");
+    const analyticsZone = await screen.findByTestId("dashboard-zone-analytics");
+    const secondaryZone = await screen.findByTestId("dashboard-zone-secondary");
+    const priorityActions = await screen.findByTestId("dashboard-priority-actions");
+    const prioritySupport = await screen.findByTestId("dashboard-priority-support");
+    const analyticsLead = await screen.findByTestId("dashboard-analytics-lead");
+    const analyticsSupport = await screen.findByTestId("dashboard-analytics-support");
+
+    expect(within(summaryZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "summary");
+    expect(within(secondaryZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "secondary");
+    expect(within(priorityActions).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "priority");
+    expect(within(analyticsSupport).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "analytics");
+
+    expect(
+      within(priorityActions).getByPlaceholderText(/search environments, packages/i),
+    ).toBeInTheDocument();
+    expect(
+      within(priorityActions).getByRole("button", { name: /add environment/i }),
+    ).toBeInTheDocument();
+    expect(prioritySupport).toBeInTheDocument();
+    expect(analyticsLead).toBeInTheDocument();
+    expect(analyticsZone).toContainElement(analyticsSupport);
+
+    expect(within(secondaryZone).getByText("node")).toBeInTheDocument();
+    expect(within(secondaryZone).getByText("typescript")).toBeInTheDocument();
   });
 
   it("renders stats cards section", async () => {
@@ -563,6 +665,80 @@ describe("Dashboard Page", () => {
     });
   });
 
+  it("clears degraded startup follow-up state after header refresh succeeds", async () => {
+    mockEnvStartupFollowUp = {
+      phase: "failed",
+      hasCachedData: true,
+      error: "Environment follow-up failed",
+    };
+    mockPkgStartupFollowUp = {
+      phase: "failed",
+      hasCachedData: true,
+      error: "Package follow-up failed",
+    };
+    mockRunEnvironmentStartupFollowUpScan.mockImplementation(async (
+      options?: { enabled?: boolean; force?: boolean },
+    ) => {
+      if (options?.enabled === false) {
+        return [];
+      }
+
+      await mockFetchEnvironments(options?.force);
+      if (options?.force) {
+        mockEnvStartupFollowUp = {
+          phase: "ready",
+          hasCachedData: true,
+          error: null,
+        };
+      }
+      return [];
+    });
+    mockRunPackageStartupFollowUpScan.mockImplementation(async (
+      options?: { enabled?: boolean; force?: boolean },
+    ) => {
+      if (options?.enabled === false) {
+        return [];
+      }
+
+      await mockFetchInstalledPackages(undefined, options?.force);
+      if (options?.force) {
+        mockPkgStartupFollowUp = {
+          phase: "ready",
+          hasCachedData: true,
+          error: null,
+        };
+      }
+      return [];
+    });
+
+    renderWithProviders(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("2 section(s) need attention")).toBeInTheDocument();
+    });
+
+    mockRunEnvironmentStartupFollowUpScan.mockClear();
+    mockRunPackageStartupFollowUpScan.mockClear();
+
+    fireEvent.click(screen.getByTestId("dashboard-header-refresh"));
+
+    await waitFor(() => {
+      expect(mockRunEnvironmentStartupFollowUpScan).toHaveBeenCalledWith({
+        enabled: true,
+        force: true,
+      });
+      expect(mockRunPackageStartupFollowUpScan).toHaveBeenCalledWith({
+        enabled: true,
+        force: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Homepage overview is ready")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("2 section(s) need attention")).not.toBeInTheDocument();
+  });
+
   it("opens customize flow and enables edit mode from header button", async () => {
     renderWithProviders(<DashboardPage />);
 
@@ -604,11 +780,17 @@ describe("Dashboard Page", () => {
   it("renders the active dashboard style preset in the header", async () => {
     renderWithProviders(<DashboardPage />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId("dashboard-style-preset-trigger")).toBeInTheDocument();
-    });
+    const presetTrigger = await screen.findByTestId("dashboard-style-preset-trigger");
+    expect(within(presetTrigger).getByText("Balanced Workbench")).toBeInTheDocument();
+  });
 
-    expect(screen.getByText("Balanced Workbench")).toBeInTheDocument();
+  it("renders dashboard header controls inside a toolbar", async () => {
+    renderWithProviders(<DashboardPage />);
+
+    const toolbar = await screen.findByRole("toolbar", { name: "page-header-actions" });
+    expect(within(toolbar).getByTestId("dashboard-analytics-controls")).toBeInTheDocument();
+    expect(within(toolbar).getByTestId("dashboard-header-refresh")).toBeInTheDocument();
+    expect(within(toolbar).getByTestId("dashboard-header-customize")).toBeInTheDocument();
   });
 
   it("applies a dashboard style preset from the quick switch menu", async () => {
@@ -632,7 +814,7 @@ describe("Dashboard Page", () => {
     renderWithProviders(<DashboardPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Modified from preset")).toBeInTheDocument();
+      expect(screen.getAllByText("Modified from preset").length).toBeGreaterThan(0);
     });
   });
 
@@ -814,6 +996,20 @@ describe("Dashboard Page", () => {
     const status = await screen.findByTestId("dashboard-workspace-status");
     expect(within(status).getByText("2 section(s) are still loading")).toBeInTheDocument();
     expect(within(status).getByText("Ready widgets stay interactive while the remaining sections finish loading.")).toBeInTheDocument();
+  });
+
+  it("keeps section loading feedback visible while startup follow-up refresh is still pending on cached data", async () => {
+    mockEnvStartupFollowUp = {
+      phase: "pending",
+      hasCachedData: true,
+      error: null,
+    };
+
+    renderWithProviders(<DashboardPage />);
+
+    const status = await screen.findByTestId("dashboard-workspace-status");
+    expect(within(status).getByText("1 section(s) are still loading")).toBeInTheDocument();
+    expect(screen.getByText("node")).toBeInTheDocument();
   });
 
   it("keeps unaffected sections usable when one startup section degrades", async () => {
