@@ -83,3 +83,7 @@ openspec
 
 # Superpowers
 .superpowers
+
+# Local design / planning artifacts
+/DESIGN.md
+/docs/superpowers/
