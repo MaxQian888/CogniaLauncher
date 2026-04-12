@@ -58,18 +58,13 @@ impl Default for UpdateSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateSourceMode {
+    #[default]
     Official,
     Mirror,
     Custom,
-}
-
-impl Default for UpdateSourceMode {
-    fn default() -> Self {
-        Self::Official
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,19 +326,14 @@ pub struct CustomCacheEntry {
 }
 
 /// Named presets for scan aggressiveness (mirrors `cache::external::ScanPreset`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheScanPreset {
     Quick,
+    #[default]
     Standard,
     Deep,
     Custom,
-}
-
-impl Default for CacheScanPreset {
-    fn default() -> Self {
-        Self::Standard
-    }
 }
 
 /// User-persisted scan configuration.
@@ -463,19 +453,14 @@ impl Default for GeneralSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ResolveStrategy {
+    #[default]
     Latest,
     Minimal,
     Locked,
     PreferLocked,
-}
-
-impl Default for ResolveStrategy {
-    fn default() -> Self {
-        Self::Latest
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -537,7 +522,7 @@ impl MirrorConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ProviderSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -546,16 +531,6 @@ pub struct ProviderSettings {
     pub priority: Option<i32>,
     #[serde(flatten)]
     pub extra: HashMap<String, toml::Value>,
-}
-
-impl Default for ProviderSettings {
-    fn default() -> Self {
-        Self {
-            enabled: None,
-            priority: None,
-            extra: HashMap::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

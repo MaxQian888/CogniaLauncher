@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn test_default_construction() {
-        let provider = PipxProvider::default();
+        let provider = PipxProvider;
         assert_eq!(provider.id(), "pipx");
     }
 

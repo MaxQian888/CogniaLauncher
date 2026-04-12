@@ -2453,6 +2453,7 @@ pub async fn env_list_global_packages(
 
 /// Migrate global packages from one version to another
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn env_migrate_packages(
     env_type: String,
     _from_version: String,

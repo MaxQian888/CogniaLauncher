@@ -829,11 +829,11 @@ impl SystemPackageProvider for MsvcProvider {
 
     async fn is_package_installed(&self, name: &str) -> CogniaResult<bool> {
         let instances = self.query_vc_instances().await?;
-        let mut matched = instances.into_iter().filter(|i| {
+        let matched = instances.into_iter().filter(|i| {
             i.display_name.to_lowercase().contains(&name.to_lowercase()) || i.instance_id == name
         });
 
-        while let Some(instance) = matched.next() {
+        for instance in matched {
             if self.validate_instance(instance).await.is_ok() {
                 return Ok(true);
             }

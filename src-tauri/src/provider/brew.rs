@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = BrewProvider::default();
+        let p = BrewProvider;
         assert_eq!(p.id(), "brew");
     }
 }

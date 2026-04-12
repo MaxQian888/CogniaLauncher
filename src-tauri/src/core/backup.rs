@@ -6,10 +6,10 @@ use crate::core::terminal::TerminalProfileManager;
 use crate::error::{CogniaError, CogniaResult};
 use crate::platform::{disk::format_size, fs};
 use chrono::Utc;
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::LazyLock;
 
 // ============================================================================
 // Types
@@ -42,6 +42,7 @@ impl BackupContentType {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s {
             "config" => Some(Self::Config),
@@ -248,8 +249,8 @@ fn issue(
     }
 }
 
-static BACKUP_MUTATION_GATE: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
+static BACKUP_MUTATION_GATE: Lazy<tokio::sync::Mutex<()>> =
+    Lazy::new(|| tokio::sync::Mutex::new(()));
 
 pub(crate) fn try_acquire_backup_mutation_gate(
     operation: &str,
@@ -615,6 +616,7 @@ pub async fn create_backup_with_result(
 }
 
 /// Backup a single content type, returning list of (filename, sha256, size).
+#[allow(clippy::too_many_arguments)]
 async fn backup_content(
     content_type: BackupContentType,
     backup_dir: &Path,
@@ -902,6 +904,7 @@ pub async fn restore_backup_with_result(
 }
 
 /// Restore a single content type from backup.
+#[allow(clippy::too_many_arguments)]
 async fn restore_content(
     content_type: BackupContentType,
     backup_path: &Path,
@@ -1356,7 +1359,7 @@ pub async fn import_backup(zip_path: &Path, settings: &Settings) -> CogniaResult
         let mut archive = zip::ZipArchive::new(file)
             .map_err(|e| CogniaError::Internal(format!("Invalid ZIP: {}", e)))?;
 
-        if archive.len() == 0 {
+        if archive.is_empty() {
             return Err(CogniaError::Internal(
                 "Invalid ZIP: archive contains no entries".to_string(),
             ));

@@ -2035,6 +2035,7 @@ impl GitProvider {
     }
 
     /// Get commit log for a repository
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_log(
         &self,
         path: &str,
@@ -4351,8 +4352,7 @@ mod tests {
     #[test]
     fn test_normalize_relative_history_path_rejects_escape() {
         let err = normalize_relative_history_path("../../outside.txt")
-            .err()
-            .expect("expected escape path to fail");
+            .expect_err("expected escape path to fail");
         assert!(err.to_string().contains("outside repository"));
     }
 
@@ -4363,9 +4363,8 @@ mod tests {
         } else {
             "/repo/src/main.rs"
         };
-        let err = normalize_relative_history_path(absolute)
-            .err()
-            .expect("expected absolute path to fail");
+        let err =
+            normalize_relative_history_path(absolute).expect_err("expected absolute path to fail");
         assert!(err.to_string().contains("repository-relative"));
     }
 

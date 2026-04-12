@@ -498,10 +498,10 @@ impl SystemEnvironmentProvider {
                             if let Some(version) = caps.get(1) {
                                 let mut ver = version.as_str().to_string();
                                 // Normalize Lua versions: "5.4" -> "5.4.0"
-                                if matches!(self.env_type, SystemEnvironmentType::Lua) {
-                                    if ver.matches('.').count() == 1 {
-                                        ver.push_str(".0");
-                                    }
+                                if matches!(self.env_type, SystemEnvironmentType::Lua)
+                                    && ver.matches('.').count() == 1
+                                {
+                                    ver.push_str(".0");
                                 }
 
                                 detections.push((

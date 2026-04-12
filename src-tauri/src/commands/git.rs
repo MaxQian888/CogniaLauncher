@@ -292,23 +292,21 @@ pub async fn git_open_config_in_editor() -> Result<EditorOpenActionResult, Strin
         });
     };
 
-    if probe.available {
-        if open_with_command(&path, probe.preferred_editor.as_deref()).is_ok() {
-            let opened_with = probe.preferred_editor.clone();
-            return Ok(EditorOpenActionResult {
-                success: true,
-                kind: "opened_editor".to_string(),
-                reason: "ok".to_string(),
-                message: format!(
-                    "Opened in {}: {}",
-                    opened_with.clone().unwrap_or_default(),
-                    path
-                ),
-                opened_with,
-                fallback_used: false,
-                fallback_path: Some(path),
-            });
-        }
+    if probe.available && open_with_command(&path, probe.preferred_editor.as_deref()).is_ok() {
+        let opened_with = probe.preferred_editor.clone();
+        return Ok(EditorOpenActionResult {
+            success: true,
+            kind: "opened_editor".to_string(),
+            reason: "ok".to_string(),
+            message: format!(
+                "Opened in {}: {}",
+                opened_with.clone().unwrap_or_default(),
+                path
+            ),
+            opened_with,
+            fallback_used: false,
+            fallback_path: Some(path),
+        });
     }
 
     match open_with_command(&path, None::<&str>) {

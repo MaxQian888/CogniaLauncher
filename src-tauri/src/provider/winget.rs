@@ -437,6 +437,7 @@ impl WingetProvider {
     // ── Advanced install with scope/arch/locale ─────────────────────────
 
     /// Install a package with advanced options (scope, architecture, locale, location).
+    #[allow(clippy::too_many_arguments)]
     pub async fn install_advanced(
         &self,
         id: &str,
@@ -1018,7 +1019,7 @@ Version
         assert!(col_starts.len() >= 4, "col_starts={:?}", col_starts);
         // The summary line is included in data_lines but should be filtered by check_updates
         let non_empty: Vec<_> = data_lines.iter().filter(|l| !l.trim().is_empty()).collect();
-        assert!(non_empty.len() >= 1);
+        assert!(!non_empty.is_empty());
 
         // Verify we can extract the upgrade info
         let id = WingetProvider::extract_column(data_lines[0], &col_starts, 1);
@@ -1124,7 +1125,7 @@ Version
 
     #[test]
     fn test_default_impl() {
-        let _provider = WingetProvider::default();
+        let _provider = WingetProvider;
         // Ensure Default impl works
     }
 

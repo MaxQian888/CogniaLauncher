@@ -1412,7 +1412,7 @@ impl DownloadManager {
             // Drop the initial response — we'll make per-segment Range requests
             drop(response);
             let total = total_size.unwrap(); // safe: checked above
-            let num_segments = (task.config.segments as u64).min(32).max(1);
+            let num_segments = (task.config.segments as u64).clamp(1, 32);
             let segment_size = total / num_segments;
 
             // Shared progress counter

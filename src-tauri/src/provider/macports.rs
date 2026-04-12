@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = MacPortsProvider::default();
+        let p = MacPortsProvider;
         assert_eq!(p.id(), "macports");
     }
 

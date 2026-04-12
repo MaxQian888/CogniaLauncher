@@ -362,7 +362,7 @@ pub async fn package_uninstall(
 ) -> Result<(), String> {
     let cloned_settings = settings.read().await.clone();
     let orchestrator = Orchestrator::new(registry.inner().clone(), cloned_settings);
-    let result = orchestrator
+    orchestrator
         .uninstall(&packages)
         .await
         .map_err(|e| e.to_string())?;
@@ -370,7 +370,7 @@ pub async fn package_uninstall(
     // Invalidate package caches after successful uninstall
     invalidate_package_caches(settings.inner()).await;
 
-    Ok(result)
+    Ok(())
 }
 
 #[tauri::command]
@@ -407,7 +407,7 @@ pub async fn package_list(
 
         // Limit concurrent provider checks to avoid subprocess storms
         let max_concurrency = settings.read().await.startup.max_concurrent_scans;
-        let permits = (max_concurrency as usize).max(1).min(32);
+        let permits = (max_concurrency as usize).clamp(1, 32);
         let semaphore = Arc::new(tokio::sync::Semaphore::new(permits));
         let mut tasks = Vec::with_capacity(providers_to_check.len());
 
@@ -430,10 +430,8 @@ pub async fn package_list(
 
         let results = join_all(tasks).await;
         let mut pkgs = Vec::new();
-        for result in results {
-            if let Ok(mut packages) = result {
-                pkgs.append(&mut packages);
-            }
+        for mut packages in results.into_iter().flatten() {
+            pkgs.append(&mut packages);
         }
         pkgs
     };
@@ -620,7 +618,7 @@ pub async fn provider_status_all(
 
     if !force.unwrap_or(false) {
         if let Ok(mut cache) = open_metadata_cache(settings.inner(), STATUS_CACHE_TTL).await {
-            if let Ok(Some(cached)) = cache.get::<Vec<ProviderStatusInfo>>(&cache_key).await {
+            if let Ok(Some(cached)) = cache.get::<Vec<ProviderStatusInfo>>(cache_key).await {
                 if !cached.is_stale {
                     return Ok(cached.data);
                 }

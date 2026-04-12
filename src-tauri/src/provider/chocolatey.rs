@@ -591,6 +591,6 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let _provider = ChocolateyProvider::default();
+        let _provider = ChocolateyProvider;
     }
 }

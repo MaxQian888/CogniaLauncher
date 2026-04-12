@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn test_is_same_drive_same_path() {
-        let path = std::path::PathBuf::from(std::env::current_dir().unwrap());
+        let path = std::env::current_dir().unwrap();
         assert!(is_same_drive(&path, &path));
     }
 

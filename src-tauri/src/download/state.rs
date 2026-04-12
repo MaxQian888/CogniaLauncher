@@ -4,10 +4,11 @@ use crate::platform::disk::format_size;
 use serde::{Deserialize, Serialize};
 
 /// Represents the current state of a download task
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DownloadState {
     /// Task is queued and waiting to start
+    #[default]
     Queued,
     /// Task is currently downloading
     Downloading,
@@ -19,12 +20,6 @@ pub enum DownloadState {
     Completed,
     /// Task failed with an error
     Failed { error: String, recoverable: bool },
-}
-
-impl Default for DownloadState {
-    fn default() -> Self {
-        Self::Queued
-    }
 }
 
 impl DownloadState {

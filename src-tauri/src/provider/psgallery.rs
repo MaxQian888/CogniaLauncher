@@ -413,6 +413,6 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let _provider = PSGalleryProvider::default();
+        let _provider = PSGalleryProvider;
     }
 }

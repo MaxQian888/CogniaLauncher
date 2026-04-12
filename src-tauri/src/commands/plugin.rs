@@ -382,6 +382,7 @@ pub async fn plugin_reload(
 
 /// Call a tool function on a plugin
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn plugin_call_tool(
     plugin_id: String,
     tool_entry: String,

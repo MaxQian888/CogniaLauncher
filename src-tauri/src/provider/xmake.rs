@@ -532,7 +532,7 @@ impl XmakeProvider {
             if ch == '$' && chars.peek() == Some(&'{') {
                 // Skip until '}'
                 chars.next(); // consume '{'
-                while let Some(c) = chars.next() {
+                for c in chars.by_ref() {
                     if c == '}' {
                         break;
                     }

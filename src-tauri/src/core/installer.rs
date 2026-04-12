@@ -278,16 +278,13 @@ fn extract_tar_entries<R: std::io::Read>(
 
         // Skip symlinks pointing outside dest for security
         if entry.header().entry_type().is_symlink() {
-            if let Ok(link_target) = entry.link_name() {
-                if let Some(target) = link_target {
-                    let resolved = dest.join(&entry_path).parent().map(|p| p.join(&target));
-                    if let Some(resolved) = resolved {
-                        let canonical_dest =
-                            dest.canonicalize().unwrap_or_else(|_| dest.to_path_buf());
-                        if !resolved.starts_with(&canonical_dest) && !target.is_relative() {
-                            log::warn!("Skipping symlink outside dest: {}", entry_path.display());
-                            continue;
-                        }
+            if let Ok(Some(target)) = entry.link_name() {
+                let resolved = dest.join(&entry_path).parent().map(|p| p.join(&target));
+                if let Some(resolved) = resolved {
+                    let canonical_dest = dest.canonicalize().unwrap_or_else(|_| dest.to_path_buf());
+                    if !resolved.starts_with(&canonical_dest) && !target.is_relative() {
+                        log::warn!("Skipping symlink outside dest: {}", entry_path.display());
+                        continue;
                     }
                 }
             }
@@ -637,6 +634,7 @@ mod extract_tests {
             writer.finish().unwrap();
         }
 
+        #[allow(clippy::type_complexity)]
         let progress_log: Arc<Mutex<Vec<(usize, Option<usize>)>>> =
             Arc::new(Mutex::new(Vec::new()));
         let log_clone = progress_log.clone();

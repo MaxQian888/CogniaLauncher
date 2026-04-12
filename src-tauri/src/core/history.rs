@@ -13,6 +13,9 @@ const HISTORY_READ_CACHE_TTL: Duration = Duration::from_secs(2);
 static HISTORY_MUTATION_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 static HISTORY_READ_CACHE: Lazy<StdMutex<Option<(Instant, InstallHistory)>>> =
     Lazy::new(|| StdMutex::new(None));
+#[cfg(test)]
+static TEST_HISTORY_PATH_OVERRIDE: Lazy<StdMutex<Option<PathBuf>>> =
+    Lazy::new(|| StdMutex::new(None));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallHistoryEntry {
@@ -82,6 +85,12 @@ impl InstallHistory {
     }
 
     fn history_path() -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Ok(guard) = TEST_HISTORY_PATH_OVERRIDE.lock() {
+            if let Some(path) = guard.clone() {
+                return Some(path);
+            }
+        }
         fs::get_cognia_dir().map(|dir| dir.join("state").join("history.json"))
     }
 
@@ -368,10 +377,48 @@ impl HistoryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::future::join_all;
+    use futures::{future::join_all, FutureExt};
     use std::collections::HashSet;
+    use std::panic::AssertUnwindSafe;
     use std::path::Path;
+    use tempfile::tempdir;
     use tokio::fs as tokio_fs;
+
+    static HISTORY_TEST_MUTEX: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+
+    fn set_test_history_path_override(path: Option<PathBuf>) {
+        if let Ok(mut guard) = TEST_HISTORY_PATH_OVERRIDE.lock() {
+            *guard = path;
+        }
+    }
+
+    fn clear_history_test_cache() {
+        if let Ok(mut cache) = HISTORY_READ_CACHE.lock() {
+            *cache = None;
+        }
+    }
+
+    async fn with_isolated_history_path<F, Fut>(test_fn: F)
+    where
+        F: FnOnce(PathBuf) -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        let _guard = HISTORY_TEST_MUTEX.lock().await;
+        let dir = tempdir().expect("create history tempdir");
+        let path = dir.path().join("history.json");
+        set_test_history_path_override(Some(path.clone()));
+        clear_history_test_cache();
+
+        let result = AssertUnwindSafe(test_fn(path.clone())).catch_unwind().await;
+
+        clear_history_test_cache();
+        set_test_history_path_override(None);
+        drop(dir);
+
+        if let Err(payload) = result {
+            std::panic::resume_unwind(payload);
+        }
+    }
 
     async fn collect_corrupt_history_files(dir: &Path) -> HashSet<String> {
         let mut files = HashSet::new();
@@ -426,50 +473,28 @@ mod tests {
 
     #[tokio::test]
     async fn test_history_manager_recording() {
-        // On Windows, directories::BaseDirs ignores HOME/USERPROFILE env vars,
-        // so we use the real cognia dir. First clear any existing test data.
-        let history_path = InstallHistory::history_path();
-        if history_path.is_none() {
-            // Cannot determine history path (e.g. CI without home dir) — skip
-            return;
-        }
-        let path = history_path.unwrap();
+        with_isolated_history_path(|_| async {
+            HistoryManager::clear_history().await.unwrap();
 
-        // Backup existing history if present
-        let backup_path = path.with_extension("json.test-bak");
-        let had_existing = crate::platform::fs::exists(&path).await;
-        if had_existing {
-            let _ = tokio::fs::copy(&path, &backup_path).await;
-        }
-
-        // Clear history for a clean test
-        let _ = HistoryManager::clear_history().await;
-
-        HistoryManager::record_install("test-lodash", "1.0.0", "npm", true, None)
+            HistoryManager::record_install("test-lodash", "1.0.0", "npm", true, None)
+                .await
+                .unwrap();
+            HistoryManager::record_uninstall(
+                "test-lodash",
+                "1.0.0",
+                "npm",
+                false,
+                Some("error".into()),
+            )
             .await
             .unwrap();
-        HistoryManager::record_uninstall(
-            "test-lodash",
-            "1.0.0",
-            "npm",
-            false,
-            Some("error".into()),
-        )
-        .await
-        .unwrap();
 
-        let entries = HistoryManager::get_history(Some(2)).await.unwrap();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].action, HistoryAction::Uninstall);
-        assert_eq!(entries[1].action, HistoryAction::Install);
-
-        // Restore original history
-        if had_existing {
-            let _ = tokio::fs::copy(&backup_path, &path).await;
-            let _ = tokio::fs::remove_file(&backup_path).await;
-        } else {
-            let _ = tokio::fs::remove_file(&path).await;
-        }
+            let entries = HistoryManager::get_history(Some(2)).await.unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[0].action, HistoryAction::Uninstall);
+            assert_eq!(entries[1].action, HistoryAction::Install);
+        })
+        .await;
     }
 
     #[test]
@@ -810,104 +835,65 @@ mod tests {
 
     #[tokio::test]
     async fn test_history_manager_recovers_from_malformed_history_file() {
-        let _guard = HISTORY_MUTATION_LOCK.lock().await;
-        let history_path = InstallHistory::history_path();
-        if history_path.is_none() {
-            return;
-        }
-        let path = history_path.unwrap();
-        let parent = match path.parent() {
-            Some(parent) => parent.to_path_buf(),
-            None => return,
-        };
-        let existing_corrupt = collect_corrupt_history_files(&parent).await;
-        let backup_path = path.with_extension("json.test-malformed-bak");
-        let had_existing = crate::platform::fs::exists(&path).await;
-        if had_existing {
-            let _ = tokio_fs::copy(&path, &backup_path).await;
-        }
-        let _ = crate::platform::fs::create_dir_all(&parent).await;
-        let _ = crate::platform::fs::write_file_string(&path, "{ malformed json").await;
-        if let Ok(mut cache) = HISTORY_READ_CACHE.lock() {
-            *cache = None;
-        }
+        with_isolated_history_path(|path| async move {
+            let parent = path.parent().expect("history path parent").to_path_buf();
+            let existing_corrupt = collect_corrupt_history_files(&parent).await;
+            crate::platform::fs::create_dir_all(&parent).await.unwrap();
+            crate::platform::fs::write_file_string(&path, "{ malformed json")
+                .await
+                .unwrap();
+            clear_history_test_cache();
 
-        let entries = HistoryManager::get_history(None).await.unwrap();
-        assert!(entries.is_empty());
-        assert!(!crate::platform::fs::exists(&path).await);
+            let entries = HistoryManager::get_history(None).await.unwrap();
+            assert!(entries.is_empty());
+            assert!(!crate::platform::fs::exists(&path).await);
 
-        let after_corrupt = collect_corrupt_history_files(&parent).await;
-        let created: Vec<String> = after_corrupt
-            .difference(&existing_corrupt)
-            .cloned()
-            .collect();
-        assert!(
-            !created.is_empty(),
-            "expected at least one quarantined corrupt history file"
-        );
-        assert!(created
-            .iter()
-            .all(|file| { file.starts_with("history.corrupt.") && file.ends_with(".json") }));
-
-        for file in created {
-            let _ = crate::platform::fs::remove_file(parent.join(file)).await;
-        }
-
-        if had_existing {
-            let _ = tokio_fs::copy(&backup_path, &path).await;
-            let _ = tokio_fs::remove_file(&backup_path).await;
-        } else {
-            let _ = crate::platform::fs::remove_file(&path).await;
-        }
-        if let Ok(mut cache) = HISTORY_READ_CACHE.lock() {
-            *cache = None;
-        }
+            let after_corrupt = collect_corrupt_history_files(&parent).await;
+            let created: Vec<String> = after_corrupt
+                .difference(&existing_corrupt)
+                .cloned()
+                .collect();
+            assert!(
+                !created.is_empty(),
+                "expected at least one quarantined corrupt history file"
+            );
+            assert!(created
+                .iter()
+                .all(|file| { file.starts_with("history.corrupt.") && file.ends_with(".json") }));
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn test_history_manager_records_concurrent_entries_without_loss() {
-        let history_path = InstallHistory::history_path();
-        if history_path.is_none() {
-            return;
-        }
-        let path = history_path.unwrap();
-        let backup_path = path.with_extension("json.test-concurrency-bak");
-        let had_existing = crate::platform::fs::exists(&path).await;
-        if had_existing {
-            let _ = tokio_fs::copy(&path, &backup_path).await;
-        }
-        let _ = HistoryManager::clear_history().await;
+        with_isolated_history_path(|_| async {
+            HistoryManager::clear_history().await.unwrap();
 
-        let write_jobs = (0..20).map(|i| async move {
-            HistoryManager::record_install(
-                &format!("test-concurrent-{}", i),
-                "1.0.0",
-                "npm",
-                true,
-                None,
-            )
-            .await
-        });
-        let results = join_all(write_jobs).await;
-        assert!(results.into_iter().all(|result| result.is_ok()));
+            let write_jobs = (0..20).map(|i| async move {
+                HistoryManager::record_install(
+                    &format!("test-concurrent-{}", i),
+                    "1.0.0",
+                    "npm",
+                    true,
+                    None,
+                )
+                .await
+            });
+            let results = join_all(write_jobs).await;
+            assert!(results.into_iter().all(|result| result.is_ok()));
 
-        let entries = HistoryManager::get_history(Some(50)).await.unwrap();
-        let concurrent: Vec<_> = entries
-            .into_iter()
-            .filter(|entry| entry.name.starts_with("test-concurrent-"))
-            .collect();
-        assert_eq!(concurrent.len(), 20);
-        let unique_names = concurrent
-            .iter()
-            .map(|entry| entry.name.clone())
-            .collect::<HashSet<_>>();
-        assert_eq!(unique_names.len(), 20);
-
-        if had_existing {
-            let _ = tokio_fs::copy(&backup_path, &path).await;
-            let _ = tokio_fs::remove_file(&backup_path).await;
-        } else {
-            let _ = crate::platform::fs::remove_file(&path).await;
-        }
+            let entries = HistoryManager::get_history(Some(50)).await.unwrap();
+            let concurrent: Vec<_> = entries
+                .into_iter()
+                .filter(|entry| entry.name.starts_with("test-concurrent-"))
+                .collect();
+            assert_eq!(concurrent.len(), 20);
+            let unique_names = concurrent
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect::<HashSet<_>>();
+            assert_eq!(unique_names.len(), 20);
+        })
+        .await;
     }
 }

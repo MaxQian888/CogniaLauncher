@@ -560,6 +560,6 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let _provider = GemProvider::default();
+        let _provider = GemProvider;
     }
 }

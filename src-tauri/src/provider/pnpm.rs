@@ -12,7 +12,7 @@ use crate::platform::{
 use crate::resolver::{Dependency, VersionConstraint};
 use async_trait::async_trait;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// pnpm - Performant npm
@@ -132,7 +132,7 @@ impl PnpmProvider {
         &self,
         output: &str,
         filter: &InstalledFilter,
-        global_dir: &PathBuf,
+        global_dir: &Path,
     ) -> CogniaResult<Vec<InstalledPackage>> {
         let parsed = parse_installed_packages_from_json_output(output).map_err(|err| {
             CogniaError::Provider(format!("failed to parse pnpm list output: {}", err))

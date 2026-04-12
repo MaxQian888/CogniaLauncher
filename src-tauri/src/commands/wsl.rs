@@ -1341,7 +1341,7 @@ pub async fn wsl_open_in_terminal(name: String) -> Result<(), String> {
     }
 
     // Fallback: launch wsl.exe -d <name> directly via opener
-    tauri_plugin_opener::open_path(&format!("wsl.exe -d {}", name), None::<&str>)
+    tauri_plugin_opener::open_path(format!("wsl.exe -d {}", name), None::<&str>)
         .map_err(|_| {
             // Last resort: use cmd /c start
             std::process::Command::new("cmd")

@@ -338,10 +338,8 @@ impl Provider for SnapProvider {
 
             // Populate current_version from snap list
             for update in &mut updates {
-                if let Ok(ver) = self.get_installed_version(&update.name).await {
-                    if let Some(v) = ver {
-                        update.current_version = v;
-                    }
+                if let Ok(Some(v)) = self.get_installed_version(&update.name).await {
+                    update.current_version = v;
                 }
             }
 
@@ -648,7 +646,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = SnapProvider::default();
+        let p = SnapProvider;
         assert_eq!(p.id(), "snap");
     }
 }

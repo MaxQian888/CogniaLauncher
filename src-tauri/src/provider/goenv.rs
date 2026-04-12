@@ -275,8 +275,7 @@ impl Provider for GoenvProvider {
             // Find latest patch in the same major.minor series
             let latest_in_series = available_versions
                 .iter()
-                .filter(|v| v.starts_with(&format!("{}.", major_minor)) || **v == major_minor)
-                .next_back()
+                .rfind(|v| v.starts_with(&format!("{}.", major_minor)) || **v == major_minor)
                 .copied();
 
             // Also check if there's a newer major.minor series

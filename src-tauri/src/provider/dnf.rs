@@ -658,7 +658,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = DnfProvider::default();
+        let p = DnfProvider;
         assert_eq!(p.id(), "dnf");
     }
 }

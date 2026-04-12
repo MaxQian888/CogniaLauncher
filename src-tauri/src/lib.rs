@@ -25,11 +25,11 @@ use core::custom_detection::CustomDetectionManager;
 #[cfg(not(test))]
 use core::terminal::TerminalProfileManager;
 use log::{debug, info};
+use once_cell::sync::Lazy;
 use provider::ProviderRegistry;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::sync::LazyLock;
 use std::sync::RwLock as StdRwLock;
 use tauri::Emitter;
 #[cfg(not(test))]
@@ -48,8 +48,8 @@ pub type CancellationTokens = Arc<RwLock<HashMap<String, Arc<AtomicBool>>>>;
 
 /// Flag to indicate if initialization is complete
 pub static INITIALIZED: AtomicBool = AtomicBool::new(false);
-static STARTUP_STATUS: LazyLock<StdRwLock<StartupStatus>> =
-    LazyLock::new(|| StdRwLock::new(StartupStatus::default()));
+static STARTUP_STATUS: Lazy<StdRwLock<StartupStatus>> =
+    Lazy::new(|| StdRwLock::new(StartupStatus::default()));
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1569,7 +1569,6 @@ pub fn run() {
 pub fn run() {}
 
 #[cfg_attr(test, allow(dead_code))]
-#[cfg_attr(test, allow(dead_code))]
 fn emit_init_progress(
     app: &tauri::AppHandle,
     phase: &'static str,
@@ -1588,9 +1587,14 @@ fn emit_startup_status(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use once_cell::sync::Lazy;
+    use std::sync::Mutex;
+
+    static STARTUP_TEST_MUTEX: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
     #[test]
     fn startup_status_defaults_are_consistent() {
+        let _guard = STARTUP_TEST_MUTEX.lock().expect("lock startup test mutex");
         reset_startup_status();
         let status = get_startup_status();
 
@@ -1607,6 +1611,7 @@ mod tests {
 
     #[test]
     fn startup_timeout_marks_interactive_degraded_state() {
+        let _guard = STARTUP_TEST_MUTEX.lock().expect("lock startup test mutex");
         reset_startup_status();
         mark_startup_phase("plugins", 90, "splash.loadingPlugins");
         mark_startup_phase_timed_out("plugins", 90, "splash.loadingPlugins");
@@ -1622,6 +1627,7 @@ mod tests {
 
     #[test]
     fn startup_skip_records_phase_without_marking_ready() {
+        let _guard = STARTUP_TEST_MUTEX.lock().expect("lock startup test mutex");
         reset_startup_status();
         record_startup_skip("plugins.auto_load_on_startup");
 
@@ -1635,6 +1641,7 @@ mod tests {
 
     #[test]
     fn startup_ready_marks_initialized_and_interactive() {
+        let _guard = STARTUP_TEST_MUTEX.lock().expect("lock startup test mutex");
         reset_startup_status();
         mark_startup_ready();
 

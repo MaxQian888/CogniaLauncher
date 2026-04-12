@@ -185,30 +185,25 @@ fn collect_dependency_pairs(value: &serde_json::Value, pairs: &mut Vec<(String, 
         serde_json::Value::Object(obj) => {
             if let Some(deps) = obj.get("dependencies") {
                 collect_dependency_pairs(deps, pairs);
-                return;
-            }
-
-            let mut used_nested_payload = false;
-            for nested in ["data", "result", "value"] {
-                if let Some(next) = obj.get(nested) {
-                    used_nested_payload = true;
-                    collect_dependency_pairs(next, pairs);
+            } else {
+                let mut used_nested_payload = false;
+                for nested in ["data", "result", "value"] {
+                    if let Some(next) = obj.get(nested) {
+                        used_nested_payload = true;
+                        collect_dependency_pairs(next, pairs);
+                    }
                 }
-            }
-            if used_nested_payload {
-                return;
-            }
 
-            if !obj.is_empty() && obj.values().all(|v| v.is_string()) {
-                for (dep_name, constraint) in obj {
-                    if let Some(constraint_str) = constraint.as_str() {
-                        let normalized = constraint_str.trim();
-                        if !normalized.is_empty() {
-                            pairs.push((dep_name.to_string(), normalized.to_string()));
+                if !used_nested_payload && !obj.is_empty() && obj.values().all(|v| v.is_string()) {
+                    for (dep_name, constraint) in obj {
+                        if let Some(constraint_str) = constraint.as_str() {
+                            let normalized = constraint_str.trim();
+                            if !normalized.is_empty() {
+                                pairs.push((dep_name.to_string(), normalized.to_string()));
+                            }
                         }
                     }
                 }
-                return;
             }
         }
         serde_json::Value::Array(arr) => {

@@ -621,7 +621,7 @@ impl EnvironmentProvider for RustupProvider {
             return Ok(Some(VersionDetection {
                 version: detected.version,
                 source,
-                source_path: detected.source_path.map(PathBuf::from),
+                source_path: detected.source_path,
             }));
         }
 

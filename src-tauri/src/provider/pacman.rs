@@ -350,7 +350,7 @@ impl Provider for PacmanProvider {
                         for dep_str in value.split_whitespace() {
                             // Dependencies can be "name>=version" or just "name"
                             let dep_name = dep_str
-                                .split(|c| c == '>' || c == '<' || c == '=')
+                                .split(['>', '<', '='])
                                 .next()
                                 .unwrap_or(dep_str)
                                 .to_string();
@@ -668,7 +668,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = PacmanProvider::default();
+        let p = PacmanProvider;
         assert_eq!(p.id(), "pacman");
     }
 }

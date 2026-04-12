@@ -10,19 +10,19 @@ use crate::provider::support::{
 };
 use crate::provider::{EnvironmentProvider, Provider, ProviderRegistry};
 
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 #[cfg(target_os = "windows")]
 use crate::provider::wsl::{WslDistroInfo, WslProvider};
 
-static WSL_HEALTH_CACHE: LazyLock<RwLock<Option<(Instant, WslHealthResult)>>> =
-    LazyLock::new(|| RwLock::new(None));
+static WSL_HEALTH_CACHE: Lazy<RwLock<Option<(Instant, WslHealthResult)>>> =
+    Lazy::new(|| RwLock::new(None));
 const WSL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Health status of an environment
@@ -361,6 +361,12 @@ impl WslHealthResult {
                 HealthStatus::Unknown
             };
         }
+    }
+}
+
+impl Default for WslHealthResult {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -2217,7 +2223,7 @@ impl HealthCheckManager {
     async fn check_shell_config(&self) -> Option<Vec<HealthIssue>> {
         #[cfg(windows)]
         {
-            return None;
+            None
         }
 
         #[cfg(not(windows))]

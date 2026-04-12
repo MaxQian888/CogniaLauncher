@@ -774,13 +774,9 @@ impl PluginManager {
             );
         }
 
-        for candidate in self.builtin_source_candidates() {
-            if Self::has_builtin_catalog(&candidate) {
-                return Some(candidate);
-            }
-        }
-
-        None
+        self.builtin_source_candidates()
+            .into_iter()
+            .find(|candidate| Self::has_builtin_catalog(candidate))
     }
 
     fn builtin_source_candidates(&self) -> Vec<PathBuf> {
@@ -2703,6 +2699,7 @@ impl PluginManager {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
     use crate::config::Settings;
@@ -3291,8 +3288,10 @@ mod tests {
         {
             let mut perms = manager.permissions.write().await;
             perms.set_mode(PermissionEnforcementMode::Strict);
-            let mut declared = PluginPermissions::default();
-            declared.process_exec = true;
+            let declared = PluginPermissions {
+                process_exec: true,
+                ..Default::default()
+            };
             perms.register_plugin(plugin_id, declared);
             perms.grant_permission(plugin_id, "process_exec").unwrap();
         }
@@ -3320,8 +3319,10 @@ mod tests {
         {
             let mut perms = manager.permissions.write().await;
             perms.set_mode(PermissionEnforcementMode::Strict);
-            let mut declared = PluginPermissions::default();
-            declared.process_exec = true;
+            let declared = PluginPermissions {
+                process_exec: true,
+                ..Default::default()
+            };
             perms.register_plugin(plugin_id, declared);
             perms.grant_permission(plugin_id, "process_exec").unwrap();
         }

@@ -144,7 +144,7 @@ impl PluginRegistry {
                         if let Ok(mut locale_entries) = tokio::fs::read_dir(&locales_dir).await {
                             while let Ok(Some(locale_entry)) = locale_entries.next_entry().await {
                                 let locale_path = locale_entry.path();
-                                if locale_path.extension().map_or(false, |e| e == "json") {
+                                if locale_path.extension().is_some_and(|e| e == "json") {
                                     if let Some(locale_name) =
                                         locale_path.file_stem().and_then(|s| s.to_str())
                                     {

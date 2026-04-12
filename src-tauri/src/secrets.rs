@@ -136,11 +136,11 @@ impl SecretVault {
             Stronghold::new(&self.snapshot_path, key).map_err(|error| error.to_string())?;
 
         if self.is_initialized() {
-            match stronghold.load_client(CLIENT_NAME.to_vec()) {
+            match stronghold.load_client(CLIENT_NAME) {
                 Ok(_) => {}
                 Err(error) if allow_create => {
                     stronghold
-                        .create_client(CLIENT_NAME.to_vec())
+                        .create_client(CLIENT_NAME)
                         .map_err(|create_error| {
                             format!(
                                 "Failed to load or create secure storage client: {error}; {create_error}"
@@ -153,7 +153,7 @@ impl SecretVault {
             }
         } else if allow_create {
             stronghold
-                .create_client(CLIENT_NAME.to_vec())
+                .create_client(CLIENT_NAME)
                 .map_err(|error| error.to_string())?;
             stronghold.save().map_err(|error| error.to_string())?;
         } else {
@@ -172,7 +172,7 @@ impl SecretVault {
 
     pub fn contains_secret(&self, key: &str) -> Result<bool, String> {
         self.stronghold()?
-            .get_client(CLIENT_NAME.to_vec())
+            .get_client(CLIENT_NAME)
             .map_err(|error| error.to_string())?
             .store()
             .contains_key(key.as_bytes())
@@ -181,7 +181,7 @@ impl SecretVault {
 
     pub fn get_secret(&self, key: &str) -> Result<Option<String>, String> {
         self.stronghold()?
-            .get_client(CLIENT_NAME.to_vec())
+            .get_client(CLIENT_NAME)
             .map_err(|error| error.to_string())?
             .store()
             .get(key.as_bytes())
@@ -192,7 +192,7 @@ impl SecretVault {
 
     pub fn save_secret(&self, key: &str, value: &str) -> Result<(), String> {
         self.stronghold()?
-            .get_client(CLIENT_NAME.to_vec())
+            .get_client(CLIENT_NAME)
             .map_err(|error| error.to_string())?
             .store()
             .insert(key.as_bytes().to_vec(), value.as_bytes().to_vec(), None)
@@ -204,7 +204,7 @@ impl SecretVault {
         let existed = self.contains_secret(key)?;
         if existed {
             self.stronghold()?
-                .get_client(CLIENT_NAME.to_vec())
+                .get_client(CLIENT_NAME)
                 .map_err(|error| error.to_string())?
                 .store()
                 .delete(key.as_bytes())

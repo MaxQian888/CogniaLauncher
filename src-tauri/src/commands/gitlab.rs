@@ -440,6 +440,7 @@ pub async fn gitlab_get_release_assets(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn gitlab_download_asset(
     project: String,
     asset_url: String,
@@ -477,6 +478,7 @@ pub async fn gitlab_download_asset(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn gitlab_download_source(
     project: String,
     ref_name: String,
@@ -657,7 +659,7 @@ pub struct GitLabJobInfo {
 
 impl From<crate::provider::gitlab::GitLabJob> for GitLabJobInfo {
     fn from(j: crate::provider::gitlab::GitLabJob) -> Self {
-        let has_artifacts = j.artifacts.as_ref().map_or(false, |a| !a.is_empty());
+        let has_artifacts = j.artifacts.as_ref().is_some_and(|a| !a.is_empty());
         Self {
             id: j.id,
             name: j.name,
@@ -705,6 +707,7 @@ pub async fn gitlab_list_pipeline_jobs(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn gitlab_download_job_artifacts(
     project: String,
     job_id: u64,
@@ -826,6 +829,7 @@ pub async fn gitlab_list_package_files(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn gitlab_download_package_file(
     project: String,
     package_id: u64,

@@ -1682,7 +1682,7 @@ pub async fn append_to_shell_config_verified(
         operation: TerminalConfigMutationOperation::Append,
         path: path.display().to_string(),
         backup_path: backup_path.map(|p| p.display().to_string()),
-        bytes_written: appended.as_bytes().len(),
+        bytes_written: appended.len(),
         verified: true,
         diagnostics: vec!["Append operation verified by read-back".to_string()],
         diagnostic_details: vec![diagnostic_with_stage(
@@ -1769,7 +1769,7 @@ pub async fn write_shell_config_verified(
         operation: TerminalConfigMutationOperation::Write,
         path: path.display().to_string(),
         backup_path: backup_path.map(|p| p.display().to_string()),
-        bytes_written: content.as_bytes().len(),
+        bytes_written: content.len(),
         verified: true,
         diagnostics: vec!["Write operation verified by read-back".to_string()],
         diagnostic_details: vec![diagnostic_with_stage(
@@ -2890,11 +2890,7 @@ async fn detect_prompt_engines(shell_type: ShellType, frameworks: &mut Vec<Shell
         let config_path = std::env::var("STARSHIP_CONFIG").ok().or_else(|| {
             dirs_home().map(|h| {
                 let p = h.join(".config/starship.toml");
-                if p.exists() {
-                    p.display().to_string()
-                } else {
-                    p.display().to_string()
-                }
+                p.display().to_string()
             })
         });
         let (plugin_support_status, plugin_support_reason) =
@@ -4946,7 +4942,7 @@ source ~/no_space.nu
         assert_eq!(result.path, path.display().to_string());
         assert!(result.backup_path.is_none());
         assert!(result.verified);
-        assert_eq!(result.bytes_written, content.as_bytes().len());
+        assert_eq!(result.bytes_written, content.len());
 
         let persisted = read_shell_config(&path).await.unwrap();
         assert_eq!(

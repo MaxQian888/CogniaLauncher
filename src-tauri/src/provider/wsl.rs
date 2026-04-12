@@ -3841,8 +3841,8 @@ HOME_URL="https://archlinux.org/"
         let map = WslProvider::parse_os_release(content);
         assert_eq!(map.get("ID").unwrap(), "arch");
         assert_eq!(map.get("PRETTY_NAME").unwrap(), "Arch Linux");
-        assert!(map.get("ID_LIKE").is_none());
-        assert!(map.get("VERSION_ID").is_none());
+        assert!(!map.contains_key("ID_LIKE"));
+        assert!(!map.contains_key("VERSION_ID"));
     }
 
     #[test]
@@ -4655,7 +4655,7 @@ alice:x:1000:1000:Alice:/home/alice:/bin/bash
 
     #[test]
     fn test_default_trait() {
-        let provider = WslProvider::default();
+        let provider = WslProvider;
         assert_eq!(provider.id(), "wsl");
     }
 

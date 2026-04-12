@@ -61,44 +61,29 @@ fn default_lifecycle_profile() -> ScaffoldLifecycleProfile {
     ScaffoldLifecycleProfile::External
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScaffoldLifecycleProfile {
+    #[default]
     External,
     BuiltIn,
 }
 
-impl Default for ScaffoldLifecycleProfile {
-    fn default() -> Self {
-        Self::External
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScaffoldContractTemplate {
+    #[default]
     Minimal,
     Advanced,
 }
 
-impl Default for ScaffoldContractTemplate {
-    fn default() -> Self {
-        Self::Minimal
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScaffoldSchemaPreset {
+    #[default]
     BasicForm,
     MultiStepFlow,
     RepeatableCollection,
-}
-
-impl Default for ScaffoldSchemaPreset {
-    fn default() -> Self {
-        Self::BasicForm
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,18 +147,13 @@ pub struct ScaffoldPermissions {
     pub process_exec: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum PluginLanguage {
+    #[default]
     Rust,
     JavaScript,
     TypeScript,
-}
-
-impl Default for PluginLanguage {
-    fn default() -> Self {
-        Self::Rust
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -408,7 +388,7 @@ pub async fn scaffold_plugin(config: &ScaffoldConfig) -> CogniaResult<ScaffoldRe
     Ok(ScaffoldResult {
         plugin_dir: plugin_dir.display().to_string(),
         files_created,
-        lifecycle_profile: config.lifecycle_profile.clone(),
+        lifecycle_profile: config.lifecycle_profile,
         handoff,
     })
 }
@@ -698,7 +678,7 @@ fn scaffold_project_slug(config: &ScaffoldConfig) -> String {
     config
         .id
         .split('.')
-        .last()
+        .next_back()
         .unwrap_or(&config.id)
         .trim()
         .to_string()
@@ -1050,7 +1030,7 @@ fn generate_manifest(config: &ScaffoldConfig) -> String {
     let tool_id = config
         .id
         .split('.')
-        .last()
+        .next_back()
         .unwrap_or(&config.id)
         .to_string();
     let keywords = build_keywords(&tool_id, &config.additional_keywords);
@@ -1535,7 +1515,7 @@ fn generate_unified_contract_sample(config: &ScaffoldConfig) -> serde_json::Valu
     let tool_id = config
         .id
         .split('.')
-        .last()
+        .next_back()
         .unwrap_or(&config.id)
         .to_string();
     let capabilities = infer_capability_declarations(config);

@@ -350,7 +350,7 @@ impl Provider for ApkProvider {
                 }
                 // Dependency lines can be "name" or "name>=version"
                 let dep_name = dep
-                    .split(|c| c == '>' || c == '<' || c == '=' || c == '~')
+                    .split(['>', '<', '=', '~'])
                     .next()
                     .unwrap_or(dep)
                     .to_string();
@@ -677,7 +677,7 @@ mod tests {
                     break;
                 }
                 let dep_name = dep
-                    .split(|c| c == '>' || c == '<' || c == '=' || c == '~')
+                    .split(['>', '<', '=', '~'])
                     .next()
                     .unwrap_or(dep)
                     .to_string();
@@ -695,7 +695,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = ApkProvider::default();
+        let p = ApkProvider;
         assert_eq!(p.id(), "apk");
     }
 }

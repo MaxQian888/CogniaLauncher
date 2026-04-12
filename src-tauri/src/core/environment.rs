@@ -468,7 +468,7 @@ impl EnvironmentManager {
 
         // Limit concurrent provider checks to avoid subprocess storms.
         // Each check may spawn 2-3 subprocesses (which, is_available, --version).
-        let permits = (max_concurrency as usize).max(1).min(32);
+        let permits = (max_concurrency as usize).clamp(1, 32);
         let semaphore = Arc::new(Semaphore::new(permits));
 
         for env in &all_types {

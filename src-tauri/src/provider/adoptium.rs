@@ -642,8 +642,6 @@ impl Provider for AdoptiumProvider {
         // Determine archive extension from package name
         let archive_ext = if asset.binary.package.name.ends_with(".zip") {
             "zip"
-        } else if asset.binary.package.name.ends_with(".tar.gz") {
-            "tar.gz"
         } else {
             "tar.gz"
         };

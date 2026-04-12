@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = ZypperProvider::default();
+        let p = ZypperProvider;
         assert_eq!(p.id(), "zypper");
     }
 }

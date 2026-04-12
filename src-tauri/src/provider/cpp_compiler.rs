@@ -47,9 +47,9 @@ pub fn fingerprint_cpp_compiler(
         || merged_lower.contains("clang-cl")
     {
         ("clang", Some("clang-cl".to_string()))
-    } else if basename_lower.contains("cl.exe") || basename_lower == "cl" {
-        ("msvc", Some("cl".to_string()))
-    } else if merged_lower.contains("microsoft (r) c/c++")
+    } else if basename_lower.contains("cl.exe")
+        || basename_lower == "cl"
+        || merged_lower.contains("microsoft (r) c/c++")
         || merged_lower.contains("optimizing compiler")
     {
         ("msvc", Some("cl".to_string()))

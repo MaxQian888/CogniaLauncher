@@ -244,13 +244,12 @@ impl Provider for RbenvProvider {
             .lines()
             .map(|l| l.trim())
             .filter(|l| !l.is_empty())
-            .filter(|l| {
+            .rfind(|l| {
                 l.chars().next().is_some_and(|c| c.is_ascii_digit())
                     && !l.contains("-dev")
                     && !l.contains("-preview")
                     && !l.contains("-rc")
             })
-            .next_back()
             .unwrap_or("")
             .to_string();
 

@@ -6,6 +6,8 @@ use crate::platform::{
     process::{self, ProcessOptions},
 };
 use async_trait::async_trait;
+use once_cell::sync::Lazy;
+use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,6 +19,9 @@ use std::time::Duration;
 pub struct PhpbrewProvider {
     phpbrew_root: Option<PathBuf>,
 }
+
+static PHP_VERSION_CONSTRAINT_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(\d+\.\d+(?:\.\d+)?)").expect("valid php version constraint regex"));
 
 impl PhpbrewProvider {
     pub fn new() -> Self {
@@ -371,8 +376,7 @@ impl EnvironmentProvider for PhpbrewProvider {
                     {
                         // Extract first version-like number from constraint
                         // Handles: ^8.2, >=7.4, ~8.1, >=8.0 <9.0, 8.2.*
-                        let version_re = regex::Regex::new(r"(\d+\.\d+(?:\.\d+)?)").unwrap();
-                        let version = version_re
+                        let version = PHP_VERSION_CONSTRAINT_RE
                             .captures(php_req)
                             .and_then(|c| c.get(1))
                             .map(|m| m.as_str())

@@ -862,9 +862,7 @@ impl SqliteCacheDb {
             .map_err(|e| CogniaError::Internal(format!("VACUUM INTO failed: {}", e)))?;
 
         // Return backup file size
-        let metadata = tokio::fs::metadata(dest)
-            .await
-            .map_err(|e| CogniaError::Io(e))?;
+        let metadata = tokio::fs::metadata(dest).await.map_err(CogniaError::Io)?;
         Ok(metadata.len())
     }
 
@@ -1639,10 +1637,10 @@ mod tests {
         // Insert some entries
         for i in 0..10 {
             db.insert(CacheEntry::new(
-                &format!("opt-{}", i),
+                format!("opt-{}", i),
                 dir.path().join(format!("f{}", i)),
                 1000,
-                &format!("c{}", i),
+                format!("c{}", i),
                 CacheEntryType::Download,
             ))
             .await
@@ -1740,10 +1738,10 @@ mod tests {
         // Insert entries totaling 3000 bytes
         for i in 0..3 {
             db.insert(CacheEntry::new(
-                &format!("evict-{}", i),
+                format!("evict-{}", i),
                 dir.path().join(format!("e{}", i)),
                 1000,
-                &format!("ec{}", i),
+                format!("ec{}", i),
                 CacheEntryType::Download,
             ))
             .await

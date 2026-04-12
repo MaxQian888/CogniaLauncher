@@ -1631,7 +1631,7 @@ mod tests {
 
         let provider = provider_with_dir(tmp.path());
         let mods = provider.get_env_modifications("0.13.0").unwrap();
-        assert!(mods.set_variables.get("ZIG_LIB_DIR").is_none());
+        assert!(!mods.set_variables.contains_key("ZIG_LIB_DIR"));
     }
 
     // ════════════════════════════════════════════════════════════════

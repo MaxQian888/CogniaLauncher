@@ -269,6 +269,7 @@ impl PluginManifest {
     }
 
     /// Parse from TOML string
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(content: &str) -> CogniaResult<Self> {
         let manifest: Self = toml::from_str(content)
             .map_err(|e| CogniaError::Plugin(format!("Invalid plugin manifest: {}", e)))?;

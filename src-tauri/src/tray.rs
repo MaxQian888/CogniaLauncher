@@ -2208,10 +2208,11 @@ mod tests {
 
     #[test]
     fn resolve_icon_state_applies_priority_order() {
-        let mut state = TrayState::default();
-
-        state.has_update = true;
-        state.has_error = true;
+        let mut state = TrayState {
+            has_update: true,
+            has_error: true,
+            ..Default::default()
+        };
         assert_eq!(resolve_icon_state(&state), TrayIconState::Update);
 
         state.active_downloads.store(2, Ordering::SeqCst);
@@ -2298,10 +2299,12 @@ mod tests {
 
     #[test]
     fn get_tooltip_uses_priority_for_english_and_chinese() {
-        let mut state = TrayState::default();
-        state.language = TrayLanguage::En;
-        state.has_update = true;
-        state.has_error = true;
+        let mut state = TrayState {
+            language: TrayLanguage::En,
+            has_update: true,
+            has_error: true,
+            ..Default::default()
+        };
         let tooltip_en = get_tooltip(&state);
         assert!(tooltip_en.contains("Update available"));
         assert!(!tooltip_en.contains("failed"));
@@ -2314,10 +2317,12 @@ mod tests {
 
     #[test]
     fn get_status_summary_uses_download_update_error_priority() {
-        let mut state = TrayState::default();
-        state.language = TrayLanguage::En;
-        state.has_update = true;
-        state.has_error = true;
+        let mut state = TrayState {
+            language: TrayLanguage::En,
+            has_update: true,
+            has_error: true,
+            ..Default::default()
+        };
 
         assert_eq!(
             get_status_summary(&state),
@@ -2346,16 +2351,21 @@ mod tests {
         state.wsl_default_distro = Some("Ubuntu".to_string());
         assert!(should_show_wsl_submenu(&state));
 
-        state.wsl_default_distro = None;
-        state.wsl_running_count = 2;
+        state = TrayState {
+            wsl_default_distro: None,
+            wsl_running_count: 2,
+            ..Default::default()
+        };
         assert!(should_show_wsl_submenu(&state));
     }
 
     #[test]
     fn tray_get_state_shape_includes_wsl_runtime_fields() {
-        let mut state = TrayState::default();
-        state.wsl_running_count = 1;
-        state.wsl_default_distro = Some("Ubuntu".to_string());
+        let state = TrayState {
+            wsl_running_count: 1,
+            wsl_default_distro: Some("Ubuntu".to_string()),
+            ..Default::default()
+        };
 
         let info = TrayStateInfo {
             icon_state: state.icon_state,

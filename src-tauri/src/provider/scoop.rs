@@ -643,6 +643,6 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let _provider = ScoopProvider::default();
+        let _provider = ScoopProvider;
     }
 }

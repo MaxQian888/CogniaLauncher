@@ -460,7 +460,7 @@ impl Provider for PipProvider {
             let site_packages = self
                 .get_global_site_packages()
                 .await
-                .unwrap_or_else(|| Self::default_site_packages());
+                .unwrap_or_else(Self::default_site_packages);
 
             let mut results = Vec::new();
             for pkg in packages {

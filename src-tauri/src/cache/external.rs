@@ -683,19 +683,14 @@ impl ScanConfig {
 }
 
 /// Named presets for scan aggressiveness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ScanPreset {
     Quick,
+    #[default]
     Standard,
     Deep,
     Custom,
-}
-
-impl Default for ScanPreset {
-    fn default() -> Self {
-        Self::Standard
-    }
 }
 
 /// Summary of a scan preset for display in the frontend.
@@ -2426,18 +2421,23 @@ pub async fn discover_all_caches_full_with_custom(
     excluded: &[String],
     custom_entries: &[crate::config::settings::CustomCacheEntry],
 ) -> CogniaResult<Vec<ExternalCacheInfo>> {
-    let candidates = collect_discovery_candidates(excluded, custom_entries);
+    discover_all_caches_full_with_scan_config(excluded, custom_entries, &ScanConfig::default()).await
+}
 
-    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(
-        FAST_DISCOVERY_PROBE_CONCURRENCY,
-    ));
-    let probe_timeout = Duration::from_millis(FAST_DISCOVERY_PROBE_TIMEOUT_MS);
+/// Full discovery with scan config for tunable timeouts and concurrency.
+pub async fn discover_all_caches_full_with_scan_config(
+    excluded: &[String],
+    custom_entries: &[crate::config::settings::CustomCacheEntry],
+    config: &ScanConfig,
+) -> CogniaResult<Vec<ExternalCacheInfo>> {
+    let candidates = collect_discovery_candidates_with_config(excluded, custom_entries, config);
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(config.probe_concurrency));
+    let probe_timeout = Duration::from_millis(config.probe_timeout_ms);
 
     let futures: Vec<_> = candidates
         .into_iter()
         .map(|candidate| {
             let sem = sem.clone();
-            let probe_timeout = probe_timeout;
             async move {
                 let _permit = sem.acquire().await.ok();
                 let (include, state, reason, error) =
@@ -2504,7 +2504,6 @@ pub async fn discover_all_caches_fast_with_scan_config(
         .into_iter()
         .map(|candidate| {
             let sem = sem.clone();
-            let probe_timeout = probe_timeout;
             async move {
                 let _permit = sem.acquire().await.ok();
                 let (include, state, reason, error) =
@@ -3549,6 +3548,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_fast_and_full_discovery_provider_sets_are_consistent() {
+        let _guard = PROVIDER_SIZE_TEST_MUTEX.lock().await;
+        reset_provider_size_test_state().await;
+        invalidate_discovery_cache().await;
+
         let dir = tempfile::tempdir().unwrap();
         let custom_existing = dir.path().join("custom-existing");
         tokio::fs::create_dir_all(&custom_existing).await.unwrap();
@@ -3571,8 +3574,14 @@ mod tests {
             },
         ];
 
-        let fast = discover_all_caches_fast_with_custom(&[], &custom_entries).await;
-        let full = discover_all_caches_full_with_custom(&[], &custom_entries)
+        let config = ScanConfig {
+            probe_timeout_ms: 2_000,
+            probe_concurrency: 4,
+            ..ScanConfig::default()
+        };
+
+        let fast = discover_all_caches_fast_with_scan_config(&[], &custom_entries, &config).await;
+        let full = discover_all_caches_full_with_scan_config(&[], &custom_entries, &config)
             .await
             .unwrap();
 

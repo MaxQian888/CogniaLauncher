@@ -159,6 +159,7 @@ pub async fn winget_get_info(registry: State<'_, SharedRegistry>) -> Result<Wing
 // ── Advanced install ────────────────────────────────────────────────────
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn winget_install_advanced(
     id: String,
     version: Option<String>,

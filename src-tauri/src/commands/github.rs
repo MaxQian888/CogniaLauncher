@@ -394,6 +394,7 @@ pub async fn github_get_release_assets(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn github_download_asset(
     repo: String,
     asset_id: u64,
@@ -438,6 +439,7 @@ pub async fn github_download_asset(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn github_download_source(
     repo: String,
     ref_name: String,
@@ -483,6 +485,7 @@ pub async fn github_download_source(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn github_download_workflow_artifact(
     repo: String,
     artifact_id: u64,

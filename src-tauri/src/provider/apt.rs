@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let p = AptProvider::default();
+        let p = AptProvider;
         assert_eq!(p.id(), "apt");
     }
 }

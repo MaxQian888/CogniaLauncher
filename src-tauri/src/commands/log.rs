@@ -1120,7 +1120,7 @@ pub async fn log_clear(
     } else {
         // Clear all historical log files while preserving the current session file.
         let files = log_list_files(app.clone()).await?;
-        if files.first().is_some() {
+        if !files.is_empty() {
             protected_count = 1;
             skipped_count = 1;
         }

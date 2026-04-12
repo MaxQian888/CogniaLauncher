@@ -225,11 +225,7 @@ impl Provider for FlatpakProvider {
         args.push("flathub");
         args.push(&req.name);
 
-        let opts = if req.global {
-            Self::make_long_opts()
-        } else {
-            Self::make_long_opts()
-        };
+        let opts = Self::make_long_opts();
 
         if req.global {
             let out = process::execute("sudo", &args, Some(opts)).await?;
@@ -609,6 +605,6 @@ mod tests {
 
     #[test]
     fn test_default_impl() {
-        let _provider = FlatpakProvider::default();
+        let _provider = FlatpakProvider;
     }
 }

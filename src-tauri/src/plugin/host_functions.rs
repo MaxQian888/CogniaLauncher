@@ -853,8 +853,7 @@ host_fn!(pub cognia_env_list(user_data: HostContext; _input: String) -> String {
             })
         }).collect();
 
-        Ok::<_, ExtismError>(serde_json::to_string(&entries)
-            .map_err(|e| ExtismError::msg(e.to_string()))?)
+        serde_json::to_string(&entries).map_err(|e| ExtismError::msg(e.to_string()))
     })?;
 
     Ok(result)
@@ -880,8 +879,7 @@ host_fn!(pub cognia_provider_list(user_data: HostContext; _input: String) -> Str
 
         let registry = ctx.registry.read().await;
         let info = registry.list_all_info();
-        Ok::<_, ExtismError>(serde_json::to_string(&info)
-            .map_err(|e| ExtismError::msg(e.to_string()))?)
+        serde_json::to_string(&info).map_err(|e| ExtismError::msg(e.to_string()))
     })?;
 
     Ok(result)
@@ -942,8 +940,7 @@ host_fn!(pub cognia_pkg_search(user_data: HostContext; input: String) -> String 
             found
         };
 
-        Ok::<_, ExtismError>(serde_json::to_string(&results)
-            .map_err(|e| ExtismError::msg(e.to_string()))?)
+        serde_json::to_string(&results).map_err(|e| ExtismError::msg(e.to_string()))
     })?;
 
     Ok(result)
@@ -1201,16 +1198,14 @@ host_fn!(pub cognia_pkg_info(user_data: HostContext; input: String) -> String {
             if let Some(provider) = registry.get(provider_id) {
                 let info = provider.get_package_info(&pkg.name).await
                     .map_err(|e| ExtismError::msg(e.to_string()))?;
-                return Ok(serde_json::to_string(&info)
-                    .map_err(|e| ExtismError::msg(e.to_string()))?);
+                return serde_json::to_string(&info).map_err(|e| ExtismError::msg(e.to_string()));
             }
         }
         // Auto-find provider
         if let Ok(Some(provider)) = registry.find_for_package(&pkg.name).await {
             let info = provider.get_package_info(&pkg.name).await
                 .map_err(|e| ExtismError::msg(e.to_string()))?;
-            return Ok(serde_json::to_string(&info)
-                .map_err(|e| ExtismError::msg(e.to_string()))?);
+            return serde_json::to_string(&info).map_err(|e| ExtismError::msg(e.to_string()));
         }
 
         Err(ExtismError::msg(format!("Package '{}' not found", pkg.name)))
@@ -1250,8 +1245,8 @@ host_fn!(pub cognia_pkg_list_installed(user_data: HostContext; input: String) ->
             if let Some(provider) = registry.get(provider_id) {
                 let packages = provider.list_installed(filter).await
                     .unwrap_or_default();
-                return Ok(serde_json::to_string(&packages)
-                    .map_err(|e| ExtismError::msg(e.to_string()))?);
+                return serde_json::to_string(&packages)
+                    .map_err(|e| ExtismError::msg(e.to_string()));
             }
         }
 
@@ -1297,8 +1292,8 @@ host_fn!(pub cognia_pkg_install(user_data: HostContext; input: String) -> String
             if let Some(provider) = registry.get(provider_id) {
                 let receipt = provider.install(request).await
                     .map_err(|e| ExtismError::msg(e.to_string()))?;
-                return Ok(serde_json::to_string(&receipt)
-                    .map_err(|e| ExtismError::msg(e.to_string()))?);
+                return serde_json::to_string(&receipt)
+                    .map_err(|e| ExtismError::msg(e.to_string()));
             }
         }
 
@@ -1472,8 +1467,8 @@ host_fn!(pub cognia_pkg_versions(user_data: HostContext; input: String) -> Strin
             if let Some(provider) = registry.get(provider_id) {
                 let versions = provider.get_versions(&req.name).await
                     .map_err(|e| ExtismError::msg(e.to_string()))?;
-                return Ok(serde_json::to_string(&versions)
-                    .map_err(|e| ExtismError::msg(e.to_string()))?);
+                return serde_json::to_string(&versions)
+                    .map_err(|e| ExtismError::msg(e.to_string()));
             }
         }
 
@@ -1513,8 +1508,8 @@ host_fn!(pub cognia_pkg_dependencies(user_data: HostContext; input: String) -> S
             if let Some(provider) = registry.get(provider_id) {
                 let deps = provider.get_dependencies(&req.name, &req.version).await
                     .map_err(|e| ExtismError::msg(e.to_string()))?;
-                return Ok(serde_json::to_string(&deps)
-                    .map_err(|e| ExtismError::msg(e.to_string()))?);
+                return serde_json::to_string(&deps)
+                    .map_err(|e| ExtismError::msg(e.to_string()));
             }
         }
 
@@ -1553,8 +1548,8 @@ host_fn!(pub cognia_pkg_check_updates(user_data: HostContext; input: String) -> 
         if let Some(provider) = registry.get(&req.provider) {
             let updates = provider.check_updates(&req.packages).await
                 .map_err(|e| ExtismError::msg(e.to_string()))?;
-            return Ok(serde_json::to_string(&updates)
-                .map_err(|e| ExtismError::msg(e.to_string()))?);
+            return serde_json::to_string(&updates)
+                .map_err(|e| ExtismError::msg(e.to_string()));
         }
 
         Err(ExtismError::msg(format!("Provider '{}' not found", req.provider)))
@@ -1646,8 +1641,8 @@ host_fn!(pub cognia_env_list_versions(user_data: HostContext; input: String) -> 
                         VersionEntry { version: v.version, current: is_current }
                     }).collect();
 
-                    return Ok::<_, ExtismError>(serde_json::to_string(&entries)
-                        .map_err(|e| ExtismError::msg(e.to_string()))?);
+                    return serde_json::to_string(&entries)
+                        .map_err(|e| ExtismError::msg(e.to_string()));
                 }
             }
         }
@@ -2435,13 +2430,12 @@ host_fn!(pub cognia_fs_list_dir(user_data: HostContext; input: String) -> String
             let meta = entry.metadata().await.ok();
             items.push(DirEntry {
                 name: entry.file_name().to_string_lossy().to_string(),
-                is_dir: meta.as_ref().map_or(false, |m| m.is_dir()),
+                is_dir: meta.as_ref().is_some_and(|m| m.is_dir()),
                 size: meta.as_ref().map_or(0, |m| m.len()),
             });
         }
 
-        Ok::<_, ExtismError>(serde_json::to_string(&items)
-            .map_err(|e| ExtismError::msg(e.to_string()))?)
+        serde_json::to_string(&items).map_err(|e| ExtismError::msg(e.to_string()))
     })?;
 
     Ok(result)
@@ -6795,8 +6789,10 @@ mod tests {
 
         rt.block_on(async {
             let mut perms = ctx.permissions.write().await;
-            let mut declared = PluginPermissions::default();
-            declared.process_exec = true;
+            let declared = PluginPermissions {
+                process_exec: true,
+                ..Default::default()
+            };
             perms.register_plugin("plugin-a", declared);
             perms.grant_permission("plugin-a", "process_exec").unwrap();
         });

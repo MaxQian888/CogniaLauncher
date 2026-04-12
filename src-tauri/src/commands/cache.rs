@@ -139,7 +139,7 @@ fn append_cleanup_entry(builder: &mut CleanupRecordBuilder, entry: &CacheEntry) 
     builder.add_file(
         entry.file_path.display().to_string(),
         entry.size,
-        cache_entry_type_label(entry.entry_type.clone()),
+        cache_entry_type_label(entry.entry_type),
     );
 }
 
