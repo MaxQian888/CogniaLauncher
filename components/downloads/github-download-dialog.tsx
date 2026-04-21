@@ -47,11 +47,11 @@ import {
   selectableCheckboxRowClass,
 } from "./selectable-list-patterns";
 import {
-  Github,
   Loader2,
   Download,
   Tag,
   GitBranch,
+  GitFork,
   Package,
   AlertCircle,
   FileArchive,
@@ -328,7 +328,7 @@ export function GitHubDownloadDialog({
       <DialogContent className="max-h-[85dvh] w-[calc(100vw-1.5rem)] max-w-2xl flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Github className="h-5 w-5" />
+            <GitFork className="h-5 w-5" />
             {t("downloads.github.dialogTitle")}
           </DialogTitle>
           <DialogDescription>

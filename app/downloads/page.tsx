@@ -27,8 +27,8 @@ import {
   AlertCircle,
   ArrowDownToLine,
   RefreshCw,
-  Github,
-  Gitlab,
+  GitCompareArrows,
+  GitFork,
   ListPlus,
 } from 'lucide-react';
 import { EMPTY_QUEUE_STATS } from '@/lib/constants/downloads';
@@ -436,11 +436,11 @@ export default function DownloadsPage() {
               {t('downloads.batchImport')}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setGithubDialogOpen(true)}>
-              <Github className="h-4 w-4 mr-2" />
+              <GitFork className="h-4 w-4 mr-2" />
               {t('downloads.fromGitHub')}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setGitlabDialogOpen(true)}>
-              <Gitlab className="h-4 w-4 mr-2" />
+              <GitCompareArrows className="h-4 w-4 mr-2" />
               {t('downloads.fromGitLab')}
             </Button>
             <Button

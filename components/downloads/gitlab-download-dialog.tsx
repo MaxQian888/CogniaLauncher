@@ -38,11 +38,11 @@ import {
   Download,
   Tag,
   GitBranch,
+  GitCompareArrows,
   Package,
   AlertCircle,
   FileArchive,
   Star,
-  Gitlab,
 } from "lucide-react";
 import type {
   GitLabAssetInfo,
@@ -484,7 +484,7 @@ export function GitLabDownloadDialog({
       <DialogContent className="max-h-[85dvh] w-[calc(100vw-1.5rem)] max-w-2xl flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Gitlab className="h-5 w-5" />
+            <GitCompareArrows className="h-5 w-5" />
             {t("downloads.gitlab.dialogTitle")}
           </DialogTitle>
           <DialogDescription>

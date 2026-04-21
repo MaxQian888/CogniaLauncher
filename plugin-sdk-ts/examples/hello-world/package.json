@@ -15,7 +15,7 @@
   "devDependencies": {
     "@extism/js-pdk": "^1.1.1",
     "esbuild": "^0.28.0",
-    "ink": "6.8.0",
+    "ink": "7.0.0",
     "ink-testing-library": "4.0.0",
     "tsx": "4.21.0"
   }
