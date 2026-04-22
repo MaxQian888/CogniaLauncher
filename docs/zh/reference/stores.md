@@ -1,6 +1,6 @@
 # 状态管理参考
 
-CogniaLauncher 使用 Zustand 5 进行状态管理，共 9 个 Store，全部使用 `persist` 中间件实现 localStorage 持久化。
+CogniaLauncher 使用 Zustand 5 进行状态管理，共 18 个 Store，全部使用 `persist` 中间件实现 localStorage 持久化。
 
 ---
 
@@ -9,14 +9,22 @@ CogniaLauncher 使用 Zustand 5 进行状态管理，共 9 个 Store，全部使
 | Store | 文件 | 用途 |
 |-------|------|------|
 | Appearance | `lib/stores/appearance.ts` | 主题模式、强调色、图表颜色主题 |
+| Changelog | `lib/stores/changelog.ts` | 更新日志数据和显示状态 |
 | Dashboard | `lib/stores/dashboard.ts` | 仪表板小部件顺序和可见性 |
 | Download | `lib/stores/download.ts` | 下载任务列表和设置 |
-| Log | `lib/stores/log.ts` | 日志条目、过滤、分页 |
-| Settings | `lib/stores/settings.ts` | 通用应用设置 |
-| Window State | `lib/stores/window-state.ts` | 窗口最大化/全屏/焦点状态 |
 | Environment | `lib/stores/environment.ts` | 环境列表缓存 |
+| Feedback | `lib/stores/feedback.ts` | 反馈提交状态 |
+| Git | `lib/stores/git.ts` | Git 仓库状态 |
+| Health Check | `lib/stores/health-check.ts` | 健康检查结果和状态 |
+| Log | `lib/stores/log.ts` | 日志条目、过滤、分页 |
 | Onboarding | `lib/stores/onboarding.ts` | 引导向导进度状态 |
 | Package | `lib/stores/packages.ts` | 包管理状态 |
+| Plugin | `lib/stores/plugin.ts` | 插件注册表和设置 |
+| Settings | `lib/stores/settings.ts` | 通用应用设置 |
+| Terminal | `lib/stores/terminal.ts` | 终端配置文件和 Shell 状态 |
+| Toolbox | `lib/stores/toolbox.ts` | 工具箱工具偏好和输出 |
+| WSL | `lib/stores/wsl.ts` | WSL 分发状态 |
+| Window State | `lib/stores/window-state.ts` | 窗口最大化/全屏/焦点状态 |
 
 ---
 

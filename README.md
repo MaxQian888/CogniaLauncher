@@ -6,22 +6,30 @@ A cross-platform environment and package manager with a modern graphical interfa
 
 ## Features
 
-- 🔧 **Environment Management** - Manage Node.js (nvm/fnm/volta), Python (pyenv/conda), Rust (rustup), Go (goenv), Ruby (rbenv), Java/Kotlin (SDKMAN), PHP, Deno, .NET versions
-- 📦 **Package Management** - Search, install, and update packages from 48 providers
-- 🔌 **Multi-Provider Support** - npm, pnpm, yarn, bun, pip, uv, poetry, cargo, gem, Chocolatey, Scoop, winget, Homebrew, apt, dnf, pacman, Nix, vcpkg, Conan, Docker, GitHub/GitLab Releases, and more
-- 💾 **Cache Management** - SQLite + JSON dual-backend caching with cleanup tools and trash support
-- ⚙️ **Configuration System** - Network settings, proxies, mirrors, security options
-- 🖥️ **Cross-Platform** - Native desktop app for Windows, macOS, and Linux
-- 🎨 **Modern UI** - Frameless window with custom title bar, built with shadcn/ui and Tailwind CSS v4
-- 🌐 **Internationalization** - Multi-language support (English, Chinese) via next-intl
-- 🔄 **Auto Update** - Built-in self-update system for the application
-- 📊 **Batch Operations** - Perform bulk actions on environments and packages with progress tracking
-- ⌨️ **Command Palette** - Quick access to all features via keyboard shortcuts
-- 🐧 **WSL Management** - Full Windows Subsystem for Linux management (Windows)
-- 📥 **Download Manager** - Queue-based download system with throttling and history
-- 📋 **Onboarding** - First-run wizard with guided tour for new users
-- 📚 **Built-in Docs** - Integrated documentation viewer with Markdown rendering
-- 🧪 **Testing** - Comprehensive test suite with Jest 30, Testing Library, and 270+ Rust unit tests
+- **Environment Management** - Manage Node.js (nvm/fnm/volta/bun), Python (pyenv/conda/mise/uv/poetry), Rust (rustup), Go (goenv), Ruby (rbenv), Java/Kotlin (SDKMAN), PHP (phpbrew), Deno, .NET, Zig, Dart/Flutter (FVM), Lua versions
+- **Package Management** - Search, install, and update packages from 55 providers
+- **Multi-Provider Support** - npm, pnpm, yarn, bun, pip, uv, poetry, pipx, cargo, gem, bundler, composer, dotnet, conda, Chocolatey, Scoop, winget, Homebrew, MacPorts, apt, dnf, pacman, zypper, apk, snap, flatpak, Nix, vcpkg, Conan, Xmake, Docker, Podman, GitHub/GitLab Releases, LuaRocks, PSGallery, and more
+- **Cache Management** - SQLite + JSON dual-backend caching with cleanup tools and trash support
+- **Configuration System** - Network settings, proxies, mirrors, security options, secret vault (Stronghold)
+- **Cross-Platform** - Native desktop app for Windows, macOS, and Linux
+- **Modern UI** - Frameless window with custom title bar, window effects (Mica/Acrylic/Vibrancy), built with shadcn/ui and Tailwind CSS v4
+- **Internationalization** - Multi-language support (English, Chinese) via next-intl
+- **Auto Update** - Built-in self-update system for the application
+- **Batch Operations** - Perform bulk actions on environments and packages with progress tracking
+- **Command Palette** - Quick access to all features via keyboard shortcuts
+- **WSL Management** - Full Windows Subsystem for Linux management (Windows)
+- **Download Manager** - Queue-based download system with throttling and history
+- **Onboarding** - First-run wizard with guided tour for new users
+- **Built-in Docs** - Integrated documentation viewer with Markdown rendering
+- **Toolbox** - Built-in developer tools (password generator, UUID generator, color picker, timestamp converter, hash generator, Lorem generator)
+- **Plugin System** - Extensible WASM plugin architecture with registry, manifest parsing, UI rendering, and marketplace
+- **Environment Variables UI** - Shell profiles management, PATH editor, import/export, snapshot-based recovery
+- **Terminal UI** - Terminal profile management, PowerShell modules table, detected shells display
+- **Health Check** - Environment and system health diagnostics with issue detection and remediation
+- **Crash Recovery** - Automatic crash detection and recovery dialog on restart
+- **Feedback System** - In-app feedback collection and submission
+- **Global Shortcuts** - System-wide keyboard shortcuts for quick actions
+- **Testing** - Comprehensive test suite with Jest 30, Testing Library, Playwright E2E (24 spec files), and 270+ Rust unit tests
 
 ## Prerequisites
 
@@ -38,7 +46,7 @@ Before you begin, ensure you have the following installed:
 
 ### For Desktop Development (Additional Requirements)
 
-- **Rust** 1.70 or later ([Install](https://www.rust-lang.org/tools/install))
+- **Rust** 1.77.2 or later ([Install](https://www.rust-lang.org/tools/install))
 
   ```bash
   # Verify installation
@@ -99,11 +107,15 @@ This starts the Next.js development server at [http://localhost:3000](http://loc
 
 #### Key Development Files
 
-- `app/page.tsx` - Dashboard with environment and package overview
+- `app/page.tsx` - Dashboard with drag-and-drop widgets
 - `app/environments/page.tsx` - Environment version management
+- `app/environments/[envType]/page.tsx` - Per-language environment detail
 - `app/packages/page.tsx` - Package search and installation
+- `app/packages/detail/page.tsx` - Package detail view
 - `app/providers/page.tsx` - Provider configuration
+- `app/providers/[id]/page.tsx` - Provider detail and configuration
 - `app/cache/page.tsx` - Cache management interface
+- `app/cache/[cacheType]/page.tsx` - Per-cache-type detail
 - `app/settings/page.tsx` - Application settings
 - `app/about/page.tsx` - About page with system information
 - `app/downloads/page.tsx` - Download management
@@ -111,10 +123,16 @@ This starts the Next.js development server at [http://localhost:3000](http://loc
 - `app/wsl/distro/page.tsx` - WSL distro detail (filesystem, network, services, terminal)
 - `app/logs/page.tsx` - Application logs viewer
 - `app/docs/[[...slug]]/page.tsx` - Built-in documentation viewer
-- `app/providers/[id]/page.tsx` - Provider detail and configuration
+- `app/git/page.tsx` - Git repository management
+- `app/health/page.tsx` - Health check diagnostics
+- `app/envvar/page.tsx` - Environment variables management
+- `app/terminal/page.tsx` - Terminal profile management
+- `app/toolbox/page.tsx` - Developer tools
+- `app/toolbox/market/page.tsx` - Plugin marketplace
+- `app/toolbox/plugins/page.tsx` - Plugin management
 - `components/ui/` - Reusable UI components (shadcn/ui)
 - `lib/tauri.ts` - Tauri API bindings for Rust backend
-- `lib/hooks/` - React hooks for state management
+- `hooks/` - React hooks organized by feature domain
 - `lib/stores/` - Zustand state stores with persistence
 
 ### Desktop Application Development
@@ -134,7 +152,7 @@ This command:
 #### Tauri Development Files
 
 - `src-tauri/src/main.rs` - Main Rust application entry point
-- `src-tauri/src/lib.rs` - Rust library code
+- `src-tauri/src/lib.rs` - Rust library code with 750+ command registrations
 - `src-tauri/tauri.conf.json` - Tauri configuration
 - `src-tauri/Cargo.toml` - Rust dependencies
 
@@ -152,6 +170,19 @@ This command:
 | `pnpm test` | Run Jest unit tests |
 | `pnpm test:watch` | Run tests in watch mode |
 | `pnpm test:coverage` | Run tests with coverage report |
+| `pnpm test:project` | Run project-specific tests |
+| `pnpm test:git:coverage` | Run Git integration tests with coverage |
+| `pnpm test:settings` | Run settings module tests |
+| `pnpm test:dashboard` | Run dashboard module tests |
+| `pnpm test:docs` | Run docs module tests |
+| `pnpm test:environments` | Run environments module tests |
+| `pnpm test:lib` | Run core library tests |
+| `pnpm test:wsl` | Run WSL module tests |
+| `pnpm test:e2e` | Run Playwright E2E tests |
+| `pnpm test:e2e:ui` | Run Playwright E2E tests with UI |
+| `pnpm test:e2e:headed` | Run Playwright E2E tests in headed mode |
+| `pnpm docs:validate` | Validate documentation integrity |
+| `pnpm git:validate` | Validate Git integration |
 
 ### Tauri (Desktop) Scripts
 
@@ -162,6 +193,14 @@ This command:
 | `pnpm tauri info` | Display Tauri environment information |
 | `pnpm tauri icon` | Generate app icons from source image |
 | `pnpm tauri --help` | Show all available Tauri commands |
+
+### Plugin Scripts
+
+| Command | Description |
+|---------|-------------|
+| `pnpm plugins:build` | Build built-in plugins |
+| `pnpm plugins:checksums` | Update plugin checksums |
+| `pnpm plugins:validate` | Validate plugin suite |
 
 ### Desktop CLI Quick Reference
 
@@ -189,6 +228,10 @@ Top-level commands:
 - `envvar`
 - `log`
 - `download`
+- `plugin`
+- `git`
+- `toolbox`
+- `terminal`
 
 Environment subcommands:
 
@@ -268,6 +311,34 @@ Download subcommands (P0):
 - `download queue-resume <id>`
 - `download queue-cancel <id>`
 
+Plugin subcommands:
+
+- `plugin list`
+- `plugin install <source>`
+- `plugin uninstall <id>`
+- `plugin enable <id>`
+- `plugin disable <id>`
+- `plugin info <id>`
+
+Git subcommands:
+
+- `git status`
+- `git log`
+- `git branch`
+- `git remote`
+- `git stash`
+- `git config`
+
+Toolbox subcommands:
+
+- `toolbox list`
+- `toolbox run <tool>`
+
+Terminal subcommands:
+
+- `terminal list`
+- `terminal info`
+
 CLI JSON contract (`--json`) example:
 
 ```json
@@ -297,7 +368,7 @@ CLI error contract example:
 CLI staged rollout notes:
 
 - P0 (completed): `backup`, `profiles`, `envvar`, `log`, `download`
-- P1 (planned): high-frequency `plugin` and `git` automation commands
+- P1 (completed): `plugin`, `git`, `toolbox`, `terminal`
 - P2 (planned): low-frequency or platform-sensitive advanced commands
 - Compatibility contract: existing commands remain backward-compatible; standardized exit codes are `0` (success), `2` (usage failure), and `1` (runtime failure)
 
@@ -315,19 +386,34 @@ pnpm dlx shadcn@latest add button card dialog
 
 ```text
 CogniaLauncher/
-├── app/                      # Next.js App Router
+├── app/                      # Next.js App Router (24 routes)
 │   ├── page.tsx             # Dashboard overview
 │   ├── environments/        # Environment management page
+│   │   └── [envType]/       # Per-language environment detail
 │   ├── packages/            # Package management page
+│   │   └── detail/          # Package detail view
 │   ├── providers/           # Provider configuration page
+│   │   └── [id]/            # Provider detail and configuration
 │   ├── cache/               # Cache management page
+│   │   └── [cacheType]/     # Per-cache-type detail
 │   ├── settings/            # Settings page
-│   ├── about/               # About page with system info
+│   ├── about/               # About page with system information
 │   ├── downloads/           # Download management page
 │   ├── logs/                # Application logs viewer
+│   ├── wsl/                 # WSL distribution management
+│   │   └── distro/          # WSL distro detail
+│   ├── git/                 # Git repository management
+│   ├── health/              # Health check diagnostics
+│   ├── envvar/              # Environment variables management
+│   ├── terminal/            # Terminal profile management
+│   ├── toolbox/             # Developer tools
+│   │   ├── market/          # Plugin marketplace
+│   │   └── plugins/         # Plugin management
+│   ├── docs/                # Built-in documentation viewer
 │   ├── layout.tsx           # Root layout with sidebar
 │   └── globals.css          # Global styles
-├── components/              # React components
+├── components/              # React components (30 directories)
+│   ├── ui/                  # shadcn/ui components
 │   ├── dashboard/           # Dashboard with drag-and-drop widgets
 │   ├── environments/        # Environment cards and controls
 │   ├── packages/            # Package list and search components
@@ -339,10 +425,38 @@ CogniaLauncher/
 │   ├── log/                 # Log viewer components
 │   ├── settings/            # Settings panel components
 │   ├── layout/              # Sidebar, titlebar, navigation
-│   └── ui/                  # shadcn/ui components
+│   ├── git/                 # Git repository components
+│   ├── health/              # Health check components
+│   ├── envvar/              # Environment variable components
+│   ├── terminal/            # Terminal configuration components
+│   ├── toolbox/             # Developer tools components
+│   ├── plugin/              # Plugin UI components
+│   ├── feedback/            # Feedback system components
+│   └── about/               # About page components
+├── hooks/                   # React hooks (21 feature domains, 60+ hooks)
+│   ├── about/               # About page hooks
+│   ├── cache/               # Cache management hooks
+│   ├── dashboard/           # Dashboard hooks
+│   ├── desktop/             # Desktop integration hooks
+│   ├── docs/                # Documentation hooks
+│   ├── downloads/           # Download management hooks
+│   ├── environments/        # Environment hooks
+│   ├── envvar/              # Environment variable hooks
+│   ├── feedback/            # Feedback hooks
+│   ├── git/                 # Git management hooks
+│   ├── health/              # Health check hooks
+│   ├── logs/                # Log viewer hooks
+│   ├── onboarding/          # Onboarding hooks
+│   ├── packages/            # Package management hooks
+│   ├── plugins/             # Plugin system hooks
+│   ├── providers/           # Provider hooks
+│   ├── settings/            # Settings hooks
+│   ├── shared/              # Shared utility hooks
+│   ├── terminal/            # Terminal hooks
+│   ├── toolbox/             # Toolbox hooks
+│   └── wsl/                 # WSL hooks
 ├── lib/                     # Utilities and state
-│   ├── hooks/               # React hooks (use-environments, use-packages, etc.)
-│   ├── stores/              # Zustand stores with persistence
+│   ├── stores/              # Zustand stores with persistence (18 stores)
 │   ├── theme/               # Theme configuration and utilities
 │   ├── constants/           # Application constants
 │   ├── tauri.ts             # Tauri API bindings
@@ -352,18 +466,27 @@ CogniaLauncher/
 │   └── zh.json              # Chinese translations
 ├── src-tauri/               # Tauri/Rust backend
 │   ├── src/
-│   │   ├── commands/        # Tauri command handlers
-│   │   ├── cache/           # SQLite + JSON cache management
+│   │   ├── commands/        # Tauri command handlers (37 modules, 750+ commands)
+│   │   ├── core/            # Core environment/package/batch logic (12 modules)
+│   │   ├── provider/        # Provider implementations (55 providers + infra)
+│   │   ├── cache/           # SQLite + JSON cache management (10 modules)
 │   │   ├── config/          # Configuration system
-│   │   ├── core/            # Core environment/package/batch logic
-│   │   ├── provider/        # Provider implementations (48)
-│   │   ├── platform/        # Platform abstraction layer
-│   │   ├── resolver/        # Dependency resolution
+│   │   ├── download/        # Download manager (8 modules)
+│   │   ├── platform/        # Platform abstraction layer (8 modules)
+│   │   ├── resolver/        # Dependency resolution (4 modules)
+│   │   ├── tray.rs          # System tray
 │   │   └── lib.rs           # Main Tauri setup
 │   ├── icons/               # Desktop app icons
 │   └── tauri.conf.json      # Tauri configuration
+├── plugin-sdk-ts/           # TypeScript plugin SDK
+│   ├── src/                 # SDK source
+│   └── examples/            # Example plugins
+├── plugins/                 # Built-in plugins
+│   ├── rust/                # Rust plugin examples
+│   └── typescript/          # TypeScript plugin examples
 ├── llmdoc/                   # AI/LLM documentation
 ├── openspec/                # OpenSpec change management
+├── e2e/                     # Playwright E2E tests (24 spec files)
 ├── jest.config.ts           # Jest test configuration
 ├── components.json          # shadcn/ui configuration
 ├── next.config.ts           # Next.js configuration
@@ -588,7 +711,7 @@ See [Tauri Distribution Guide](https://tauri.app/v1/guides/distribution/) for de
 - **Commits**: Use conventional commits (feat:, fix:, docs:, etc.)
 - **Components**: Keep components small and reusable
 - **State**: Use Zustand stores in `lib/stores/` for global state
-- **Hooks**: Use custom hooks in `lib/hooks/` for Tauri API interactions
+- **Hooks**: Use custom hooks in `hooks/` for Tauri API interactions
 - **Backend**: Add new Rust commands in `src-tauri/src/commands/`
 - **Styling**: Use Tailwind utility classes, avoid custom CSS when possible
 - **i18n**: Add translations in `messages/en.json` and `messages/zh.json`

@@ -134,4 +134,4 @@ pnpm lint
 ```
 
 !!! tip "命令计数"
-    当前项目有 217+ 命令，`invoke_handler` 中的注册数必须与 `#[tauri::command]` 标记的函数数完全匹配。
+    当前项目有 750+ 命令，分布在 37 个模块中，`invoke_handler` 中的注册数必须与 `#[tauri::command]` 标记的函数数完全匹配。

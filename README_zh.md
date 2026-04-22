@@ -6,22 +6,30 @@
 
 ## 特性
 
-- 🔧 **环境管理** - 管理 Node.js (nvm/fnm/volta)、Python (pyenv/conda)、Rust (rustup)、Go (goenv)、Ruby (rbenv)、Java/Kotlin (SDKMAN)、PHP、Deno、.NET 版本
-- 📦 **包管理** - 从 48 个提供商搜索、安装和更新包
-- 🔌 **多提供商支持** - npm、pnpm、yarn、bun、pip、uv、poetry、cargo、gem、Chocolatey、Scoop、winget、Homebrew、apt、dnf、pacman、Nix、vcpkg、Conan、Docker、GitHub/GitLab Releases 等
-- 💾 **缓存管理** - SQLite + JSON 双后端缓存系统，支持清理工具和回收站
-- ⚙️ **配置系统** - 网络设置、代理、镜像源、安全选项
-- 🖥️ **跨平台** - 支持 Windows、macOS 和 Linux 的原生桌面应用
-- 🎨 **现代 UI** - 无边框窗口和自定义标题栏，基于 shadcn/ui 和 Tailwind CSS v4 构建
-- 🌐 **国际化** - 多语言支持（中文、英文），基于 next-intl
-- 🔄 **自动更新** - 内置应用自更新系统
-- 📊 **批量操作** - 对环境和包执行批量操作，支持进度跟踪
-- ⌨️ **命令面板** - 通过键盘快捷键快速访问所有功能
-- 🐧 **WSL 管理** - 完整的 Windows Subsystem for Linux 管理 (Windows)
-- 📥 **下载管理器** - 基于队列的下载系统，支持限速和历史记录
-- 📋 **引导系统** - 首次运行向导和交互式巡览
-- 📚 **内置文档** - 集成 Markdown 文档查看器
-- 🧪 **测试** - 基于 Jest 30、Testing Library 和 270+ Rust 单元测试的完整测试套件
+- **环境管理** - 管理 Node.js (nvm/fnm/volta/bun)、Python (pyenv/conda/mise/uv/poetry)、Rust (rustup)、Go (goenv)、Ruby (rbenv)、Java/Kotlin (SDKMAN)、PHP (phpbrew)、Deno、.NET、Zig、Dart/Flutter (FVM)、Lua 版本
+- **包管理** - 从 55 个提供商搜索、安装和更新包
+- **多提供商支持** - npm、pnpm、yarn、bun、pip、uv、poetry、pipx、cargo、gem、bundler、composer、dotnet、conda、Chocolatey、Scoop、winget、Homebrew、MacPorts、apt、dnf、pacman、zypper、apk、snap、flatpak、Nix、vcpkg、Conan、Xmake、Docker、Podman、GitHub/GitLab Releases、LuaRocks、PSGallery 等
+- **缓存管理** - SQLite + JSON 双后端缓存系统，支持清理工具和回收站
+- **配置系统** - 网络设置、代理、镜像源、安全选项、加密保险库 (Stronghold)
+- **跨平台** - 支持 Windows、macOS 和 Linux 的原生桌面应用
+- **现代 UI** - 无边框窗口和自定义标题栏，窗口效果（Mica/Acrylic/Vibrancy），基于 shadcn/ui 和 Tailwind CSS v4 构建
+- **国际化** - 多语言支持（中文、英文），基于 next-intl
+- **自动更新** - 内置应用自更新系统
+- **批量操作** - 对环境和包执行批量操作，支持进度跟踪
+- **命令面板** - 通过键盘快捷键快速访问所有功能
+- **WSL 管理** - 完整的 Windows Subsystem for Linux 管理 (Windows)
+- **下载管理器** - 基于队列的下载系统，支持限速和历史记录
+- **引导系统** - 首次运行向导和交互式巡览
+- **内置文档** - 集成 Markdown 文档查看器
+- **工具箱** - 内置开发者工具（密码生成器、UUID 生成器、颜色选择器、时间戳转换器、哈希生成器、Lorem 生成器）
+- **插件系统** - 可扩展的 WASM 插件架构，支持注册表、清单解析、UI 渲染和市场
+- **环境变量 UI** - Shell 配置文件管理、PATH 编辑器、导入/导出、基于快照的恢复
+- **终端 UI** - 终端配置文件管理、PowerShell 模块表、已检测 Shell 显示
+- **健康检查** - 环境与系统健康诊断，支持问题检测和修复
+- **崩溃恢复** - 自动崩溃检测和重启时的恢复对话框
+- **反馈系统** - 应用内反馈收集和提交
+- **全局快捷键** - 系统级键盘快捷键，快速执行操作
+- **测试** - 基于 Jest 30、Testing Library、Playwright E2E（24 个 spec 文件）和 270+ Rust 单元测试的完整测试套件
 
 ## 前置要求
 
@@ -38,7 +46,7 @@
 
 ### 桌面开发所需（额外要求）
 
-- **Rust** 1.70 或更高版本（[安装](https://www.rust-lang.org/tools/install)）
+- **Rust** 1.77.2 或更高版本（[安装](https://www.rust-lang.org/tools/install)）
 
   ```bash
   # 验证安装
@@ -101,18 +109,30 @@ npm run dev
 
 - `app/page.tsx` - 仪表板，显示环境和包概览
 - `app/environments/page.tsx` - 环境版本管理
+- `app/environments/[envType]/page.tsx` - 按语言分类的环境详情
 - `app/packages/page.tsx` - 包搜索和安装
+- `app/packages/detail/page.tsx` - 包详情视图
 - `app/providers/page.tsx` - 提供者配置
+- `app/providers/[id]/page.tsx` - 提供者详情和配置
 - `app/cache/page.tsx` - 缓存管理界面
+- `app/cache/[cacheType]/page.tsx` - 按缓存类型分类的详情
 - `app/settings/page.tsx` - 应用设置
 - `app/about/page.tsx` - 关于页面，显示系统信息
 - `app/downloads/page.tsx` - 下载管理
 - `app/wsl/page.tsx` - WSL 分发管理 (Windows)
+- `app/wsl/distro/page.tsx` - WSL 分发详情（文件系统、网络、服务、终端）
 - `app/logs/page.tsx` - 应用日志查看器
 - `app/docs/[[...slug]]/page.tsx` - 内置文档查看器
+- `app/git/page.tsx` - Git 仓库管理
+- `app/health/page.tsx` - 健康检查诊断
+- `app/envvar/page.tsx` - 环境变量管理
+- `app/terminal/page.tsx` - 终端配置文件管理
+- `app/toolbox/page.tsx` - 开发者工具
+- `app/toolbox/market/page.tsx` - 插件市场
+- `app/toolbox/plugins/page.tsx` - 插件管理
 - `components/ui/` - 可复用的 UI 组件（shadcn/ui）
 - `lib/tauri.ts` - Tauri API 绑定（与 Rust 后端通信）
-- `lib/hooks/` - React 状态管理钩子
+- `hooks/` - 按功能域组织的 React 钩子
 - `lib/stores/` - 支持持久化的 Zustand 状态存储
 
 ### 桌面应用开发
@@ -132,7 +152,7 @@ pnpm tauri dev
 #### Tauri 开发文件
 
 - `src-tauri/src/main.rs` - Rust 应用主入口点
-- `src-tauri/src/lib.rs` - Rust 库代码
+- `src-tauri/src/lib.rs` - Rust 库代码，包含 750+ 命令注册
 - `src-tauri/tauri.conf.json` - Tauri 配置
 - `src-tauri/Cargo.toml` - Rust 依赖
 
@@ -150,6 +170,19 @@ pnpm tauri dev
 | `pnpm test` | 运行 Jest 单元测试 |
 | `pnpm test:watch` | 监听模式运行测试 |
 | `pnpm test:coverage` | 运行测试并生成覆盖率报告 |
+| `pnpm test:project` | 运行项目相关测试 |
+| `pnpm test:git:coverage` | 运行 Git 集成测试并生成覆盖率报告 |
+| `pnpm test:settings` | 运行设置模块测试 |
+| `pnpm test:dashboard` | 运行仪表板模块测试 |
+| `pnpm test:docs` | 运行文档模块测试 |
+| `pnpm test:environments` | 运行环境模块测试 |
+| `pnpm test:lib` | 运行核心库测试 |
+| `pnpm test:wsl` | 运行 WSL 模块测试 |
+| `pnpm test:e2e` | 运行 Playwright E2E 测试 |
+| `pnpm test:e2e:ui` | 带 UI 运行 Playwright E2E 测试 |
+| `pnpm test:e2e:headed` |  headed 模式运行 Playwright E2E 测试 |
+| `pnpm docs:validate` | 验证文档完整性 |
+| `pnpm git:validate` | 验证 Git 集成 |
 
 ### Tauri（桌面）脚本
 
@@ -160,6 +193,14 @@ pnpm tauri dev
 | `pnpm tauri info` | 显示 Tauri 环境信息 |
 | `pnpm tauri icon` | 从源图像生成应用图标 |
 | `pnpm tauri --help` | 显示所有可用的 Tauri 命令 |
+
+### 插件脚本
+
+| 命令 | 描述 |
+|------|------|
+| `pnpm plugins:build` | 构建内置插件 |
+| `pnpm plugins:checksums` | 更新插件校验和 |
+| `pnpm plugins:validate` | 验证插件套件 |
 
 ### 桌面 CLI 速查
 
@@ -187,6 +228,10 @@ pnpm tauri dev -- search react --limit 10 --json
 - `envvar`
 - `log`
 - `download`
+- `plugin`
+- `git`
+- `toolbox`
+- `terminal`
 
 环境子命令：
 
@@ -266,6 +311,34 @@ pnpm tauri dev -- search react --limit 10 --json
 - `download queue-resume <id>`
 - `download queue-cancel <id>`
 
+插件子命令：
+
+- `plugin list`
+- `plugin install <source>`
+- `plugin uninstall <id>`
+- `plugin enable <id>`
+- `plugin disable <id>`
+- `plugin info <id>`
+
+Git 子命令：
+
+- `git status`
+- `git log`
+- `git branch`
+- `git remote`
+- `git stash`
+- `git config`
+
+工具箱子命令：
+
+- `toolbox list`
+- `toolbox run <tool>`
+
+终端子命令：
+
+- `terminal list`
+- `terminal info`
+
 CLI JSON 契约（`--json`）示例：
 
 ```json
@@ -295,7 +368,7 @@ CLI 错误契约示例：
 CLI 分阶段发布说明：
 
 - P0（已完成）：`backup`、`profiles`、`envvar`、`log`、`download`
-- P1（规划中）：高频 `plugin` 与 `git` 自动化命令
+- P1（已完成）：`plugin`、`git`、`toolbox`、`terminal`
 - P2（规划中）：低频或平台依赖较强的高级命令
 - 兼容性契约：现有命令保持向后兼容；统一退出码为 `0`（成功）、`2`（用法错误）、`1`（运行时错误）
 
@@ -313,19 +386,34 @@ pnpm dlx shadcn@latest add button card dialog
 
 ```text
 CogniaLauncher/
-├── app/                      # Next.js App Router
+├── app/                      # Next.js App Router（24 个路由）
 │   ├── page.tsx             # 仪表板概览
 │   ├── environments/        # 环境管理页面
+│   │   └── [envType]/       # 按语言分类的环境详情
 │   ├── packages/            # 包管理页面
+│   │   └── detail/          # 包详情视图
 │   ├── providers/           # 提供者配置页面
+│   │   └── [id]/            # 提供者详情和配置
 │   ├── cache/               # 缓存管理页面
+│   │   └── [cacheType]/     # 按缓存类型分类的详情
 │   ├── settings/            # 设置页面
 │   ├── about/               # 关于页面，显示系统信息
 │   ├── downloads/           # 下载管理页面
 │   ├── logs/                # 应用日志查看器
+│   ├── wsl/                 # WSL 分发管理
+│   │   └── distro/          # WSL 分发详情
+│   ├── git/                 # Git 仓库管理
+│   ├── health/              # 健康检查诊断
+│   ├── envvar/              # 环境变量管理
+│   ├── terminal/            # 终端配置文件管理
+│   ├── toolbox/             # 开发者工具
+│   │   ├── market/          # 插件市场
+│   │   └── plugins/         # 插件管理
+│   ├── docs/                # 内置文档查看器
 │   ├── layout.tsx           # 带侧边栏的根布局
 │   └── globals.css          # 全局样式
-├── components/              # React 组件
+├── components/              # React 组件（30 个目录）
+│   ├── ui/                  # shadcn/ui 组件
 │   ├── dashboard/           # 拖拽小组件仪表板
 │   ├── environments/        # 环境卡片和控件
 │   ├── packages/            # 包列表和搜索组件
@@ -337,10 +425,38 @@ CogniaLauncher/
 │   ├── log/                 # 日志查看器组件
 │   ├── settings/            # 设置面板组件
 │   ├── layout/              # 侧边栏、标题栏、导航
-│   └── ui/                  # shadcn/ui 组件
+│   ├── git/                 # Git 仓库组件
+│   ├── health/              # 健康检查组件
+│   ├── envvar/              # 环境变量组件
+│   ├── terminal/            # 终端配置组件
+│   ├── toolbox/             # 开发者工具组件
+│   ├── plugin/              # 插件 UI 组件
+│   ├── feedback/            # 反馈系统组件
+│   └── about/               # 关于页面组件
+├── hooks/                   # React 钩子（21 个功能域，60+ 个钩子）
+│   ├── about/               # 关于页面钩子
+│   ├── cache/               # 缓存管理钩子
+│   ├── dashboard/           # 仪表板钩子
+│   ├── desktop/             # 桌面集成钩子
+│   ├── docs/                # 文档钩子
+│   ├── downloads/           # 下载管理钩子
+│   ├── environments/        # 环境钩子
+│   ├── envvar/              # 环境变量钩子
+│   ├── feedback/            # 反馈钩子
+│   ├── git/                 # Git 管理钩子
+│   ├── health/              # 健康检查钩子
+│   ├── logs/                # 日志查看器钩子
+│   ├── onboarding/          # 引导钩子
+│   ├── packages/            # 包管理钩子
+│   ├── plugins/             # 插件系统钩子
+│   ├── providers/           # 提供者钩子
+│   ├── settings/            # 设置钩子
+│   ├── shared/              # 共享工具钩子
+│   ├── terminal/            # 终端钩子
+│   ├── toolbox/             # 工具箱钩子
+│   └── wsl/                 # WSL 钩子
 ├── lib/                     # 工具和状态
-│   ├── hooks/               # React 钩子（use-environments、use-packages 等）
-│   ├── stores/              # 支持持久化的 Zustand 状态存储
+│   ├── stores/              # 支持持久化的 Zustand 状态存储（18 个存储）
 │   ├── theme/               # 主题配置和工具
 │   ├── constants/           # 应用常量
 │   ├── tauri.ts             # Tauri API 绑定
@@ -350,18 +466,27 @@ CogniaLauncher/
 │   └── zh.json              # 中文翻译
 ├── src-tauri/               # Tauri/Rust 后端
 │   ├── src/
-│   │   ├── commands/        # Tauri 命令处理器
-│   │   ├── cache/           # SQLite + JSON 缓存管理
+│   │   ├── commands/        # Tauri 命令处理器（37 个模块，750+ 命令）
+│   │   ├── core/            # 核心环境/包/批量操作逻辑（12 个模块）
+│   │   ├── provider/        # 提供商实现（55 个提供商 + 基础设施）
+│   │   ├── cache/           # SQLite + JSON 缓存管理（10 个模块）
 │   │   ├── config/          # 配置系统
-│   │   ├── core/            # 核心环境/包/批量操作逻辑
-│   │   ├── provider/        # 提供商实现（48 个）
-│   │   ├── platform/        # 平台抽象层
-│   │   ├── resolver/        # 依赖解析
+│   │   ├── download/        # 下载管理器（8 个模块）
+│   │   ├── platform/        # 平台抽象层（8 个模块）
+│   │   ├── resolver/        # 依赖解析（4 个模块）
+│   │   ├── tray.rs          # 系统托盘
 │   │   └── lib.rs           # 主 Tauri 设置
 │   ├── icons/               # 桌面应用图标
 │   └── tauri.conf.json      # Tauri 配置
+├── plugin-sdk-ts/           # TypeScript 插件 SDK
+│   ├── src/                 # SDK 源码
+│   └── examples/            # 示例插件
+├── plugins/                 # 内置插件
+│   ├── rust/                # Rust 插件示例
+│   └── typescript/          # TypeScript 插件示例
 ├── llmdoc/                   # AI/LLM 文档
 ├── openspec/                # OpenSpec 变更管理
+├── e2e/                     # Playwright E2E 测试（24 个 spec 文件）
 ├── jest.config.ts           # Jest 测试配置
 ├── components.json          # shadcn/ui 配置
 ├── next.config.ts           # Next.js 配置
@@ -586,7 +711,7 @@ out
 - **提交**：使用约定式提交（feat:、fix:、docs: 等）
 - **组件**：保持组件小而可复用
 - **状态**：在 `lib/stores/` 中使用 Zustand 存储管理全局状态
-- **钩子**：在 `lib/hooks/` 中使用自定义钩子处理 Tauri API 交互
+- **钩子**：在 `hooks/` 中使用自定义钩子处理 Tauri API 交互
 - **后端**：在 `src-tauri/src/commands/` 中添加新的 Rust 命令
 - **样式**：使用 Tailwind 工具类，尽可能避免自定义 CSS
 - **国际化**：在 `messages/en.json` 和 `messages/zh.json` 中添加翻译

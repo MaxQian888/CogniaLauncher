@@ -134,4 +134,4 @@ pnpm lint
 ```
 
 !!! tip "Command Count"
-    The project currently has 217+ commands. The registration count in `invoke_handler` must exactly match the number of functions marked with `#[tauri::command]`.
+    The project currently has 750+ commands across 37 modules. The registration count in `invoke_handler` must exactly match the number of functions marked with `#[tauri::command]`.

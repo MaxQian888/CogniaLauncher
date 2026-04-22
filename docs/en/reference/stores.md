@@ -1,6 +1,6 @@
 # State Management Reference
 
-CogniaLauncher uses Zustand 5 for state management, with 9 Stores total, all using the `persist` middleware for localStorage persistence.
+CogniaLauncher uses Zustand 5 for state management, with 18 Stores total, all using the `persist` middleware for localStorage persistence.
 
 ---
 
@@ -9,14 +9,22 @@ CogniaLauncher uses Zustand 5 for state management, with 9 Stores total, all usi
 | Store | File | Purpose |
 |-------|------|---------|
 | Appearance | `lib/stores/appearance.ts` | Theme mode, accent color, chart color theme |
+| Changelog | `lib/stores/changelog.ts` | Changelog data and display state |
 | Dashboard | `lib/stores/dashboard.ts` | Dashboard widget order and visibility |
 | Download | `lib/stores/download.ts` | Download task list and settings |
-| Log | `lib/stores/log.ts` | Log entries, filtering, pagination |
-| Settings | `lib/stores/settings.ts` | General application settings |
-| Window State | `lib/stores/window-state.ts` | Window maximize/fullscreen/focus state |
 | Environment | `lib/stores/environment.ts` | Environment list cache |
+| Feedback | `lib/stores/feedback.ts` | Feedback submission state |
+| Git | `lib/stores/git.ts` | Git repository state |
+| Health Check | `lib/stores/health-check.ts` | Health check results and status |
+| Log | `lib/stores/log.ts` | Log entries, filtering, pagination |
 | Onboarding | `lib/stores/onboarding.ts` | Onboarding wizard progress state |
 | Package | `lib/stores/packages.ts` | Package management state |
+| Plugin | `lib/stores/plugin.ts` | Plugin registry and settings |
+| Settings | `lib/stores/settings.ts` | General application settings |
+| Terminal | `lib/stores/terminal.ts` | Terminal profiles and shell state |
+| Toolbox | `lib/stores/toolbox.ts` | Toolbox tool preferences and output |
+| WSL | `lib/stores/wsl.ts` | WSL distribution state |
+| Window State | `lib/stores/window-state.ts` | Window maximize/fullscreen/focus state |
 
 ---
 
