@@ -1,11 +1,23 @@
 # CLAUDE.md - CogniaLauncher Project Context
 
-> Last Updated: 2026-03-30 | v1.8.0
+> Last Updated: 2026-04-22 | v1.9.0
 > This document provides AI context for the CogniaLauncher codebase.
 
 > **IMPORTANT**: Always start by reading [llmdoc/index.md](./llmdoc/index.md) for the complete documentation navigation index.
 
 ## Changelog
+
+### 2026-04-22 (v1.9.0)
+- **Dashboard Refactor**: Rebuilt dashboard as a configurable workspace with config-driven startup scans and interactive desktop readiness tracking
+- **Error Boundaries & Loading States**: Added per-route error boundaries and loading skeletons across all 24 frontend routes
+- **Unified Export Index**: Barrel exports added for `lib/`, `hooks/`, and `components/` to simplify imports
+- **Terminal Store & UI**: Added `useTerminalStore` and terminal management capabilities
+- **Plugin SDK Governance**: Expanded marketplace with plugin SDK governance and builtin plugin build/validate/checksum scripts
+- **Provider Diagnostics**: Finalized provider diagnostics with shared contracts and status filtering
+- **Workspace Reorganization**: Hooks reorganized into functional domains (desktop, shared, envvar, health, plugins, terminal, toolbox)
+- **Dependency Upgrades**: Next.js 16.2.3, React 19.2.5, TypeScript 6.0.2, Tailwind CSS 4.2.2, Tauri 2.10.1, lucide-react 1.8.0
+- **Jest Multi-Project Config**: Scoped test projects (dashboard, git, settings, docs, environments, wsl, core, etc.) with per-project coverage thresholds
+- **Scripts Added**: `docs:validate`, `git:validate`, `plugins:build`, `plugins:checksums`, `plugins:validate`
 
 ### 2026-03-30 (v1.8.0)
 - **Enhanced WSL Cross-System Integration**: WSL is now integrated across more desktop and profile surfaces
@@ -107,7 +119,7 @@
 
 ## Project Overview
 
-CogniaLauncher is a **cross-platform environment and package manager** with a modern graphical interface. Built with Next.js 16 (React 19) + Tauri 2.9 + TypeScript + Tailwind CSS v4 + shadcn/ui + Zustand.
+CogniaLauncher is a **cross-platform environment and package manager** with a modern graphical interface. Built with Next.js 16.2 (React 19.2) + Tauri 2.10 + TypeScript 6.0 + Tailwind CSS v4 + shadcn/ui + Zustand.
 
 **Dual Runtime Model:**
 
@@ -119,8 +131,8 @@ The project provides unified management for:
 - **Package Providers**: npm, pnpm, yarn, bun, pip, uv, poetry, pipx, cargo, gem, bundler, composer, dotnet, conda, Chocolatey, Scoop, winget, Homebrew, MacPorts, apt, dnf, pacman, zypper, apk, snap, flatpak, Nix, vcpkg, Conan, Xmake, Docker, Podman, PSGallery, GitHub Releases, GitLab Releases, LuaRocks, MSVC, MSYS2 (55 providers)
 - **Dart/Flutter**: FVM (version management), pub.dev (package management)
 - **Zig**: Direct version management via ziglang.org
-- **Git**: Repository inspection (branches, tags, log, blame, stash, contributors)
-- **Core Features**: Cache management, dependency resolution, update checking, batch operations, download management, system tray, custom version detection, health checks, profiles, WSL management, onboarding, built-in docs viewer, launch/shim/PATH management, project manifest
+- **Git**: Repository inspection (branches, tags, log, blame, stash, contributors, LFS, advanced ops)
+- **Core Features**: Cache management, dependency resolution, update checking, batch operations, download management, system tray, custom version detection, health checks, profiles, WSL management, onboarding, built-in docs viewer, launch/shim/PATH management, project manifest, toolbox, plugin system, terminal management, environment variables UI
 
 ---
 
@@ -134,6 +146,8 @@ graph TD
     A --> E["src-tauri/ - Rust 后端"]
     A --> F["openspec/ - 规范文档"]
     A --> G["llmdoc/ - 文档系统"]
+    A --> H["plugin-sdk-ts/ - 插件 SDK"]
+    A --> I["plugins/ - 内置插件"]
 
     B --> B1["page.tsx - 仪表板"]
     B --> B2["environments/ - 环境管理"]
@@ -146,6 +160,11 @@ graph TD
     B --> B9["about/ - 关于页面"]
     B --> B10["wsl/ - WSL 管理"]
     B --> B11["docs/ - 文档查看"]
+    B --> B12["envvar/ - 环境变量"]
+    B --> B13["health/ - 健康检查"]
+    B --> B14["terminal/ - 终端管理"]
+    B --> B15["toolbox/ - 工具箱"]
+    B --> B16["git/ - Git 管理"]
 
     C --> C1["ui/ - shadcn/ui 组件"]
     C --> C2["dashboard/ - 仪表板组件"]
@@ -160,14 +179,28 @@ graph TD
     C --> C11["onboarding/ - 引导组件"]
     C --> C12["provider-management/ - 提供商管理"]
     C --> C13["docs/ - 文档组件"]
+    C --> C14["envvar/ - 环境变量组件"]
+    C --> C15["feedback/ - 反馈组件"]
+    C --> C16["health/ - 健康检查组件"]
+    C --> C17["plugin/ - 插件组件"]
+    C --> C18["terminal/ - 终端组件"]
+    C --> C19["toolbox/ - 工具箱组件"]
 
-    D --> D1["stores/ - Zustand 存储"]
-    D --> D2["hooks/ - React Hooks"]
+    D --> D1["stores/ - Zustand 存储 (18)"]
+    D --> D2["hooks/ - React Hooks (功能域分组)"]
     D --> D3["tauri.ts - Tauri API 绑定"]
+    D --> D4["docs/ - 文档内容"]
+    D --> D5["constants/ - 常量定义"]
+    D --> D6["git/ - Git 工具"]
+    D --> D7["settings/ - 设置工具"]
+    D --> D8["terminal/ - 终端工具"]
+    D --> D9["toolbox/ - 工具箱工具"]
+    D --> D10["validation/ - 验证工具"]
+    D --> D11["wsl/ - WSL 工具"]
 
-    E --> E1["commands/ - Tauri 命令"]
-    E --> E2["core/ - 核心逻辑"]
-    E --> E3["provider/ - 提供商实现"]
+    E --> E1["commands/ - Tauri 命令 (38 模块)"]
+    E --> E2["core/ - 核心逻辑 (15 模块)"]
+    E --> E3["provider/ - 提供商实现 (55 providers)"]
     E --> E4["cache/ - 缓存管理"]
     E --> E5["download/ - 下载管理器"]
     E --> E6["config/ - 配置"]
@@ -199,10 +232,27 @@ pnpm start            # Serve production build
 pnpm lint             # Run ESLint
 pnpm lint --fix       # Auto-fix ESLint issues
 
-# Testing
-pnpm test             # Run Jest tests
+# Testing (Jest 30 multi-project)
+pnpm test             # Run all Jest tests (excludes all-coverage project)
 pnpm test:watch       # Run tests in watch mode
-pnpm test:coverage    # Run tests with coverage report
+pnpm test:coverage    # Run tests with full coverage report
+pnpm test:project     # Run project tests (non-coverage)
+pnpm test:project:coverage # Run project tests with coverage
+
+# Scoped test projects
+pnpm test:git:coverage        # Git module tests with coverage
+pnpm test:settings            # Settings module tests
+pnpm test:settings:coverage   # Settings module with coverage
+pnpm test:dashboard           # Dashboard module tests
+pnpm test:dashboard:coverage  # Dashboard module with coverage
+pnpm test:docs                # Docs module tests
+pnpm test:docs:coverage       # Docs module with coverage
+pnpm test:environments        # Environments module tests
+pnpm test:environments:coverage # Environments module with coverage
+pnpm test:lib                 # Core lib tests
+pnpm test:lib:coverage        # Core lib with coverage
+pnpm test:wsl                 # WSL module tests
+pnpm test:wsl:coverage        # WSL module with coverage
 
 # Type checking
 pnpm exec tsc --noEmit
@@ -221,6 +271,23 @@ cargo check           # Check Rust code
 cargo test            # Run Rust tests
 cargo fmt             # Format Rust code
 cargo clippy          # Run Rust linter
+
+# Documentation validation
+pnpm docs:validate    # Validate docs structure
+pnpm docs:validate:warn # Warn-only mode
+
+# Git integration validation
+pnpm git:validate     # Validate Git integration
+
+# Plugin management
+pnpm plugins:build    # Build builtin plugins
+pnpm plugins:checksums # Update plugin checksums
+pnpm plugins:validate # Validate plugin suite (skip build)
+
+# E2E Tests (Playwright)
+pnpm test:e2e         # Run Playwright tests
+pnpm test:e2e:ui      # Run with UI mode
+pnpm test:e2e:headed  # Run in headed mode
 ```
 
 ---
@@ -229,8 +296,8 @@ cargo clippy          # Run Rust linter
 
 ### Frontend Structure
 
-- `app/` - Next.js App Router (layout.tsx, page.tsx, globals.css) — 17 pages
-  - `page.tsx` - Dashboard overview
+- `app/` - Next.js App Router — 24 pages with error boundaries and loading states
+  - `page.tsx` - Dashboard overview (configurable workspace)
   - `environments/` - Environment management UI (list + `[envType]` detail)
   - `packages/` - Package management UI (list + `detail/` page)
   - `providers/` - Provider configuration UI (list + `[id]` detail)
@@ -241,23 +308,55 @@ cargo clippy          # Run Rust linter
   - `wsl/` - WSL distribution management (list + `distro/` detail)
   - `git/` - Git repository management UI
   - `docs/` - Built-in documentation viewer (`[[...slug]]` catch-all)
-  - `about/` - About page with system info
+  - `envvar/` - Environment variables UI (shell profiles, PATH editor)
+  - `health/` - Health check workspace UI
+  - `terminal/` - Terminal profile management UI
+  - `toolbox/` - Developer tools (password, UUID, color picker, hash, etc.)
+  - `about/` - About page with system info and changelog
+  - `error.tsx` - Route error boundary
+  - `global-error.tsx` - Global error boundary
+  - `loading.tsx` - Global loading state
+  - `not-found.tsx` - 404 page
 - `components/ui/` - shadcn/ui components using Radix UI + class-variance-authority
-- `components/{feature}/` - Feature-specific components (15 directories)
-  - `about/`, `cache/`, `dashboard/`, `docs/`, `downloads/`, `environments/`, `layout/`, `log/`, `onboarding/`, `packages/`, `provider-management/`, `providers/`, `settings/`, `ui/`, `wsl/`
+- `components/{feature}/` - Feature-specific components (21 directories)
+  - `about/`, `cache/`, `dashboard/`, `docs/`, `downloads/`, `environments/`, `envvar/`, `feedback/`, `git/`, `health/`, `layout/`, `log/`, `onboarding/`, `packages/`, `plugin/`, `provider-management/`, `providers/`, `settings/`, `terminal/`, `toolbox/`, `ui/`, `wsl/`
 - `components/providers/` - Context providers
   - `theme-provider.tsx`, `locale-provider.tsx`, `log-provider.tsx`, `tray-provider.tsx`
 - `lib/utils.ts` - `cn()` utility (clsx + tailwind-merge)
-- `lib/stores/` - Zustand state stores (10 stores)
-  - `packages.ts`, `environment.ts`, `settings.ts`, `appearance.ts`, `download.ts`, `log.ts`, `dashboard.ts`, `onboarding.ts`, `window-state.ts`, `changelog.ts`
+- `lib/stores/` - Zustand state stores (18 stores)
+  - `packages.ts`, `environment.ts`, `settings.ts`, `appearance.ts`, `download.ts`, `log.ts`, `dashboard.ts`, `onboarding.ts`, `window-state.ts`, `changelog.ts`, `feedback.ts`, `git.ts`, `health-check.ts`, `plugin.ts`, `terminal.ts`, `toolbox.ts`, `wsl.ts`
 - `lib/docs/` - Documentation content and navigation utilities
-- `hooks/` - Custom React hooks (32 hooks)
-  - Core: `use-packages.ts`, `use-environments.ts`, `use-settings.ts`, `use-downloads.ts`, `use-logs.ts`
-  - Features: `use-wsl.ts`, `use-launch.ts`, `use-shim.ts`, `use-profiles.ts`, `use-health-check.ts`, `use-onboarding.ts`, `use-git.ts`, `use-rustup.ts`
-  - UI: `use-tray-sync.ts`, `use-keyboard-shortcuts.ts`, `use-settings-shortcuts.ts`, `use-mobile.ts`, `use-network.ts`
-  - Data: `use-about-data.ts`, `use-auto-version.ts`, `use-version-cache.ts`, `use-provider-detail.ts`, `use-github-downloads.ts`, `use-gitlab-downloads.ts`, `use-changelog.ts`, `use-package-export.ts`
-  - Settings: `use-appearance-config-sync.ts`, `use-settings-search.ts`, `use-settings-shortcuts.ts`, `use-unsaved-changes.ts`
-  - Init: `use-app-init.ts`, `use-auto-update.ts`, `use-asset-matcher.ts`
+- `lib/constants/` - Application constants
+- `lib/git/` - Git utilities
+- `lib/settings/` - Settings utilities
+- `lib/sidebar/` - Sidebar configuration
+- `lib/terminal/` - Terminal utilities
+- `lib/theme/` - Theme utilities
+- `lib/toolbox/` - Toolbox utilities
+- `lib/validation/` - Validation schemas
+- `lib/wsl/` - WSL utilities
+- `hooks/` - Custom React hooks organized by functional domain (22 directories, 80+ hook files)
+  - `about/`: `use-about-data`, `use-changelog`, `use-system-info-display`
+  - `cache/`: `use-cache-detail`, `use-cache-page`, `use-external-cache`, `use-scan-progress`
+  - `dashboard/`: `use-dashboard-insights`, `use-dashboard-search`
+  - `desktop/`: `use-app-init`, `use-auto-update`, `use-cli-args`, `use-desktop-action-executor`, `use-global-shortcuts`, `use-tray-sync`, `use-window-controls`
+  - `docs/`: `use-active-heading`
+  - `downloads/`: `use-asset-matcher`, `use-downloads`, `use-github-downloads`, `use-gitlab-downloads`
+  - `environments/`: `use-auto-version`, `use-brew`, `use-conda`, `use-environment-detection`, `use-environment-workflow`, `use-environments`, `use-eol`, `use-go`, `use-launch`, `use-macports`, `use-migrate-packages`, `use-profiles`, `use-rustup`, `use-shim`, `use-update-checker`, `use-version-browser`, `use-winget`
+  - `envvar/`: `use-envvar`
+  - `feedback/`: `use-feedback`
+  - `git/`: `use-git`, `use-git-advanced`, `use-git-lfs`
+  - `health/`: `use-health-check`
+  - `logs/`: `use-logs`
+  - `onboarding/`: `use-onboarding`, `use-onboarding-hydration`
+  - `packages/`: `use-installed-filter`, `use-package-export`, `use-package-updates`, `use-packages`, `use-search-history`, `use-update-check`
+  - `plugins/`: `use-plugin-ui-effects`, `use-plugins`
+  - `providers/`: `use-provider-detail`, `use-provider-filters`, `use-provider-status`
+  - `settings/`: `use-appearance-config-sync`, `use-background-image`, `use-backup`, `use-path-validation`, `use-proxy-tools`, `use-settings`, `use-settings-search`, `use-settings-shortcuts`, `use-tray-autostart`, `use-tray-menu`, `use-unsaved-changes`
+  - `shared/`: `use-clipboard`, `use-keyboard-shortcuts`, `use-mobile`, `use-network`
+  - `terminal/`: `use-terminal`
+  - `toolbox/`: `use-tool-preferences`, `use-tool-progress`, `use-toolbox`, `use-toolbox-marketplace`
+  - `wsl/`: `use-wsl`, `use-wsl-information`, `use-wsl-status`
 - `i18n/`, `messages/` - Internationalization (en.json + zh.json, 1700+ keys each)
 
 ### Tauri Integration
@@ -267,9 +366,11 @@ cargo clippy          # Run Rust linter
   - `beforeDevCommand`: runs `pnpm dev`
   - `beforeBuildCommand`: runs `pnpm build`
   - `src/` - Rust source code
-    - `commands/` - Tauri command handlers (21 modules, 300+ commands)
-    - `core/` - Core business logic (11 modules: batch, custom_detection, environment, eol, health_check, history, installer, orchestrator, profiles, project_env_detect, shim)
-    - `provider/` - Provider implementations (55 providers + 6 infra files)
+    - `commands/` - Tauri command handlers (38 modules, 380+ commands)
+      - `backup`, `batch`, `brew`, `cache`, `conda`, `config`, `custom_detection`, `diagnostic`, `download`, `environment`, `envvar`, `feedback`, `fs_utils`, `git`, `github`, `gitlab`, `health_check`, `launch`, `log`, `macports`, `manifest`, `package`, `pipx`, `plugin`, `poetry`, `profiles`, `search`, `secrets`, `shim`, `terminal`, `toolbox`, `updater`, `uv`, `window_effect`, `window_effect_support`, `winget`, `wsl`, `xmake`
+    - `core/` - Core business logic (15 modules)
+      - `batch`, `custom_detection`, `environment`, `eol`, `health_check`, `history`, `installer`, `orchestrator`, `profiles`, `project_env_detect`, `shim`, `system_info`, `terminal`, `validation`
+    - `provider/` - Provider implementations (55 providers + 7 infra files)
     - `cache/` - Cache management (SQLite + JSON)
     - `download/` - Download manager with queue and throttling
     - `config/` - Configuration
@@ -285,10 +386,21 @@ See [Tauri Backend Documentation](./src-tauri/CLAUDE.md) for detailed backend ar
 - CSS variables for theme colors (oklch color space) in `globals.css`
 - Dark mode: class-based (apply `.dark` to parent element)
 - Custom variant: `@custom-variant dark (&:is(.dark *))`
+- `tw-animate-css` for Tailwind animations
 
 ### Path Aliases
 
 `@/components`, `@/lib`, `@/utils`, `@/ui`, `@/hooks` - all configured in tsconfig.json and components.json
+
+### Workspaces
+
+```json
+"workspaces": [
+  "plugin-sdk-ts",
+  "plugin-sdk-ts/examples/*",
+  "plugins/typescript/*"
+]
+```
 
 ---
 
@@ -303,6 +415,10 @@ cn("base-classes", condition && "conditional", className)
 <Button asChild>
   <Link href="/path">Click me</Link>
 </Button>
+
+// Barrel imports via functional domain indexes
+import { useDashboardSearch } from "@/hooks/dashboard"
+import { useTerminalStore } from "@/lib/stores"
 ```
 
 ---
@@ -311,16 +427,18 @@ cn("base-classes", condition && "conditional", className)
 
 | Module | Path | Description | Documentation |
 |--------|------|-------------|---------------|
-| Frontend | `app/`, `components/`, `lib/` | Next.js 16 + React 19 UI (17 pages) | Below |
-| Tauri Backend | `src-tauri/` | Rust backend with 55 providers, 300+ commands | [View](./src-tauri/CLAUDE.md) |
+| Frontend | `app/`, `components/`, `lib/` | Next.js 16 + React 19 UI (24 pages) | Below |
+| Tauri Backend | `src-tauri/` | Rust backend with 55 providers, 380+ commands | [View](./src-tauri/CLAUDE.md) |
 | OpenSpec | `openspec/` | Feature specifications | [AGENTS.md](./openspec/AGENTS.md) |
 | LLMDoc | `llmdoc/` | Documentation system | [index.md](./llmdoc/index.md) |
+| Plugin SDK | `plugin-sdk-ts/` | TypeScript plugin SDK | [SDK Docs](./plugin-sdk-ts/README.md) |
+| Plugins | `plugins/typescript/` | Built-in TypeScript plugins | [Plugin Guide](./llmdoc/guides/plugin-system.md) |
 
 ### Frontend Routes
 
 | Route | Path | Purpose |
 |-------|------|---------|
-| Dashboard | `app/page.tsx` | Overview with stats cards and widgets |
+| Dashboard | `app/page.tsx` | Overview with stats cards and configurable workspace |
 | Environments | `app/environments/page.tsx` | Version management UI |
 | Environment Detail | `app/environments/[envType]/page.tsx` | Per-language environment detail |
 | Packages | `app/packages/page.tsx` | Package search and install |
@@ -336,6 +454,13 @@ cn("base-classes", condition && "conditional", className)
 | Logs | `app/logs/page.tsx` | Log viewer |
 | Docs | `app/docs/[[...slug]]/page.tsx` | Built-in documentation viewer |
 | Git | `app/git/page.tsx` | Git repository management |
+| Environment Variables | `app/envvar/page.tsx` | Shell profiles and PATH editor |
+| Health Check | `app/health/page.tsx` | System health diagnostics workspace |
+| Terminal | `app/terminal/page.tsx` | Terminal profile management |
+| Toolbox | `app/toolbox/page.tsx` | Developer tools suite |
+| Toolbox Detail | `app/toolbox/[toolId]/page.tsx` | Individual tool page |
+| Toolbox Market | `app/toolbox/market/page.tsx` | Toolbox marketplace |
+| Toolbox Plugins | `app/toolbox/plugins/page.tsx` | Plugin management |
 | About | `app/about/page.tsx` | System info and updates |
 
 ### Key Components
@@ -356,6 +481,11 @@ cn("base-classes", condition && "conditional", className)
 | StatsCard | `components/dashboard/stats-card.tsx` | Dashboard stat display |
 | WidgetGrid | `components/dashboard/widget-grid.tsx` | Dashboard widget grid (drag-and-drop) |
 | LogPanel | `components/log/log-panel.tsx` | Real-time log viewer |
+| EnvvarEditor | `components/envvar/` | Environment variables editor |
+| HealthCheckWorkspace | `components/health/` | Health check diagnostics UI |
+| TerminalManager | `components/terminal/` | Terminal profile management |
+| ToolboxSuite | `components/toolbox/` | Developer tools (password, UUID, hash, etc.) |
+| PluginManager | `components/plugin/` | Plugin registry and UI rendering |
 
 ### State Management
 
@@ -371,113 +501,13 @@ cn("base-classes", condition && "conditional", className)
 | useOnboardingStore | `lib/stores/onboarding.ts` | Onboarding wizard progress |
 | useWindowStateStore | `lib/stores/window-state.ts` | Window state (maximized, fullscreen, focused) |
 | useChangelogStore | `lib/stores/changelog.ts` | Changelog data and display state |
-
----
-
-## New Features (2026-02-04)
-
-### Download Management System
-
-**Backend** (`src-tauri/src/download/`):
-- `manager.rs` - DownloadManager: Main coordinator
-- `queue.rs` - DownloadQueue: Concurrency control
-- `task.rs` - DownloadTask: State machine (queued, downloading, paused, completed, failed, cancelled)
-- `throttle.rs` - SpeedLimiter: Token bucket algorithm
-- `state.rs` - Error types and state transitions
-
-**Frontend**:
-- `app/downloads/page.tsx` - Downloads UI with active tasks and history
-- `lib/stores/download.ts` - Zustand store for download state
-- `lib/hooks/use-downloads.ts` - Download operations hook
-- `components/downloads/add-download-dialog.tsx` - Add download dialog
-
-**Documentation**:
-- [Overview](./llmdoc/overview/downloads-system.md)
-- [Architecture](./llmdoc/architecture/downloads-system.md)
-- [Integration Guide](./llmdoc/guides/downloads-integration.md)
-- [API Reference](./llmdoc/reference/downloads-api.md)
-
-### System Tray
-
-**Backend** (`src-tauri/src/tray.rs`):
-- Multi-language menu support (English/Chinese)
-- Dynamic icon states (normal, downloading, update, error)
-- Quick actions (show/hide, settings, updates, logs)
-- Autostart management
-- System notifications
-
-**Frontend**:
-- `components/providers/tray-provider.tsx` - Tray context provider
-- `lib/hooks/use-tray-sync.ts` - Tray state synchronization
-- `components/settings/tray-settings.tsx` - Tray settings UI
-
-**Documentation**:
-- [Overview](./llmdoc/overview/system-tray.md)
-- [Architecture](./llmdoc/architecture/system-tray.md)
-- [Integration Guide](./llmdoc/guides/system-tray-integration.md)
-
-### Command Palette
-
-**Frontend**:
-- `components/command-palette.tsx` - Global command search
-- `components/ui/command.tsx` - shadcn/ui Command component
-- Shortcut: `Ctrl+K` (Windows/Linux) or `Cmd+K` (macOS)
-
-**Documentation**:
-- [Overview](./llmdoc/overview/command-palette.md)
-- [Architecture](./llmdoc/architecture/command-palette.md)
-- [Integration Guide](./llmdoc/guides/command-palette-actions.md)
-
-### Enhanced Cache System
-
-**Backend** (`src-tauri/src/cache/`):
-- `enhanced.rs` - Enhanced cache features
-- `history.rs` - Cleanup history tracking
-- Trash support (cross-platform recycle bin)
-
-**Documentation**:
-- [Architecture](./llmdoc/architecture/cache-system.md)
-- [API Reference](./llmdoc/reference/cache-commands.md)
-
-### Log Panel System
-
-**Backend** (`src-tauri/src/commands/log.rs`):
-- Log file listing and querying
-- Real-time log streaming
-- Export functionality
-
-**Frontend**:
-- `app/logs/page.tsx` - Log viewer page
-- `components/log/log-panel.tsx` - Real-time log display
-- `lib/stores/log.ts` - Log state management
-
-**Documentation**:
-- [Architecture](./llmdoc/architecture/log-panel-system.md)
-
-### Custom Detection System
-
-**Backend** (`src-tauri/src/core/custom_detection.rs`):
-- User-defined version detection rules
-- 9 extraction strategies: regex, JSON path, TOML path, YAML path, XML path, plain text, .tool-versions, INI key, command output
-- Preset rules for common use cases (Dockerfile, GitHub Actions, Pipfile, etc.)
-- Version transformation and normalization
-- Priority-based rule evaluation
-
-**Commands** (`src-tauri/src/commands/custom_detection.rs`):
-- 17 commands for rule management (list, get, add, update, delete, toggle, test, validate, import, export, detect)
-- Rule testing and validation before saving
-- JSON import/export with overwrite options
-
-**Extraction Strategies**:
-- `regex`: Pattern matching with named capture groups
-- `json_path`: Navigate JSON with dot notation
-- `toml_path`: Extract from TOML files
-- `yaml_path`: Extract from YAML files
-- `xml_path`: Simple XML tag extraction
-- `plain_text`: Read entire file with prefix/suffix stripping
-- `tool_versions`: Parse asdf .tool-versions format
-- `ini_key`: Extract from INI/properties files
-- `command`: Run command and parse output
+| useFeedbackStore | `lib/stores/feedback.ts` | User feedback state |
+| useGitStore | `lib/stores/git.ts` | Git repository state |
+| useHealthCheckStore | `lib/stores/health-check.ts` | Health check results state |
+| usePluginStore | `lib/stores/plugin.ts` | Plugin registry and runtime state |
+| useTerminalStore | `lib/stores/terminal.ts` | Terminal profile state |
+| useToolboxStore | `lib/stores/toolbox.ts` | Toolbox preferences and tool state |
+| useWslStore | `lib/stores/wsl.ts` | WSL distribution state |
 
 ---
 
@@ -485,11 +515,27 @@ cn("base-classes", condition && "conditional", className)
 
 | Tool | Purpose | Configuration |
 |------|---------|---------------|
-| **Jest 30** | Test runner | `jest.config.ts` |
+| **Jest 30** | Test runner | `jest.config.ts` + `jest.shared.mts` |
 | **Testing Library** | Component testing | `@testing-library/react` |
 | **jsdom** | DOM environment | `jest.setup.ts` |
+| **Playwright** | E2E testing | `playwright.config.ts` |
 
-### Coverage Thresholds
+### Jest Multi-Project Configuration
+
+Tests are organized into scoped projects with per-project coverage thresholds:
+
+| Project | Paths | Threshold |
+|---------|-------|-----------|
+| dashboard | `app/page`, `components/dashboard/`, `hooks/dashboard/` | 90% branches/functions/lines/statements |
+| docs | `app/docs/`, `components/docs/`, `hooks/docs/`, `lib/docs/` | 90% |
+| git | `app/git/`, `components/git/`, `hooks/git/`, `lib/git/` | 90% |
+| settings | `app/settings/`, `components/settings/`, `hooks/settings/` | 85% |
+| environments | `app/environments/`, `components/environments/`, `hooks/environments/` | 85% |
+| cache | `app/cache/`, `components/cache/`, `hooks/cache/`, `lib/cache/` | 85% |
+| wsl | `app/wsl/`, `components/wsl/`, `hooks/wsl/`, `lib/wsl/` | 85% |
+| core | `lib/` shared utilities | 70% |
+
+### Coverage Thresholds (Global)
 
 - Branches: 60%
 - Functions: 60%
@@ -499,11 +545,11 @@ cn("base-classes", condition && "conditional", className)
 ### Test Files
 
 - Co-located: `*.test.ts` or `*.test.tsx` next to source
-- Example: `app/page.test.tsx`
+- **Frontend tests**: 590+ test files across app, components, hooks, lib/stores
 - **Component tests**: 55+ files in `components/`
-- **Hook tests**: 15+ files in `hooks/`
-- **Store tests**: 7 files in `lib/stores/__tests__/`
-- **Rust tests**: 270+ unit tests across provider files
+- **Hook tests**: 80+ files in `hooks/` (organized by functional domain)
+- **Store tests**: 18 files in `lib/stores/` (including `__tests__/`)
+- **Rust tests**: 1028+ unit tests across provider files
 
 ---
 
@@ -513,31 +559,39 @@ cn("base-classes", condition && "conditional", className)
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| Next.js | 16.0.10 | React framework with App Router |
-| React | 19.2.0 | UI library |
-| TypeScript | 5.9.3 | Type-safe JavaScript |
-| Tailwind CSS | 4.1.18 | Utility-first styling |
-| shadcn/ui | Latest | Radix UI + CVA components |
-| Zustand | 5.0.11 | State management |
-| @tanstack/react-query | 5.90.20 | Server state management |
-| next-intl | 4.8.2 | Internationalization |
+| Next.js | 16.2.3 | React framework with App Router |
+| React | 19.2.5 | UI library |
+| TypeScript | 6.0.2 | Type-safe JavaScript |
+| Tailwind CSS | 4.2.2 | Utility-first styling |
+| shadcn/ui | 4.2.0 | Radix UI + CVA components |
+| Zustand | 5.0.12 | State management |
+| @tanstack/react-query | 5.99.0 | Server state management |
+| next-intl | 4.9.1 | Internationalization |
 | next-themes | 0.4.6 | Dark mode theming |
 | cmdk | 1.1.1 | Command palette |
 | @dnd-kit | 6.3.1 | Drag and drop (dashboard widgets) |
 | react-markdown | 10.1.0 | Markdown rendering (docs viewer) |
-| recharts | 3.7.0 | Charts and data visualization |
+| recharts | 3.8.1 | Charts and data visualization |
 | sonner | 2.0.7 | Toast notifications |
-| lucide-react | 0.546.0 | Icon library |
+| lucide-react | 1.8.0 | Icon library |
+| monaco-editor | 0.55.1 | Code editor component |
+| mermaid | 11.14.0 | Diagram rendering |
+| tw-animate-css | 1.4.0 | Tailwind CSS animations |
 
 ### Backend
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| Tauri | 2.9.0 | Desktop framework |
+| Tauri | 2.9.0 / 2.10.1 (API) | Desktop framework |
 | Rust | 1.77.2+ | Backend language |
 | Tokio | 1.45 | Async runtime |
 | SQLx | 0.8 | Database (SQLite) |
 | Serde | 1.0 | Serialization |
+| tauri-plugin-stronghold | 2.3.1 | Secure storage |
+| tauri-plugin-window-state | 2 | Window state persistence |
+| tauri-plugin-autostart | 2 | Autostart management |
+| tauri-plugin-notification | 2 | System notifications |
+| tauri-plugin-updater | 2 | Auto-updater |
 
 ---
 
@@ -550,37 +604,39 @@ cn("base-classes", condition && "conditional", className)
 - **Static Export**: Output directory is `out/` (not `.next/`)
 - **Security**: Use `.env.local` for secrets; only `NEXT_PUBLIC_*` exposed to browser
 - **Tauri Security**: Minimize capabilities in `tauri.conf.json`
+- **Workspaces**: Project uses pnpm workspaces for plugin-sdk-ts and plugins
+- **Jest**: Multi-project configuration with scoped test runs per functional domain
 
 ---
 
 ## Coverage Report
 
-### Scan Summary (2026-02-23)
+### Scan Summary (2026-04-22)
 
 | Metric | Value |
 |--------|-------|
-| Total Files (Estimated) | 400+ |
-| Files Scanned | 380+ |
-| Coverage | 95% |
+| Total Files (Estimated) | 600+ |
+| Files Scanned | 580+ |
+| Coverage | 95%+ |
 
 ### By Language
 
 | Language | File Count |
 |----------|------------|
-| TypeScript/TSX | 180+ |
+| TypeScript/TSX | 350+ |
 | Rust | 100+ |
-| Markdown | 60+ |
-| JSON | 20 |
-| CSS | 10 |
+| Markdown | 80+ |
+| JSON | 30 |
+| CSS | 15 |
 
 ### Test Infrastructure
 
 | Area | Status | Details |
 |------|--------|---------|
-| Frontend Unit Tests | ✅ Active | Jest 30 + Testing Library, 100+ test files |
-| Rust Unit Tests | ✅ Active | 270+ provider tests, parsing tests across providers |
-| CI/CD | ✅ Active | GitHub Actions workflow (`.github/workflows/ci.yml`) |
-| E2E Tests | ✅ Active | Playwright 1.58+, 64 tests across 17 spec files |
+| Frontend Unit Tests | Active | Jest 30 + Testing Library, 590+ test files |
+| Rust Unit Tests | Active | 1028+ provider tests, parsing tests across providers |
+| CI/CD | Active | GitHub Actions workflow (`.github/workflows/ci.yml`) |
+| E2E Tests | Active | Playwright 1.59+, 64+ tests across 17 spec files |
 
 ---
 
@@ -594,6 +650,7 @@ Use this documentation when:
 - Adding new providers or commands
 - Modifying the UI components
 - Setting up development environment
+- Working with the plugin system or plugin SDK
 
 ### Common Tasks
 
@@ -606,8 +663,9 @@ Use this documentation when:
 **Add a new UI page:**
 1. Create `app/{feature}/page.tsx`
 2. Add components in `components/{feature}/`
-3. Create hooks in `lib/hooks/use-{feature}.ts`
-4. Add to sidebar navigation
+3. Create hooks in `hooks/{feature}/`
+4. Add to sidebar navigation in `lib/sidebar/`
+5. Add barrel exports to `hooks/{feature}/index.ts` and `lib/stores/index.ts`
 
 **Add a new provider:**
 1. Implement trait in `src-tauri/src/provider/{name}.rs`
@@ -635,6 +693,12 @@ Use this documentation when:
 3. Import preset rules using `custom_rule_import_presets`
 4. Detect versions using `custom_rule_detect` or `custom_rule_detect_all`
 
+**Work with plugins:**
+1. Read plugin SDK docs in `plugin-sdk-ts/`
+2. Use `use-plugins.ts` hook for plugin operations
+3. Access plugin store via `lib/stores/plugin.ts`
+4. Build builtins with `pnpm plugins:build`
+
 ---
 
 ## Related Documentation
@@ -653,8 +717,13 @@ Use this documentation when:
 - [Custom Detection System](./src-tauri/src/core/custom_detection.rs) - User-defined version detection rules
 - [Log Panel Architecture](./llmdoc/architecture/log-panel-system.md)
 - [Enhanced Cache System](./llmdoc/architecture/cache-system.md)
-- WSL Management: `components/wsl/`, `hooks/use-wsl.ts`, `src-tauri/src/commands/wsl.rs`
-- Onboarding: `components/onboarding/`, `hooks/use-onboarding.ts`, `lib/stores/onboarding.ts`
+- WSL Management: `components/wsl/`, `hooks/wsl/`, `src-tauri/src/commands/wsl.rs`
+- Onboarding: `components/onboarding/`, `hooks/onboarding/`, `lib/stores/onboarding.ts`
 - Docs Viewer: `app/docs/`, `components/docs/`, `lib/docs/`
-- GitLab Integration: `src-tauri/src/commands/gitlab.rs`, `hooks/use-gitlab-downloads.ts`
-- Launch/Shim/PATH: `src-tauri/src/commands/launch.rs`, `hooks/use-launch.ts`, `hooks/use-shim.ts`
+- GitLab Integration: `src-tauri/src/commands/gitlab.rs`, `hooks/downloads/use-gitlab-downloads.ts`
+- Launch/Shim/PATH: `src-tauri/src/commands/launch.rs`, `hooks/environments/use-launch.ts`, `hooks/environments/use-shim.ts`
+- Plugin System: `components/plugin/`, `hooks/plugins/`, `lib/stores/plugin.ts`, `plugin-sdk-ts/`
+- Toolbox: `components/toolbox/`, `hooks/toolbox/`, `lib/stores/toolbox.ts`
+- Terminal: `components/terminal/`, `hooks/terminal/`, `lib/stores/terminal.ts`
+- Environment Variables: `components/envvar/`, `hooks/envvar/`
+- Health Check: `components/health/`, `hooks/health/`, `lib/stores/health-check.ts`

@@ -427,7 +427,7 @@ describe("WidgetGrid", () => {
   it("assigns homepage priority semantics to key widget wrappers", () => {
     mockWidgets = [
       { id: "w-high", type: "quick-actions", size: "full", visible: true },
-      { id: "w-medium", type: "workspace-trends", size: "lg", visible: true },
+      { id: "w-medium", type: "activity-timeline", size: "md", visible: true },
       { id: "w-low", type: "package-list", size: "md", visible: true },
     ];
 
@@ -496,10 +496,10 @@ describe("WidgetGrid", () => {
     ).map((node) => node.getAttribute("data-testid"));
 
     expect(ids).toEqual([
-      "widget-wrapper-w-search",
-      "widget-wrapper-w-actions",
       "widget-wrapper-w-attention",
       "widget-wrapper-w-health",
+      "widget-wrapper-w-search",
+      "widget-wrapper-w-actions",
     ]);
   });
 

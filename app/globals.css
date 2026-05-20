@@ -1100,3 +1100,65 @@ html[data-window-effect]:not([data-window-effect="none"]) [data-slot="sidebar-in
   border-color: color-mix(in oklch, var(--color-border) 90%, transparent);
   background-color: color-mix(in oklch, var(--color-card) 78%, transparent);
 }
+
+/* ============================================================== */
+/* Dashboard density modes — compact / comfortable / spacious     */
+/* ============================================================== */
+
+.dashboard-workbench[data-density="compact"] {
+  --dashboard-card-padding: 0.75rem;
+  --dashboard-card-gap: 0.75rem;
+  --dashboard-card-header-py: 0.5rem;
+  --dashboard-card-content-py: 0.5rem;
+  --dashboard-card-title-size: 0.875rem;
+  --dashboard-card-body-size: 0.75rem;
+  --dashboard-icon-size: 0.875rem;
+}
+
+.dashboard-workbench[data-density="comfortable"] {
+  --dashboard-card-padding: 1rem;
+  --dashboard-card-gap: 1rem;
+  --dashboard-card-header-py: 0.75rem;
+  --dashboard-card-content-py: 0.75rem;
+  --dashboard-card-title-size: 1rem;
+  --dashboard-card-body-size: 0.875rem;
+  --dashboard-icon-size: 1rem;
+}
+
+.dashboard-workbench[data-density="spacious"] {
+  --dashboard-card-padding: 1.5rem;
+  --dashboard-card-gap: 1.5rem;
+  --dashboard-card-header-py: 1.25rem;
+  --dashboard-card-content-py: 1.25rem;
+  --dashboard-card-title-size: 1rem;
+  --dashboard-card-body-size: 0.9375rem;
+  --dashboard-icon-size: 1.125rem;
+}
+
+.dashboard-workbench[data-density] [data-slot="card"] {
+  padding-top: var(--dashboard-card-padding);
+  padding-bottom: var(--dashboard-card-padding);
+  gap: var(--dashboard-card-gap);
+}
+
+.dashboard-workbench[data-density] [data-slot="card-header"] {
+  padding-top: var(--dashboard-card-header-py);
+  padding-bottom: var(--dashboard-card-header-py);
+}
+
+.dashboard-workbench[data-density] [data-slot="card-title"] {
+  font-size: var(--dashboard-card-title-size);
+  line-height: 1.25;
+}
+
+.dashboard-workbench[data-density="compact"] [data-slot="card-content"] > * {
+  font-size: var(--dashboard-card-body-size);
+}
+
+/* KPI strip scaling */
+.dashboard-workbench[data-density="compact"] .dashboard-header-kpi-strip {
+  gap: 0.375rem;
+}
+.dashboard-workbench[data-density="spacious"] .dashboard-header-kpi-strip {
+  gap: 0.75rem;
+}

@@ -18,11 +18,16 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useEnvironments } from '@/hooks/environments/use-environments';
 import { usePackages } from '@/hooks/packages/use-packages';
 import { useSettings } from '@/hooks/settings/use-settings';
+import { useHealthCheck } from '@/hooks/health/use-health-check';
+import { usePackageStore } from '@/lib/stores/packages';
+import { useAppearanceStore } from '@/lib/stores/appearance';
 import { useDashboardInsights } from '@/hooks/dashboard/use-dashboard-insights';
 import { useAppInit } from '@/hooks/desktop/use-app-init';
 import { useLocale } from '@/components/providers/locale-provider';
-import { DASHBOARD_STYLE_PRESETS, useDashboardStore, type WidgetType } from '@/lib/stores/dashboard';
+import { DASHBOARD_STYLE_PRESETS, useDashboardStore } from '@/lib/stores/dashboard';
 import { DashboardStatusBadge } from '@/components/dashboard/dashboard-primitives';
+import { HeaderKpiStrip } from '@/components/dashboard/header-kpi-strip';
+import { EditDrawer } from '@/components/dashboard/edit-drawer';
 import { isTauri } from '@/lib/tauri';
 import {
   ensureCacheInvalidationBridge,
@@ -35,31 +40,6 @@ const DEFAULT_STARTUP_SCAN_FLAGS = {
   scanEnvironments: true,
   scanPackages: true,
 } as const;
-
-const PRIORITY_ACTION_TYPES: WidgetType[] = [
-  "quick-search",
-  "quick-actions",
-];
-
-const PRIORITY_SUPPORT_TYPES: WidgetType[] = [
-  "attention-center",
-  "health-check",
-  "updates-available",
-  "welcome",
-];
-
-const ANALYTICS_LEAD_TYPES: WidgetType[] = [
-  "workspace-trends",
-];
-
-const ANALYTICS_SUPPORT_TYPES: WidgetType[] = [
-  "provider-health-matrix",
-  "activity-timeline",
-  "download-stats",
-  "environment-chart",
-  "package-chart",
-  "cache-usage",
-];
 
 function resolveStartupScanFlags(config: Record<string, string> | null | undefined) {
   const readFlag = (
@@ -136,6 +116,8 @@ export default function DashboardPage() {
     error: settingsError,
   } = useSettings();
   const { isReady: isStartupReady } = useAppInit();
+  const { summary: healthSummary, loading: healthLoading } = useHealthCheck();
+  const availableUpdates = usePackageStore((state) => state.availableUpdates);
   const { t } = useLocale();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -155,6 +137,9 @@ export default function DashboardPage() {
   const isCustomizing = useDashboardStore((s) => s.isCustomizing);
   const isEditMode = useDashboardStore((s) => s.isEditMode);
   const visualContext = useDashboardStore((s) => s.visualContext);
+  const presentation = useDashboardStore((s) => s.presentation);
+  const appearanceDensity = useAppearanceStore((s) => s.interfaceDensity);
+  const effectiveDensity = presentation.followGlobalDensity ? appearanceDensity : presentation.density;
   const activeStylePresetId = useDashboardStore((s) => s.activeStylePresetId);
   const hasActiveStylePresetDiverged = useDashboardStore((s) => s.hasActiveStylePresetDiverged);
   const setIsCustomizing = useDashboardStore((s) => s.setIsCustomizing);
@@ -335,6 +320,23 @@ export default function DashboardPage() {
   const envFollowUpError = envStartupFollowUp.phase === 'failed' ? envStartupFollowUp.error : null;
   const pkgFollowUpError = pkgStartupFollowUp.phase === 'failed' ? pkgStartupFollowUp.error : null;
   const isLoading = envsLoading || pkgsLoading || settingsLoading || envFollowUpLoading || pkgFollowUpLoading;
+
+  const activeEnvs = environments.filter((env) => env.available).length;
+  const totalEnvs = environments.length;
+  const updatesAvailable = availableUpdates.length;
+  const healthEnvCount = healthSummary.environmentCount;
+  const healthScore = healthEnvCount > 0
+    ? Math.max(
+        0,
+        Math.round(((healthSummary.healthyCount) / healthEnvCount) * 100),
+      )
+    : null;
+  const cacheBytes = cacheInfo?.total_size ?? null;
+  const kpiLoading =
+    healthLoading ||
+    (envsLoading && environments.length === 0) ||
+    (pkgsLoading && installedPackages.length === 0) ||
+    (settingsLoading && !cacheInfo);
   const isPresetDiverged = hasActiveStylePresetDiverged();
   const activeStylePresetLabel = activeStylePresetId === 'custom'
     ? t('dashboard.stylePresets.custom.title')
@@ -417,6 +419,8 @@ export default function DashboardPage() {
       <div
         className="dashboard-workbench space-y-5 p-4 md:space-y-6 md:p-6"
         data-testid="dashboard-workbench-root"
+        data-density={effectiveDensity}
+        data-emphasis={presentation.emphasis}
       >
         <section data-testid="dashboard-zone-header" aria-label="dashboard-workbench-header">
           {/* Header with Customize Controls */}
@@ -537,6 +541,17 @@ export default function DashboardPage() {
               </div>
               )}
             />
+            <HeaderKpiStrip
+              activeEnvs={activeEnvs}
+              totalEnvs={totalEnvs}
+              totalPackages={installedPackages.length}
+              updatesAvailable={updatesAvailable}
+              healthScore={healthScore}
+              healthIssueCount={healthSummary.issueCount}
+              cacheBytes={cacheBytes}
+              isLoading={kpiLoading}
+              density={effectiveDensity}
+            />
           </div>
         </section>
 
@@ -567,13 +582,11 @@ export default function DashboardPage() {
               )}
             </AlertDescription>
           </Alert>
-          {!isEditMode ? (
-            <WidgetGrid
-              {...widgetGridProps}
-              homeZone="summary"
-              forceReadOnly={true}
-            />
-          ) : null}
+          <WidgetGrid
+            {...widgetGridProps}
+            homeZone="summary"
+            forceReadOnly={true}
+          />
         </section>
 
         <section data-testid="dashboard-zone-priority" aria-label="dashboard-workbench-priority" className="space-y-5">
@@ -607,91 +620,35 @@ export default function DashboardPage() {
               <AlertDescription>{t('dashboard.widgets.editModeHint')}</AlertDescription>
             </Alert>
           )}
-          {!isEditMode ? (
-            <div
-              data-testid="dashboard-priority-deck"
-              className="dashboard-priority-deck space-y-4 xl:space-y-0"
-            >
-              <div
-                data-testid="dashboard-priority-actions"
-                className="dashboard-priority-actions rounded-3xl border border-border/70 bg-card/50 p-3 md:p-4"
-              >
-                <WidgetGrid
-                  {...widgetGridProps}
-                  homeZone="priority"
-                  homeTypes={PRIORITY_ACTION_TYPES}
-                  forceReadOnly={true}
-                />
-              </div>
-              <div
-                data-testid="dashboard-priority-support"
-                className="dashboard-priority-support rounded-3xl border border-border/60 bg-card/35 p-3 md:p-4"
-              >
-                <WidgetGrid
-                  {...widgetGridProps}
-                  homeZone="priority"
-                  homeTypes={PRIORITY_SUPPORT_TYPES}
-                  forceReadOnly={true}
-                />
-              </div>
-            </div>
-          ) : null}
+          <WidgetGrid
+            {...widgetGridProps}
+            homeZone="priority"
+            forceReadOnly={true}
+          />
         </section>
 
         <section data-testid="dashboard-zone-analytics" aria-label="dashboard-workbench-analytics">
-          {!isEditMode ? (
-            <div
-              data-testid="dashboard-analytics-deck"
-              className="dashboard-analytics-deck space-y-4"
-            >
-              <div
-                data-testid="dashboard-analytics-lead"
-                className="dashboard-analytics-lead rounded-3xl border border-border/70 bg-card/45 p-3 md:p-4"
-              >
-                <WidgetGrid
-                  {...widgetGridProps}
-                  homeZone="analytics"
-                  homeTypes={ANALYTICS_LEAD_TYPES}
-                  forceReadOnly={true}
-                />
-              </div>
-              <div
-                data-testid="dashboard-analytics-support"
-                className="dashboard-analytics-support rounded-3xl border border-border/60 bg-card/30 p-3 md:p-4"
-              >
-                <WidgetGrid
-                  {...widgetGridProps}
-                  homeZone="analytics"
-                  homeTypes={ANALYTICS_SUPPORT_TYPES}
-                  forceReadOnly={true}
-                />
-              </div>
-            </div>
-          ) : (
-            <WidgetGrid
-              {...widgetGridProps}
-            />
-          )}
+          <WidgetGrid
+            {...widgetGridProps}
+            homeZone="analytics"
+            forceReadOnly={true}
+          />
         </section>
 
         <section data-testid="dashboard-zone-secondary" aria-label="dashboard-workbench-secondary">
-          {!isEditMode ? (
-            <WidgetGrid
-              {...widgetGridProps}
-              homeZone="secondary"
-              forceReadOnly={true}
-            />
-          ) : null}
+          <WidgetGrid
+            {...widgetGridProps}
+            homeZone="secondary"
+            forceReadOnly={true}
+          />
         </section>
 
         <section data-testid="dashboard-zone-quiet" aria-label="dashboard-workbench-quiet">
-          {!isEditMode ? (
-            <WidgetGrid
-              {...widgetGridProps}
-              homeZone="quiet"
-              forceReadOnly={true}
-            />
-          ) : null}
+          <WidgetGrid
+            {...widgetGridProps}
+            homeZone="quiet"
+            forceReadOnly={true}
+          />
         </section>
 
         {/* Customize Dialog */}
@@ -699,6 +656,7 @@ export default function DashboardPage() {
           open={isCustomizing}
           onOpenChange={handleCustomizeDialogChange}
         />
+        <EditDrawer />
       </div>
     </TooltipProvider>
   );

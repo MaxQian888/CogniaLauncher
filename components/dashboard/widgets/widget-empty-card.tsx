@@ -5,17 +5,29 @@ interface WidgetEmptyCardProps {
   title: string;
   message: string;
   icon?: React.ReactNode;
+  action?: React.ReactNode;
   className?: string;
 }
 
-export function WidgetEmptyCard({ title, message, icon, className }: WidgetEmptyCardProps) {
+export function WidgetEmptyCard({
+  title,
+  message,
+  icon,
+  action,
+  className,
+}: WidgetEmptyCardProps) {
   return (
     <Card className={className}>
       <CardHeader className="pb-3">
         <CardTitle className="text-base font-medium">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <DashboardEmptyState className="h-[200px] p-0" icon={icon} message={message} />
+        <DashboardEmptyState
+          className="h-[200px] p-0"
+          icon={icon}
+          message={message}
+          action={action}
+        />
       </CardContent>
     </Card>
   );

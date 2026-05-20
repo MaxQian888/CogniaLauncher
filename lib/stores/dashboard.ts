@@ -8,9 +8,13 @@ export type DashboardDataSource =
   | 'downloads'
   | 'environments'
   | 'envvar'
+  | 'git'
   | 'health'
+  | 'log'
   | 'packages'
   | 'settings'
+  | 'system'
+  | 'terminal'
   | 'toolbox';
 
 export type WidgetRange = '7d' | '30d';
@@ -25,13 +29,17 @@ export interface DashboardVisualContext {
   range: DashboardVisualRange;
 }
 
-export type DashboardPresentationDensity = 'comfortable' | 'compact';
+export type DashboardPresentationDensity = 'comfortable' | 'compact' | 'spacious';
 export type DashboardPresentationEmphasis = 'balanced' | 'strong';
 
 export interface DashboardPresentation {
   density: DashboardPresentationDensity;
   emphasis: DashboardPresentationEmphasis;
+  followGlobalDensity?: boolean;
 }
+
+export type EditDrawerTab = 'library' | 'visibility' | 'order';
+export type WidgetLibraryFilter = 'all' | WidgetDefinition['category'];
 
 export type DashboardStylePresetId = 'balanced-workbench' | 'focus-flow' | 'analytics-deck';
 export type DashboardStyleSelectionId = DashboardStylePresetId | 'custom';
@@ -73,12 +81,67 @@ export interface RecentActivityFeedSettings {
   useSharedRange: boolean;
 }
 
+export type GitPathDisplayMode = 'full' | 'basename' | 'tilde';
+
+export interface GitQuickAccessSettings {
+  showPinned: boolean;
+  recentLimit: 3 | 5 | 10;
+  pathDisplayMode: GitPathDisplayMode;
+}
+
+export interface DownloadLiveSettings {
+  windowSeconds: 60 | 300;
+  showFailedOnly: boolean;
+  taskRowLimit: 3 | 5;
+}
+
+export type LogAlertsMinLevel = 'warn' | 'error';
+
+export interface LogAlertsSettings {
+  itemLimit: 5 | 10;
+  minLevel: LogAlertsMinLevel;
+  maskPaths: boolean;
+}
+
+export interface PackageConflictsSettings {
+  hideWhenEmpty: boolean;
+  itemLimit: 3 | 4 | 6;
+  groupByProvider: boolean;
+}
+
+export interface SystemMonitorSettings {
+  sampleIntervalMs: 1000 | 2000 | 5000;
+  historyPoints: 30 | 60;
+  showNetwork: boolean;
+}
+
+export type TerminalLauncherSortBy = 'default-first' | 'recent' | 'alphabetical';
+
+export interface TerminalLauncherSettings {
+  showRecent: boolean;
+  buttonCount: 3 | 4 | 6;
+  sortBy: TerminalLauncherSortBy;
+}
+
+export interface ChangelogWhatsNewSettings {
+  autoHideAfterSeen: boolean;
+  showHeroImage: boolean;
+  collapseFixes: boolean;
+}
+
 export interface WidgetSettingsMap {
   'attention-center': AttentionCenterSettings;
   'workspace-trends': WorkspaceTrendsSettings;
   'provider-health-matrix': ProviderHealthMatrixSettings;
   'activity-timeline': ActivityTimelineSettings;
   'recent-activity-feed': RecentActivityFeedSettings;
+  'git-quick-access': GitQuickAccessSettings;
+  'download-live': DownloadLiveSettings;
+  'log-alerts': LogAlertsSettings;
+  'package-conflicts': PackageConflictsSettings;
+  'system-monitor': SystemMonitorSettings;
+  'terminal-launcher': TerminalLauncherSettings;
+  'changelog-whats-new': ChangelogWhatsNewSettings;
 }
 
 export type WidgetSettings = WidgetSettingsMap[keyof WidgetSettingsMap];
@@ -112,7 +175,14 @@ export type WidgetType =
   | 'attention-center'
   | 'workspace-trends'
   | 'provider-health-matrix'
-  | 'recent-activity-feed';
+  | 'recent-activity-feed'
+  | 'git-quick-access'
+  | 'download-live'
+  | 'log-alerts'
+  | 'package-conflicts'
+  | 'system-monitor'
+  | 'terminal-launcher'
+  | 'changelog-whats-new';
 
 interface WidgetPolicy {
   allowMultiple: boolean;
@@ -246,7 +316,7 @@ export const WIDGET_DEFINITIONS: Record<WidgetType, WidgetDefinition> = {
     titleKey: 'dashboard.widgets.quickSearch',
     descriptionKey: 'dashboard.widgets.quickSearchDesc',
     icon: 'Search',
-    defaultSize: 'full',
+    defaultSize: 'lg',
     minSize: 'lg',
     category: 'tools',
     dataSources: ['environments', 'packages', 'toolbox'],
@@ -279,7 +349,7 @@ export const WIDGET_DEFINITIONS: Record<WidgetType, WidgetDefinition> = {
     titleKey: 'dashboard.widgets.quickActions',
     descriptionKey: 'dashboard.widgets.quickActionsDesc',
     icon: 'Zap',
-    defaultSize: 'full',
+    defaultSize: 'lg',
     minSize: 'lg',
     category: 'tools',
     dataSources: [],
@@ -428,11 +498,144 @@ export const WIDGET_DEFINITIONS: Record<WidgetType, WidgetDefinition> = {
     },
     ...MULTI_INSTANCE_POLICY,
   },
+  'git-quick-access': {
+    type: 'git-quick-access',
+    titleKey: 'dashboard.widgets.gitQuickAccess',
+    descriptionKey: 'dashboard.widgets.gitQuickAccessDesc',
+    icon: 'GitBranch',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'tools',
+    dataSources: ['git'],
+    defaultSettings: {
+      showPinned: true,
+      recentLimit: 5,
+      pathDisplayMode: 'tilde',
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'download-live': {
+    type: 'download-live',
+    titleKey: 'dashboard.widgets.downloadLive',
+    descriptionKey: 'dashboard.widgets.downloadLiveDesc',
+    icon: 'DownloadCloud',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'charts',
+    dataSources: ['downloads'],
+    defaultSettings: {
+      windowSeconds: 60,
+      showFailedOnly: false,
+      taskRowLimit: 3,
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'log-alerts': {
+    type: 'log-alerts',
+    titleKey: 'dashboard.widgets.logAlerts',
+    descriptionKey: 'dashboard.widgets.logAlertsDesc',
+    icon: 'AlertTriangle',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'overview',
+    dataSources: ['log'],
+    defaultSettings: {
+      itemLimit: 5,
+      minLevel: 'warn',
+      maskPaths: true,
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'package-conflicts': {
+    type: 'package-conflicts',
+    titleKey: 'dashboard.widgets.packageConflicts',
+    descriptionKey: 'dashboard.widgets.packageConflictsDesc',
+    icon: 'AlertOctagon',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'overview',
+    dataSources: ['packages'],
+    defaultSettings: {
+      hideWhenEmpty: false,
+      itemLimit: 4,
+      groupByProvider: false,
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'system-monitor': {
+    type: 'system-monitor',
+    titleKey: 'dashboard.widgets.systemMonitor',
+    descriptionKey: 'dashboard.widgets.systemMonitorDesc',
+    icon: 'Gauge',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'overview',
+    dataSources: ['system'],
+    defaultSettings: {
+      sampleIntervalMs: 2000,
+      historyPoints: 30,
+      showNetwork: true,
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'terminal-launcher': {
+    type: 'terminal-launcher',
+    titleKey: 'dashboard.widgets.terminalLauncher',
+    descriptionKey: 'dashboard.widgets.terminalLauncherDesc',
+    icon: 'SquareTerminal',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'tools',
+    dataSources: ['terminal'],
+    defaultSettings: {
+      showRecent: true,
+      buttonCount: 4,
+      sortBy: 'default-first',
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
+  'changelog-whats-new': {
+    type: 'changelog-whats-new',
+    titleKey: 'dashboard.widgets.changelogWhatsNew',
+    descriptionKey: 'dashboard.widgets.changelogWhatsNewDesc',
+    icon: 'Megaphone',
+    defaultSize: 'lg',
+    minSize: 'md',
+    category: 'overview',
+    dataSources: ['settings'],
+    defaultSettings: {
+      autoHideAfterSeen: true,
+      showHeroImage: true,
+      collapseFixes: true,
+    },
+    ...SINGLE_INSTANCE_POLICY,
+  },
 };
 
 export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'w-welcome', type: 'welcome', size: 'full', visible: true },
-  { id: 'w-stats', type: 'stats-overview', size: 'full', visible: true },
+  { id: 'w-stats', type: 'stats-overview', size: 'full', visible: false },
+  {
+    id: 'w-trends',
+    type: 'workspace-trends',
+    size: 'lg',
+    visible: true,
+    settings: { range: '7d', metric: 'installations', viewMode: 'single', useSharedRange: true },
+  },
+  {
+    id: 'w-log-alerts',
+    type: 'log-alerts',
+    size: 'md',
+    visible: true,
+    settings: { itemLimit: 5, minLevel: 'warn', maskPaths: true },
+  },
+  {
+    id: 'w-pkg-conflicts',
+    type: 'package-conflicts',
+    size: 'md',
+    visible: true,
+    settings: { hideWhenEmpty: false, itemLimit: 4, groupByProvider: false },
+  },
   {
     id: 'w-attention',
     type: 'attention-center',
@@ -440,6 +643,17 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
     visible: true,
     settings: { maxItems: 3 },
   },
+  { id: 'w-health', type: 'health-check', size: 'md', visible: true },
+  { id: 'w-updates', type: 'updates-available', size: 'md', visible: true },
+  {
+    id: 'w-changelog',
+    type: 'changelog-whats-new',
+    size: 'lg',
+    visible: true,
+    settings: { autoHideAfterSeen: true, showHeroImage: true, collapseFixes: true },
+  },
+  { id: 'w-search', type: 'quick-search', size: 'lg', visible: true },
+  { id: 'w-actions', type: 'quick-actions', size: 'lg', visible: true },
   {
     id: 'w-health-matrix',
     type: 'provider-health-matrix',
@@ -448,29 +662,12 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
     settings: { groupBy: 'provider', showHealthy: true, viewMode: 'status-list' },
   },
   {
-    id: 'w-trends',
-    type: 'workspace-trends',
-    size: 'lg',
-    visible: true,
-    settings: { range: '7d', metric: 'installations', viewMode: 'single', useSharedRange: true },
-  },
-  { id: 'w-actions', type: 'quick-actions', size: 'full', visible: true },
-  { id: 'w-search', type: 'quick-search', size: 'full', visible: true },
-  { id: 'w-health', type: 'health-check', size: 'md', visible: true },
-  { id: 'w-updates', type: 'updates-available', size: 'md', visible: true },
-  {
-    id: 'w-recent-activity',
-    type: 'recent-activity-feed',
+    id: 'w-download-live',
+    type: 'download-live',
     size: 'md',
     visible: true,
-    settings: { limit: 5, useSharedRange: true },
+    settings: { windowSeconds: 60, showFailedOnly: false, taskRowLimit: 3 },
   },
-  { id: 'w-system', type: 'system-info', size: 'md', visible: true },
-  { id: 'w-envs', type: 'environment-list', size: 'md', visible: true },
-  { id: 'w-pkgs', type: 'package-list', size: 'md', visible: true },
-  { id: 'w-env-chart', type: 'environment-chart', size: 'md', visible: true },
-  { id: 'w-pkg-chart', type: 'package-chart', size: 'md', visible: true },
-  { id: 'w-cache', type: 'cache-usage', size: 'md', visible: true },
   {
     id: 'w-activity',
     type: 'activity-timeline',
@@ -478,7 +675,41 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
     visible: true,
     settings: { range: '7d', viewMode: 'distribution', useSharedRange: true },
   },
+  { id: 'w-env-chart', type: 'environment-chart', size: 'md', visible: true },
+  { id: 'w-pkg-chart', type: 'package-chart', size: 'md', visible: true },
+  { id: 'w-cache', type: 'cache-usage', size: 'md', visible: true },
   { id: 'w-downloads', type: 'download-stats', size: 'md', visible: true },
+  {
+    id: 'w-recent-activity',
+    type: 'recent-activity-feed',
+    size: 'md',
+    visible: true,
+    settings: { limit: 5, useSharedRange: true },
+  },
+  { id: 'w-envs', type: 'environment-list', size: 'md', visible: true },
+  { id: 'w-pkgs', type: 'package-list', size: 'md', visible: true },
+  {
+    id: 'w-git-quick',
+    type: 'git-quick-access',
+    size: 'md',
+    visible: true,
+    settings: { showPinned: true, recentLimit: 5, pathDisplayMode: 'tilde' },
+  },
+  {
+    id: 'w-terminal-launcher',
+    type: 'terminal-launcher',
+    size: 'md',
+    visible: true,
+    settings: { showRecent: true, buttonCount: 4, sortBy: 'default-first' },
+  },
+  {
+    id: 'w-system-monitor',
+    type: 'system-monitor',
+    size: 'md',
+    visible: true,
+    settings: { sampleIntervalMs: 2000, historyPoints: 30, showNetwork: true },
+  },
+  { id: 'w-system', type: 'system-info', size: 'md', visible: true },
   { id: 'w-wsl', type: 'wsl-status', size: 'md', visible: true },
 ];
 
@@ -491,7 +722,14 @@ export function getDefaultVisualContext(): DashboardVisualContext {
 const DEFAULT_DASHBOARD_PRESENTATION: DashboardPresentation = {
   density: 'comfortable',
   emphasis: 'balanced',
+  followGlobalDensity: false,
 };
+
+const DENSITY_VALUES: ReadonlySet<DashboardPresentationDensity> = new Set([
+  'comfortable',
+  'compact',
+  'spacious',
+]);
 
 export const DEFAULT_DASHBOARD_STYLE_PRESET_ID: DashboardStylePresetId = 'balanced-workbench';
 
@@ -502,6 +740,8 @@ interface DashboardState {
   presentation: DashboardPresentation;
   isCustomizing: boolean;
   isEditMode: boolean;
+  activeEditTab: EditDrawerTab;
+  widgetLibraryFilter: WidgetLibraryFilter;
 
   // Actions
   setWidgets: (widgets: WidgetConfig[]) => void;
@@ -513,6 +753,10 @@ interface DashboardState {
   toggleWidgetVisibility: (id: string) => void;
   setIsCustomizing: (value: boolean) => void;
   setIsEditMode: (value: boolean) => void;
+  setActiveEditTab: (tab: EditDrawerTab) => void;
+  setWidgetLibraryFilter: (filter: WidgetLibraryFilter) => void;
+  setPresentationDensity: (density: DashboardPresentationDensity) => void;
+  setFollowGlobalDensity: (followGlobalDensity: boolean) => void;
   applyStylePreset: (presetId: DashboardStylePresetId) => void;
   restoreActiveStylePreset: () => void;
   hasActiveStylePresetDiverged: () => boolean;
@@ -611,9 +855,13 @@ function normalizeDashboardVisualContext(value: unknown): DashboardVisualContext
 
 function normalizeDashboardPresentation(value: unknown): DashboardPresentation {
   const raw = isRecord(value) ? value : {};
+  const density: DashboardPresentationDensity = DENSITY_VALUES.has(raw.density as DashboardPresentationDensity)
+    ? (raw.density as DashboardPresentationDensity)
+    : 'comfortable';
   return {
-    density: raw.density === 'compact' ? 'compact' : 'comfortable',
+    density,
     emphasis: raw.emphasis === 'strong' ? 'strong' : 'balanced',
+    followGlobalDensity: typeof raw.followGlobalDensity === 'boolean' ? raw.followGlobalDensity : false,
   };
 }
 
@@ -653,6 +901,57 @@ function normalizeWidgetSettings(type: WidgetType, value: unknown): WidgetSettin
       return {
         limit: raw.limit === 10 ? 10 : 5,
         useSharedRange: typeof raw.useSharedRange === 'boolean' ? raw.useSharedRange : true,
+      };
+    case 'git-quick-access':
+      return {
+        showPinned: typeof raw.showPinned === 'boolean' ? raw.showPinned : true,
+        recentLimit: raw.recentLimit === 3 || raw.recentLimit === 10 ? raw.recentLimit : 5,
+        pathDisplayMode:
+          raw.pathDisplayMode === 'full' || raw.pathDisplayMode === 'basename'
+            ? raw.pathDisplayMode
+            : 'tilde',
+      };
+    case 'download-live':
+      return {
+        windowSeconds: raw.windowSeconds === 300 ? 300 : 60,
+        showFailedOnly: typeof raw.showFailedOnly === 'boolean' ? raw.showFailedOnly : false,
+        taskRowLimit: raw.taskRowLimit === 5 ? 5 : 3,
+      };
+    case 'log-alerts':
+      return {
+        itemLimit: raw.itemLimit === 10 ? 10 : 5,
+        minLevel: raw.minLevel === 'error' ? 'error' : 'warn',
+        maskPaths: typeof raw.maskPaths === 'boolean' ? raw.maskPaths : true,
+      };
+    case 'package-conflicts':
+      return {
+        hideWhenEmpty: typeof raw.hideWhenEmpty === 'boolean' ? raw.hideWhenEmpty : false,
+        itemLimit: raw.itemLimit === 3 || raw.itemLimit === 6 ? raw.itemLimit : 4,
+        groupByProvider: typeof raw.groupByProvider === 'boolean' ? raw.groupByProvider : false,
+      };
+    case 'system-monitor':
+      return {
+        sampleIntervalMs:
+          raw.sampleIntervalMs === 1000 || raw.sampleIntervalMs === 5000
+            ? raw.sampleIntervalMs
+            : 2000,
+        historyPoints: raw.historyPoints === 60 ? 60 : 30,
+        showNetwork: typeof raw.showNetwork === 'boolean' ? raw.showNetwork : true,
+      };
+    case 'terminal-launcher':
+      return {
+        showRecent: typeof raw.showRecent === 'boolean' ? raw.showRecent : true,
+        buttonCount: raw.buttonCount === 3 || raw.buttonCount === 6 ? raw.buttonCount : 4,
+        sortBy:
+          raw.sortBy === 'recent' || raw.sortBy === 'alphabetical'
+            ? raw.sortBy
+            : 'default-first',
+      };
+    case 'changelog-whats-new':
+      return {
+        autoHideAfterSeen: typeof raw.autoHideAfterSeen === 'boolean' ? raw.autoHideAfterSeen : true,
+        showHeroImage: typeof raw.showHeroImage === 'boolean' ? raw.showHeroImage : true,
+        collapseFixes: typeof raw.collapseFixes === 'boolean' ? raw.collapseFixes : true,
       };
     default:
       return defaultSettings;
@@ -834,18 +1133,24 @@ function buildFocusFlowPreset(): DashboardStylePreset {
     descriptionKey: 'dashboard.stylePresets.focusFlow.description',
     widgets: normalizeDashboardWidgets([
       { id: 'w-welcome', type: 'welcome', size: 'full', visible: true },
-      { id: 'w-search', type: 'quick-search', size: 'full', visible: true },
-      { id: 'w-actions', type: 'quick-actions', size: 'full', visible: true },
+      { id: 'w-changelog', type: 'changelog-whats-new', size: 'lg', visible: true, settings: { autoHideAfterSeen: true, showHeroImage: true, collapseFixes: true } },
+      { id: 'w-log-alerts', type: 'log-alerts', size: 'md', visible: true, settings: { itemLimit: 5, minLevel: 'warn', maskPaths: true } },
+      { id: 'w-pkg-conflicts', type: 'package-conflicts', size: 'md', visible: true, settings: { hideWhenEmpty: true, itemLimit: 4, groupByProvider: false } },
+      { id: 'w-search', type: 'quick-search', size: 'lg', visible: true },
+      { id: 'w-actions', type: 'quick-actions', size: 'lg', visible: true },
       { id: 'w-attention', type: 'attention-center', size: 'md', visible: true, settings: { maxItems: 5 } },
       { id: 'w-recent-activity', type: 'recent-activity-feed', size: 'md', visible: true, settings: { limit: 10, useSharedRange: true } },
       { id: 'w-envs', type: 'environment-list', size: 'md', visible: true },
       { id: 'w-pkgs', type: 'package-list', size: 'md', visible: true },
       { id: 'w-updates', type: 'updates-available', size: 'md', visible: true },
+      { id: 'w-git-quick', type: 'git-quick-access', size: 'md', visible: true, settings: { showPinned: true, recentLimit: 5, pathDisplayMode: 'tilde' } },
+      { id: 'w-terminal-launcher', type: 'terminal-launcher', size: 'md', visible: true, settings: { showRecent: true, buttonCount: 4, sortBy: 'default-first' } },
     ]),
     visualContext: { range: '7d' },
     presentation: {
       density: 'comfortable',
       emphasis: 'strong',
+      followGlobalDensity: false,
     },
   };
 }
@@ -856,19 +1161,23 @@ function buildAnalyticsDeckPreset(): DashboardStylePreset {
     titleKey: 'dashboard.stylePresets.analyticsDeck.title',
     descriptionKey: 'dashboard.stylePresets.analyticsDeck.description',
     widgets: normalizeDashboardWidgets([
+      { id: 'w-changelog', type: 'changelog-whats-new', size: 'lg', visible: true, settings: { autoHideAfterSeen: true, showHeroImage: false, collapseFixes: true } },
       { id: 'w-trends', type: 'workspace-trends', size: 'full', visible: true, settings: { range: '30d', metric: 'downloads', viewMode: 'comparison', useSharedRange: true } },
       { id: 'w-health-matrix', type: 'provider-health-matrix', size: 'lg', visible: true, settings: { groupBy: 'provider', showHealthy: true, viewMode: 'heatmap' } },
       { id: 'w-activity', type: 'activity-timeline', size: 'lg', visible: true, settings: { range: '30d', viewMode: 'intensity', useSharedRange: true } },
+      { id: 'w-download-live', type: 'download-live', size: 'md', visible: true, settings: { windowSeconds: 300, showFailedOnly: false, taskRowLimit: 5 } },
       { id: 'w-recent-activity', type: 'recent-activity-feed', size: 'md', visible: true, settings: { limit: 10, useSharedRange: true } },
       { id: 'w-downloads', type: 'download-stats', size: 'md', visible: true },
       { id: 'w-env-chart', type: 'environment-chart', size: 'md', visible: true },
       { id: 'w-pkg-chart', type: 'package-chart', size: 'md', visible: true },
+      { id: 'w-system-monitor', type: 'system-monitor', size: 'md', visible: true, settings: { sampleIntervalMs: 2000, historyPoints: 60, showNetwork: true } },
       { id: 'w-system', type: 'system-info', size: 'md', visible: true },
     ]),
     visualContext: { range: '30d' },
     presentation: {
       density: 'compact',
       emphasis: 'strong',
+      followGlobalDensity: false,
     },
   };
 }
@@ -982,6 +1291,8 @@ export const useDashboardStore = create<DashboardState>()(
       presentation: getDefaultDashboardPresentation(),
       isCustomizing: false,
       isEditMode: false,
+      activeEditTab: 'library',
+      widgetLibraryFilter: 'all',
 
       setWidgets: (widgets) => set({ widgets: normalizeDashboardWidgets(widgets) }),
 
@@ -1055,6 +1366,26 @@ export const useDashboardStore = create<DashboardState>()(
       setIsCustomizing: (isCustomizing) => set({ isCustomizing }),
 
       setIsEditMode: (isEditMode) => set({ isEditMode }),
+
+      setActiveEditTab: (activeEditTab) => set({ activeEditTab }),
+
+      setWidgetLibraryFilter: (widgetLibraryFilter) => set({ widgetLibraryFilter }),
+
+      setPresentationDensity: (density) =>
+        set((state) => ({
+          presentation: {
+            ...state.presentation,
+            density,
+          },
+        })),
+
+      setFollowGlobalDensity: (followGlobalDensity) =>
+        set((state) => ({
+          presentation: {
+            ...state.presentation,
+            followGlobalDensity,
+          },
+        })),
 
       applyStylePreset: (presetId) => {
         const preset = getStylePresetById(presetId);

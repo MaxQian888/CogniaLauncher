@@ -198,10 +198,16 @@ jest.mock("@/lib/stores/dashboard", () => {
         isEditMode: mockDashboardIsEditMode,
         visualContext: mockDashboardVisualContext,
         activeStylePresetId: mockDashboardActiveStylePresetId,
-        presentation: { density: "comfortable", emphasis: "balanced" },
+        presentation: { density: "comfortable", emphasis: "balanced", followGlobalDensity: false },
+        activeEditTab: "library",
+        widgetLibraryFilter: "all",
         setIsCustomizing: (...args: unknown[]) => mockSetIsCustomizing(...args),
         setIsEditMode: (...args: unknown[]) => mockSetIsEditMode(...args),
         setVisualContext: (...args: unknown[]) => mockSetVisualContext(...args),
+        setActiveEditTab: jest.fn(),
+        setWidgetLibraryFilter: jest.fn(),
+        setPresentationDensity: jest.fn(),
+        setFollowGlobalDensity: jest.fn(),
         applyStylePreset: (...args: unknown[]) => mockApplyStylePreset(...args),
         restoreActiveStylePreset: jest.fn(),
         hasActiveStylePresetDiverged: () => mockDashboardHasPresetDiverged,
@@ -219,6 +225,7 @@ jest.mock("@/lib/stores/dashboard", () => {
         removeWidget: jest.fn(),
         toggleWidgetVisibility: jest.fn(),
         updateWidget: jest.fn(),
+        addWidget: jest.fn(),
       };
       return selector(state);
     },
@@ -467,27 +474,21 @@ describe("Dashboard Page", () => {
     renderWithProviders(<DashboardPage />);
 
     const summaryZone = await screen.findByTestId("dashboard-zone-summary");
+    const priorityZone = await screen.findByTestId("dashboard-zone-priority");
     const analyticsZone = await screen.findByTestId("dashboard-zone-analytics");
     const secondaryZone = await screen.findByTestId("dashboard-zone-secondary");
-    const priorityActions = await screen.findByTestId("dashboard-priority-actions");
-    const prioritySupport = await screen.findByTestId("dashboard-priority-support");
-    const analyticsLead = await screen.findByTestId("dashboard-analytics-lead");
-    const analyticsSupport = await screen.findByTestId("dashboard-analytics-support");
 
     expect(within(summaryZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "summary");
+    expect(within(priorityZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "priority");
+    expect(within(analyticsZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "analytics");
     expect(within(secondaryZone).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "secondary");
-    expect(within(priorityActions).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "priority");
-    expect(within(analyticsSupport).getByRole("list", { name: /dashboard/i })).toHaveAttribute("data-home-zone", "analytics");
 
     expect(
-      within(priorityActions).getByPlaceholderText(/search environments, packages/i),
+      within(priorityZone).getByPlaceholderText(/search environments, packages/i),
     ).toBeInTheDocument();
     expect(
-      within(priorityActions).getByRole("button", { name: /add environment/i }),
+      within(priorityZone).getByRole("button", { name: /add environment/i }),
     ).toBeInTheDocument();
-    expect(prioritySupport).toBeInTheDocument();
-    expect(analyticsLead).toBeInTheDocument();
-    expect(analyticsZone).toContainElement(analyticsSupport);
 
     expect(within(secondaryZone).getByText("node")).toBeInTheDocument();
     expect(within(secondaryZone).getByText("typescript")).toBeInTheDocument();

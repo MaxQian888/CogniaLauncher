@@ -116,12 +116,13 @@ export function StatsCard({
   );
 }
 
-interface TrendIndicatorProps {
+export interface TrendIndicatorProps {
   direction: "up" | "down" | "stable";
   label?: string;
+  className?: string;
 }
 
-function TrendIndicator({ direction, label }: TrendIndicatorProps) {
+export function TrendIndicator({ direction, label, className }: TrendIndicatorProps) {
   const colors = {
     up: "text-green-500",
     down: "text-red-500",
@@ -135,7 +136,7 @@ function TrendIndicator({ direction, label }: TrendIndicatorProps) {
   };
 
   return (
-    <span className={cn("text-xs font-medium", colors[direction])}>
+    <span className={cn("text-xs font-medium", colors[direction], className)}>
       {icons[direction]}
       {label && <span className="ml-0.5">{label}</span>}
     </span>

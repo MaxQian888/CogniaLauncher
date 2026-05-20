@@ -14,6 +14,11 @@ jest.mock("@/components/providers/locale-provider", () => ({
   useLocale: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock("@/lib/stores/appearance", () => ({
+  useAppearanceStore: (selector: (s: { interfaceDensity: string }) => unknown) =>
+    selector({ interfaceDensity: 'comfortable' }),
+}));
+
 const mockAddWidget = jest.fn();
 const mockResetToDefault = jest.fn();
 const mockApplyStylePreset = jest.fn();
@@ -123,6 +128,9 @@ jest.mock("@/lib/stores/dashboard", () => {
         applyStylePreset: (...args: unknown[]) => mockApplyStylePreset(...args),
         restoreActiveStylePreset: (...args: unknown[]) => mockRestoreActiveStylePreset(...args),
         hasActiveStylePresetDiverged: () => mockHasPresetDiverged,
+        presentation: { density: 'comfortable', emphasis: 'balanced', followGlobalDensity: false },
+        setPresentationDensity: jest.fn(),
+        setFollowGlobalDensity: jest.fn(),
       }),
     WIDGET_DEFINITIONS: mockDefinitions,
     DASHBOARD_STYLE_PRESETS: {

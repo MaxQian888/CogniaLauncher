@@ -437,22 +437,29 @@ describe('useDashboardStore', () => {
       expect(widgets.map((widget) => widget.type)).toEqual([
         'welcome',
         'stats-overview',
-        'attention-center',
-        'provider-health-matrix',
         'workspace-trends',
-        'quick-actions',
-        'quick-search',
+        'log-alerts',
+        'package-conflicts',
+        'attention-center',
         'health-check',
         'updates-available',
-        'recent-activity-feed',
-        'system-info',
-        'environment-list',
-        'package-list',
+        'changelog-whats-new',
+        'quick-search',
+        'quick-actions',
+        'provider-health-matrix',
+        'download-live',
+        'activity-timeline',
         'environment-chart',
         'package-chart',
         'cache-usage',
-        'activity-timeline',
         'download-stats',
+        'recent-activity-feed',
+        'environment-list',
+        'package-list',
+        'git-quick-access',
+        'terminal-launcher',
+        'system-monitor',
+        'system-info',
         'wsl-status',
       ]);
       expect(widgets.find((widget) => widget.id === 'w-trends')?.settings).toEqual({
@@ -577,10 +584,12 @@ describe('useDashboardStore', () => {
     });
 
     it('toggles widget visibility', () => {
+      const initial = useDashboardStore.getState().widgets.find((w) => w.id === 'w-stats');
+      const initialVisible = initial?.visible ?? false;
       useDashboardStore.getState().toggleWidgetVisibility('w-stats');
 
       const widget = useDashboardStore.getState().widgets.find((w) => w.id === 'w-stats');
-      expect(widget?.visible).toBe(false);
+      expect(widget?.visible).toBe(!initialVisible);
     });
 
     it('does not remove or hide required widgets when policy disallows it', () => {
@@ -646,8 +655,8 @@ describe('useDashboardStore', () => {
 
       const widgets = useDashboardStore.getState().widgets;
       expect(widgets).toEqual(getDefaultWidgets());
-      expect(widgets[2].id).toBe('w-attention');
-      expect(widgets[4].id).toBe('w-trends');
+      expect(widgets[2].id).toBe('w-trends');
+      expect(widgets[3].id).toBe('w-log-alerts');
       expect((useDashboardStore.getState() as unknown as { activeStylePresetId?: string }).activeStylePresetId).toBe(
         DEFAULT_DASHBOARD_STYLE_PRESET_ID,
       );

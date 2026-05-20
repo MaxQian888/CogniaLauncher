@@ -119,7 +119,7 @@ function sanitizeWorkbenchByRepoPath(
   return result;
 }
 
-interface GitRepoStoreState {
+export interface GitRepoStoreState {
   recentRepos: string[];
   pinnedRepos: string[];
   lastRepoPath: string | null;

@@ -49,6 +49,13 @@ import { UpdatesWidget } from "@/components/dashboard/widgets/updates-widget";
 import { WelcomeWidget } from "@/components/dashboard/widgets/welcome-widget";
 import { ToolboxFavoritesWidget } from "@/components/dashboard/widgets/toolbox-favorites-widget";
 import { QuickActions } from "@/components/dashboard/quick-actions";
+import { ChangelogWhatsNewWidget } from "@/components/dashboard/widgets/changelog-whats-new-widget";
+import { GitQuickAccessWidget } from "@/components/dashboard/widgets/git-quick-access-widget";
+import { TerminalLauncherWidget } from "@/components/dashboard/widgets/terminal-launcher-widget";
+import { PackageConflictsWidget } from "@/components/dashboard/widgets/package-conflicts-widget";
+import { LogAlertsWidget } from "@/components/dashboard/widgets/log-alerts-widget";
+import { DownloadLiveWidget } from "@/components/dashboard/widgets/download-live-widget";
+import { SystemMonitorWidget } from "@/components/dashboard/widgets/system-monitor-widget";
 import { useLocale } from "@/components/providers/locale-provider";
 import { cn } from "@/lib/utils";
 import { Layers, Package, HardDrive, Activity } from "lucide-react";
@@ -289,6 +296,79 @@ const WIDGET_RENDERERS: Record<WidgetType, (p: WidgetRenderProps, widget: Widget
   "provider-health-matrix": (p, widget) => (
     <ProviderHealthMatrixWidget model={p.insights.providerHealthMatrix[widget.id] ?? EMPTY_HEALTH_MATRIX_MODEL} />
   ),
+  "git-quick-access": (_p, widget) => {
+    const settings = widget.settings as
+      | { showPinned?: boolean; recentLimit?: 3 | 5 | 10 }
+      | undefined;
+    return (
+      <GitQuickAccessWidget
+        showPinned={settings?.showPinned ?? true}
+        recentLimit={settings?.recentLimit ?? 5}
+      />
+    );
+  },
+  "download-live": (_p, widget) => {
+    const settings = widget.settings as
+      | { taskRowLimit?: 3 | 5; showFailedOnly?: boolean }
+      | undefined;
+    return (
+      <DownloadLiveWidget
+        taskRowLimit={settings?.taskRowLimit ?? 3}
+        showFailedOnly={settings?.showFailedOnly ?? false}
+      />
+    );
+  },
+  "log-alerts": (_p, widget) => {
+    const settings = widget.settings as
+      | { itemLimit?: 5 | 10; minLevel?: "warn" | "error"; maskPaths?: boolean }
+      | undefined;
+    return (
+      <LogAlertsWidget
+        itemLimit={settings?.itemLimit ?? 5}
+        minLevel={settings?.minLevel ?? "warn"}
+        maskPaths={settings?.maskPaths ?? true}
+      />
+    );
+  },
+  "package-conflicts": (_p, widget) => {
+    const settings = widget.settings as
+      | { hideWhenEmpty?: boolean; itemLimit?: 3 | 4 | 6 }
+      | undefined;
+    return (
+      <PackageConflictsWidget
+        hideWhenEmpty={settings?.hideWhenEmpty ?? false}
+        itemLimit={settings?.itemLimit ?? 4}
+      />
+    );
+  },
+  "system-monitor": (_p, widget) => {
+    const settings = widget.settings as
+      | {
+          sampleIntervalMs?: 1000 | 2000 | 5000;
+          historyPoints?: 30 | 60;
+          showNetwork?: boolean;
+        }
+      | undefined;
+    return (
+      <SystemMonitorWidget
+        sampleIntervalMs={settings?.sampleIntervalMs ?? 2000}
+        historyPoints={settings?.historyPoints ?? 30}
+        showNetwork={settings?.showNetwork ?? true}
+      />
+    );
+  },
+  "terminal-launcher": (_p, widget) => {
+    const settings = widget.settings as
+      | { showRecent?: boolean; buttonCount?: 3 | 4 | 6 }
+      | undefined;
+    return (
+      <TerminalLauncherWidget
+        showRecent={settings?.showRecent ?? true}
+        buttonCount={settings?.buttonCount ?? 4}
+      />
+    );
+  },
+  "changelog-whats-new": () => <ChangelogWhatsNewWidget />,
 };
 
 type HomePriority = "high" | "medium" | "low";
@@ -296,21 +376,26 @@ type HomeZone = "summary" | "priority" | "analytics" | "secondary" | "quiet";
 
 const HIGH_PRIORITY_WIDGETS = new Set<WidgetType>([
   "stats-overview",
+  "workspace-trends",
   "attention-center",
   "health-check",
   "updates-available",
+  "log-alerts",
+  "package-conflicts",
+  "changelog-whats-new",
   "quick-actions",
   "quick-search",
 ]);
 
 const MEDIUM_PRIORITY_WIDGETS = new Set<WidgetType>([
-  "workspace-trends",
   "activity-timeline",
   "provider-health-matrix",
   "download-stats",
+  "download-live",
   "environment-chart",
   "package-chart",
   "cache-usage",
+  "system-monitor",
 ]);
 
 function resolveHomePriority(type: WidgetType): HomePriority {
@@ -325,18 +410,22 @@ function resolveHomePriority(type: WidgetType): HomePriority {
 
 const SUMMARY_WIDGETS = new Set<WidgetType>(["stats-overview"]);
 const PRIORITY_WIDGETS = new Set<WidgetType>([
-  "quick-search",
-  "quick-actions",
+  "workspace-trends",
+  "log-alerts",
+  "package-conflicts",
   "attention-center",
   "health-check",
   "updates-available",
+  "changelog-whats-new",
+  "quick-search",
+  "quick-actions",
   "welcome",
 ]);
 const ANALYTICS_WIDGETS = new Set<WidgetType>([
-  "workspace-trends",
   "activity-timeline",
   "provider-health-matrix",
   "download-stats",
+  "download-live",
   "environment-chart",
   "package-chart",
   "cache-usage",
@@ -346,16 +435,20 @@ const QUIET_WIDGETS = new Set<WidgetType>(["recent-activity-feed"]);
 const HOME_ZONE_ORDER: Record<HomeZone, WidgetType[]> = {
   summary: ["stats-overview"],
   priority: [
-    "quick-search",
-    "quick-actions",
+    "workspace-trends",
+    "log-alerts",
+    "package-conflicts",
     "attention-center",
     "health-check",
     "updates-available",
+    "changelog-whats-new",
+    "quick-search",
+    "quick-actions",
     "welcome",
   ],
   analytics: [
-    "workspace-trends",
     "provider-health-matrix",
+    "download-live",
     "activity-timeline",
     "download-stats",
     "environment-chart",
@@ -365,6 +458,9 @@ const HOME_ZONE_ORDER: Record<HomeZone, WidgetType[]> = {
   secondary: [
     "environment-list",
     "package-list",
+    "git-quick-access",
+    "terminal-launcher",
+    "system-monitor",
     "system-info",
     "wsl-status",
     "envvar-status",
@@ -390,11 +486,12 @@ function resolveHomeZone(type: WidgetType): HomeZone {
 }
 
 const HOME_ZONE_LAYOUT_CLASSES: Record<HomeZone, string> = {
-  summary: "gap-3 grid-cols-1 lg:grid-cols-1",
-  priority: "gap-3 grid-cols-1 lg:grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.95fr)]",
-  analytics: "gap-4 grid-cols-1 lg:grid-cols-1 xl:grid-cols-2",
-  secondary: "gap-4 grid-cols-1 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3",
-  quiet: "gap-4 grid-cols-1 lg:grid-cols-1",
+  summary: "gap-3 grid-cols-1",
+  priority:
+    "gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)]",
+  analytics: "gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
+  secondary: "gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
+  quiet: "gap-4 grid-cols-1",
 };
 
 interface WidgetGridProps {
