@@ -985,6 +985,7 @@ mod tests {
             is_default: false,
             created_at: "".to_string(),
             updated_at: "".to_string(),
+            ..Default::default()
         }
     }
 

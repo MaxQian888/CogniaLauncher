@@ -15,6 +15,9 @@ import type {
   ShellFrameworkInfo,
   ShellPlugin,
   FrameworkCacheInfo,
+  TerminalHostInfo,
+  LaunchOutcome,
+  ProfileSource,
 } from '@/types/tauri';
 
 export type ProxyMode = 'global' | 'custom' | 'none';
@@ -33,7 +36,9 @@ export type TerminalResourceKey =
   | 'psProfiles'
   | 'psModules'
   | 'psScripts'
-  | 'executionPolicy';
+  | 'executionPolicy'
+  | 'hosts'
+  | 'syncPreview';
 
 export type TerminalResourceState = Record<TerminalResourceKey, boolean>;
 
@@ -76,6 +81,71 @@ export interface TerminalActionState<T> {
   updatedAt: number | null;
 }
 
+// ---- Terminal host readout (Workstream 1) ----
+
+export interface TerminalHostReadout {
+  hostId: string;
+  status: TerminalReadoutStatus;
+  degradedReason: string | null;
+  freshness: TerminalReadoutFreshness;
+  lastUpdatedAt: number | null;
+}
+
+// ---- Profile organization view (Workstream 3) ----
+
+export interface ProfileGroupView {
+  /** Group key; a synthetic key for "favorites" / "recent" / "ungrouped". */
+  key: string;
+  label: string;
+  kind: 'favorites' | 'recent' | 'named' | 'ungrouped';
+  profileIds: string[];
+}
+
+// ---- Config sync (Workstream 2) ----
+
+export type SyncSourceId = 'windows-terminal' | 'vscode';
+
+export interface SyncSource {
+  id: SyncSourceId;
+  name: string;
+  available: boolean;
+  /** Resolved settings file path, when located. */
+  configPath: string | null;
+  profileCount: number;
+}
+
+export type SyncEntryKind = 'add' | 'update' | 'conflict';
+
+export interface SyncPreviewEntry {
+  /** External profile name/key. */
+  name: string;
+  guid: string | null;
+  kind: SyncEntryKind;
+  /** Existing Cognia profile id this maps to, when updating/conflicting. */
+  targetProfileId: string | null;
+  /** Source the entry came from. */
+  source: ProfileSource;
+  /** Human-readable summary of the difference. */
+  summary: string;
+}
+
+export interface SyncPreview {
+  sourceId: SyncSourceId;
+  configPath: string | null;
+  toAdd: SyncPreviewEntry[];
+  toUpdate: SyncPreviewEntry[];
+  conflicts: SyncPreviewEntry[];
+}
+
+export interface SyncWriteResult {
+  sourceId: SyncSourceId;
+  configPath: string;
+  backupPath: string | null;
+  written: number;
+  skipped: number;
+  preservedUnknownKeys: boolean;
+}
+
 export interface UseTerminalState {
   shells: ShellInfo[];
   profiles: TerminalProfile[];
@@ -102,6 +172,19 @@ export interface UseTerminalState {
     profileId: string;
     result: LaunchResult;
   } | null;
+  // ---- Workstream 1: external launch + hosts ----
+  hosts: TerminalHostInfo[];
+  defaultHostId: string | null;
+  hostsLoading: boolean;
+  hostReadouts: Record<string, TerminalHostReadout>;
+  lastLaunchOutcome: {
+    profileId: string;
+    outcome: LaunchOutcome;
+  } | null;
+  // ---- Workstream 2: config sync ----
+  syncSources: SyncSource[];
+  syncPreview: SyncPreview | null;
+  syncPreviewLoading: boolean;
   proxyMode: ProxyMode;
   customProxy: string;
   noProxy: string;

@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub mod host;
+
+pub use host::{
+    HostCapabilities, KeepOpenStrategy, TerminalHostInfo, TerminalHostKind,
+};
+
 // ============================================================================
 // Shell Detection
 // ============================================================================
@@ -651,7 +657,7 @@ pub async fn check_shell_health(shell: &ShellInfo) -> ShellHealthResult {
 // Terminal Profiles
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalProfile {
     pub id: String,
@@ -669,6 +675,104 @@ pub struct TerminalProfile {
     pub is_default: bool,
     pub created_at: String,
     pub updated_at: String,
+
+    // ---- Enhancement: external launch + host appearance + organization ----
+    /// Launch behavior (terminal host, keep-open policy, launch mode).
+    #[serde(default)]
+    pub launch: LaunchSpec,
+    /// Per-host appearance overrides preserved for lossless round-trip sync.
+    #[serde(default)]
+    pub appearance: HostAppearanceBag,
+    /// Optional group/folder for organizing profiles in the UI.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Free-form tags used for filtering.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Pinned-to-top favorite flag.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Explicit drag-reorder position (lower = earlier). `None` keeps insertion order.
+    #[serde(default)]
+    pub sort_order: Option<i32>,
+    /// Where this profile originated (native, imported from WT/VS Code).
+    #[serde(default)]
+    pub source: ProfileSource,
+    /// Anchor back to the external config entry for lossless write-back.
+    #[serde(default)]
+    pub external_ref: Option<ExternalProfileRef>,
+}
+
+/// How a profile is launched into a terminal.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchSpec {
+    /// Terminal host id (see `host::TerminalHostInfo::id`). `None` = default host.
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Keep the shell open after the startup command finishes.
+    /// Translated per host (`cmd /k`, `pwsh -NoExit`, `--hold`, `; exec $SHELL`).
+    #[serde(default)]
+    pub keep_open: bool,
+    /// External (interactive window) vs Captured (run-once, capture stdout/stderr).
+    #[serde(default)]
+    pub mode: LaunchMode,
+}
+
+impl Default for LaunchSpec {
+    fn default() -> Self {
+        Self {
+            host: None,
+            keep_open: true,
+            mode: LaunchMode::default(),
+        }
+    }
+}
+
+/// Launch mode. Defaults to `External` so launching opens a real interactive window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchMode {
+    /// Spawn a detached, interactive terminal window via a terminal host.
+    #[default]
+    External,
+    /// Run once and capture stdout/stderr (legacy behavior).
+    Captured,
+}
+
+/// Per-host appearance overrides, preserved verbatim for lossless sync write-back.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostAppearanceBag {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_terminal: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vscode: Option<serde_json::Value>,
+}
+
+/// Origin of a terminal profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ProfileSource {
+    #[default]
+    Cognia,
+    WindowsTerminal,
+    VsCode,
+}
+
+/// Anchor linking an imported profile back to its source config entry so we can
+/// write changes back without clobbering keys we do not manage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalProfileRef {
+    /// Windows Terminal profile GUID (when applicable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guid: Option<String>,
+    /// The profile name/key in the source config.
+    pub name: String,
+    /// Keys we do not model, preserved verbatim for lossless write-back.
+    #[serde(default)]
+    pub unknown_keys: serde_json::Value,
 }
 
 pub struct TerminalProfileManager {
@@ -1140,6 +1244,7 @@ impl TerminalProfileManager {
             is_default: false,
             created_at: String::new(),
             updated_at: String::new(),
+            ..Default::default()
         })
     }
 
@@ -4499,6 +4604,7 @@ source ~/no_space.nu
             is_default: false,
             created_at: String::new(),
             updated_at: String::new(),
+            ..Default::default()
         };
         let profile_id = mgr.create_profile(profile).await.unwrap();
 

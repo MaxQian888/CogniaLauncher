@@ -2959,6 +2959,98 @@ export interface TerminalProfile {
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
+
+  // ---- Enhancement: external launch + host appearance + organization ----
+  /** Launch behavior (terminal host, keep-open, launch mode). */
+  launch?: LaunchSpec;
+  /** Per-host appearance overrides preserved for lossless round-trip sync. */
+  appearance?: HostAppearanceBag;
+  /** Optional group/folder for organizing profiles. */
+  group?: string | null;
+  /** Free-form tags used for filtering. */
+  tags?: string[];
+  /** Pinned-to-top favorite flag. */
+  favorite?: boolean;
+  /** Explicit drag-reorder position (lower = earlier). */
+  sortOrder?: number | null;
+  /** Where this profile originated. */
+  source?: ProfileSource;
+  /** Anchor back to the external config entry for lossless write-back. */
+  externalRef?: ExternalProfileRef | null;
+}
+
+/** How a profile is launched into a terminal. */
+export interface LaunchSpec {
+  /** Terminal host id (see TerminalHostInfo.id). `null` = default host. */
+  host?: string | null;
+  /** Keep the shell open after the startup command finishes. */
+  keepOpen: boolean;
+  /** External (interactive window) vs Captured (run-once, capture output). */
+  mode: LaunchMode;
+}
+
+export type LaunchMode = 'external' | 'captured';
+
+/** Per-host appearance overrides, preserved verbatim for lossless sync. */
+export interface HostAppearanceBag {
+  windowsTerminal?: unknown;
+  vscode?: unknown;
+}
+
+export type ProfileSource = 'cognia' | 'windowsTerminal' | 'vsCode';
+
+/** Anchor linking an imported profile back to its source config entry. */
+export interface ExternalProfileRef {
+  guid?: string | null;
+  name: string;
+  /** Keys we do not model, preserved verbatim for lossless write-back. */
+  unknownKeys: unknown;
+}
+
+// ---- Terminal host (emulator) detection ----
+
+export type TerminalHostKind =
+  | 'windows-terminal'
+  | 'con-host'
+  | 'con-emu'
+  | 'alacritty'
+  | 'wez-term'
+  | 'tabby'
+  | 'hyper'
+  | 'gnome-terminal'
+  | 'konsole'
+  | 'mac-terminal'
+  | 'i-term'
+  | 'xterm-generic';
+
+export type KeepOpenStrategy =
+  | 'shellSwitch'
+  | 'hostFlagHold'
+  | 'execShell'
+  | 'unsupported';
+
+export interface HostCapabilities {
+  cwd: boolean;
+  runCommand: boolean;
+  title: boolean;
+  tabColor: boolean;
+  keepOpen: KeepOpenStrategy;
+}
+
+export interface TerminalHostInfo {
+  id: string;
+  name: string;
+  kind: TerminalHostKind;
+  executablePath: string;
+  version?: string | null;
+  capabilities: HostCapabilities;
+  isDefault: boolean;
+}
+
+/** Result of launching a profile into an external terminal host. */
+export interface LaunchOutcome {
+  host: string;
+  pid: number | null;
 }
 
 export interface TerminalEnvVarSummary {

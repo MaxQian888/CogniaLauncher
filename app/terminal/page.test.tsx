@@ -16,8 +16,11 @@ jest.mock('@/components/providers/locale-provider', () => ({
         'terminal.tabProxy': 'Proxy',
         'terminal.tabEnvVars': 'Env Vars',
         'terminal.section.shell-environment': 'Shell Environment',
+        'terminal.section.frameworks': 'Frameworks',
+        'terminal.section.env-vars': 'Env Vars',
         'terminal.section.profiles': 'Profiles',
-        'terminal.section.configuration': 'Configuration',
+        'terminal.section.shell-config': 'Shell Config',
+        'terminal.section.powershell': 'PowerShell',
         'terminal.section.network': 'Network',
         'terminal.sectionShellEnvironment': 'Shell Environment',
         'terminal.sectionShellEnvironmentDesc': 'Detected shells, frameworks, and environment variables',
@@ -179,8 +182,16 @@ jest.mock('@/components/terminal/sections/profiles-section', () => ({
   ),
 }));
 
-jest.mock('@/components/terminal/sections/configuration-section', () => ({
-  ConfigurationSection: ({
+jest.mock('@/components/terminal/sections/frameworks-section', () => ({
+  FrameworksSection: () => <div data-testid="frameworks-section">Frameworks Content</div>,
+}));
+
+jest.mock('@/components/terminal/sections/env-vars-section', () => ({
+  EnvVarsSection: () => <div data-testid="env-vars-section">Env Vars Content</div>,
+}));
+
+jest.mock('@/components/terminal/sections/shell-config-section', () => ({
+  ShellConfigSection: ({
     onDirtyChange,
     onRequestDiscard,
     onRefreshHandled,
@@ -191,8 +202,8 @@ jest.mock('@/components/terminal/sections/configuration-section', () => ({
     onRefreshHandled?: (handled: { configEntries: boolean; configMetadata: boolean }) => void;
     refreshIntent?: { configEntries: boolean; configMetadata: boolean };
   }) => (
-    <div data-testid="configuration-section">
-      Configuration Content
+    <div data-testid="shell-config-section">
+      Shell Config Content
       <button type="button" onClick={() => onDirtyChange?.(true)}>set-config-dirty</button>
       <button type="button" onClick={() => onRequestDiscard?.()}>request-config-discard</button>
       <button
@@ -208,6 +219,10 @@ jest.mock('@/components/terminal/sections/configuration-section', () => ({
       </button>
     </div>
   ),
+}));
+
+jest.mock('@/components/terminal/sections/powershell-section', () => ({
+  PowerShellSection: () => <div data-testid="powershell-section">PowerShell Content</div>,
 }));
 
 jest.mock('@/components/terminal/sections/network-section', () => ({
@@ -297,10 +312,18 @@ describe('TerminalPage', () => {
     expect(screen.getByText('Manage terminal shells and profiles')).toBeInTheDocument();
   });
 
-  it('renders sidebar with 4 section nav buttons', () => {
+  it('renders sidebar with section nav buttons', () => {
     render(<TerminalPage />);
     const buttons = screen.getAllByRole('button');
-    const navLabels = ['Shell Environment', 'Profiles', 'Configuration', 'Network'];
+    const navLabels = [
+      'Shell Environment',
+      'Frameworks',
+      'Env Vars',
+      'Profiles',
+      'Shell Config',
+      'PowerShell',
+      'Network',
+    ];
     for (const label of navLabels) {
       expect(buttons.some((btn) => btn.textContent?.includes(label))).toBe(true);
     }
@@ -319,11 +342,11 @@ describe('TerminalPage', () => {
     });
   });
 
-  it('switches to configuration section', async () => {
+  it('switches to shell config section', async () => {
     render(<TerminalPage />);
-    await clickNavButton('Configuration');
+    await clickNavButton('Shell Config');
     await waitFor(() => {
-      expect(screen.getByTestId('configuration-section')).toBeInTheDocument();
+      expect(screen.getByTestId('shell-config-section')).toBeInTheDocument();
     });
   });
 
@@ -340,9 +363,9 @@ describe('TerminalPage', () => {
     const user = userEvent.setup();
     render(<TerminalPage />);
 
-    await clickNavButton('Configuration');
+    await clickNavButton('Shell Config');
     await waitFor(() => {
-      expect(screen.getByTestId('configuration-section')).toBeInTheDocument();
+      expect(screen.getByTestId('shell-config-section')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /set-config-dirty/i }));
@@ -371,9 +394,9 @@ describe('TerminalPage', () => {
 
     render(<TerminalPage />);
 
-    await clickNavButton('Configuration');
+    await clickNavButton('Shell Config');
     await waitFor(() => {
-      expect(screen.getByTestId('configuration-section')).toBeInTheDocument();
+      expect(screen.getByTestId('shell-config-section')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /acknowledge-config-refresh/i }));
