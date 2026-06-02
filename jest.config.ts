@@ -339,7 +339,7 @@ const scopedProjects: Config[] = [
       "<rootDir>/components/terminal/**/*.test.ts?(x)",
       "<rootDir>/hooks/terminal/**/*.test.ts?(x)",
       "<rootDir>/lib/terminal/**/*.test.ts?(x)",
-      "<rootDir>/lib/stores/__tests__/terminal.test.ts",
+      "<rootDir>/lib/stores/terminal.test.ts",
     ],
     collectCoverageFrom: [
       "app/terminal/**/*.{js,jsx,ts,tsx}",
@@ -349,6 +349,18 @@ const scopedProjects: Config[] = [
       "lib/stores/terminal.ts",
       "!**/*.test.{js,jsx,ts,tsx}",
     ],
+    // Dedicated regression-floor threshold (was previously on the lax global
+    // default). The terminal feature is broad and not fully unit-tested yet;
+    // these floors lock in current coverage and block backsliding. Raising them
+    // toward the 85-90% tier requires broader test work across existing files.
+    coverageThreshold: {
+      global: {
+        branches: 75,
+        functions: 20,
+        lines: 76,
+        statements: 76,
+      },
+    },
   }),
   createScopedProjectConfig({
     displayName: "toolbox",
@@ -480,7 +492,7 @@ const scopedProjects: Config[] = [
       ...(baseJestConfig.testPathIgnorePatterns ?? []),
       "<rootDir>/app/page\\.test\\.tsx$",
       "<rootDir>/components/layout/page-header\\.test\\.tsx$",
-      "<rootDir>/lib/stores/(dashboard|environment|feedback|git|health-check|log|packages|plugin|settings|toolbox|wsl)\\.test\\.ts$",
+      "<rootDir>/lib/stores/(dashboard|environment|feedback|git|health-check|log|packages|plugin|settings|terminal|toolbox|wsl)\\.test\\.ts$",
       "<rootDir>/lib/(about.*|dashboard.*|downloads|environment-.*|envvar|log.*|onboarding.*|packages|plugin.*|provider.*|toolbox.*|wsl)\\.test\\.ts$",
     ],
   },

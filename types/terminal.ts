@@ -20,6 +20,18 @@ import type {
   ProfileSource,
 } from '@/types/tauri';
 
+/** Terminal page navigation sections. Domain-level union shared by the page and
+ * the nav component (the icon-bearing `TerminalSectionDef` stays in the nav). */
+export type TerminalSection =
+  | 'shell-environment'
+  | 'frameworks'
+  | 'env-vars'
+  | 'profiles'
+  | 'shell-config'
+  | 'powershell'
+  | 'network'
+  | 'sync';
+
 export type ProxyMode = 'global' | 'custom' | 'none';
 export type TerminalActionStatus = 'idle' | 'loading' | 'success' | 'error';
 export type TerminalConfigActionResult =

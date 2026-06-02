@@ -4131,7 +4131,11 @@ export const terminalGetDefaultProfile = () =>
 export const terminalSetDefaultProfile = (id: string) =>
   invoke<void>("terminal_set_default_profile", { id });
 
-/** Launch a terminal profile */
+/**
+ * Launch a terminal profile, returning only stdout (legacy).
+ * @deprecated Use {@link terminalLaunchProfileExternal} to open an interactive
+ * window, or {@link terminalLaunchProfileDetailed} for captured output.
+ */
 export const terminalLaunchProfile = (
   id: string,
   options?: {

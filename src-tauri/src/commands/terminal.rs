@@ -529,6 +529,11 @@ pub async fn terminal_set_default_profile(
         .map_err(|e| e.to_string())
 }
 
+/// Launch a profile and return only stdout (legacy).
+///
+/// Deprecated in favor of `terminal_launch_profile_external` (opens an
+/// interactive window) and `terminal_launch_profile_detailed` (captured output).
+/// Retained for the CLI / backward compatibility.
 #[tauri::command]
 pub async fn terminal_launch_profile(
     id: String,

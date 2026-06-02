@@ -17,15 +17,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-export type TerminalSection =
-  | 'shell-environment'
-  | 'frameworks'
-  | 'env-vars'
-  | 'profiles'
-  | 'shell-config'
-  | 'powershell'
-  | 'network'
-  | 'sync';
+import type { TerminalSection } from '@/types/terminal';
+
+export type { TerminalSection };
 
 export interface TerminalSectionDef {
   id: TerminalSection;
