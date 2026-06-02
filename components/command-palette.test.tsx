@@ -92,9 +92,9 @@ jest.mock("@/lib/stores/terminal", () => ({
 
 jest.mock("@/lib/tauri", () => ({
   isTauri: jest.fn(() => true),
-  terminalLaunchProfile: (...args: unknown[]) => {
+  terminalLaunchProfileExternal: (...args: unknown[]) => {
     mockTerminalLaunchProfile(...args);
-    return Promise.resolve("launched");
+    return Promise.resolve({ host: "windows-terminal", pid: 1234 });
   },
 }));
 

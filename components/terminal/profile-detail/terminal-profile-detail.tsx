@@ -88,6 +88,9 @@ function valuesEqual(a: TerminalProfileFormValue, b: TerminalProfileFormValue): 
   if (a.hostId !== b.hostId) return false;
   if (a.keepOpen !== b.keepOpen) return false;
   if (a.launchMode !== b.launchMode) return false;
+  if (a.group !== b.group) return false;
+  if (a.tagsRaw !== b.tagsRaw) return false;
+  if (a.favorite !== b.favorite) return false;
   if (a.envVars.length !== b.envVars.length) return false;
   for (let i = 0; i < a.envVars.length; i += 1) {
     if (a.envVars[i][0] !== b.envVars[i][0]) return false;

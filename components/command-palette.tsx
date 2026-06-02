@@ -12,7 +12,7 @@ import {
   getDesktopAction,
   type DesktopActionId,
 } from "@/lib/desktop-actions";
-import { isTauri, terminalLaunchProfile } from "@/lib/tauri";
+import { isTauri, terminalLaunchProfileExternal } from "@/lib/tauri";
 import { isWindows } from "@/lib/platform";
 import { getToolboxDetailPath } from "@/lib/toolbox-route";
 import {
@@ -169,7 +169,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   key={profile.id}
                   value={`${profile.name} ${profile.shellId}`}
                   onSelect={() => {
-                    void terminalLaunchProfile(profile.id).then(() => {
+                    void terminalLaunchProfileExternal(profile.id).then(() => {
                       markProfileLaunched(profile.id);
                     });
                     closePalette();

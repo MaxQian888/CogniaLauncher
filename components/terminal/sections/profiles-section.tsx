@@ -8,7 +8,19 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from '@/components/ui/resizable';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useTerminalStore } from '@/lib/stores/terminal';
+import {
+  collectTags,
+  groupProfiles,
+} from '@/lib/terminal/profile-organization';
 import type {
   LaunchResult,
   ShellInfo,
@@ -88,8 +100,32 @@ export function ProfilesSection({
 }: ProfilesSectionProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftProfile, setDraftProfile] = useState<TerminalProfile | null>(null);
+  const [query, setQuery] = useState('');
+  const [tagFilter, setTagFilter] = useState<string>('__all__');
   const storeLastLaunchAtById = useTerminalStore((s) => s.lastLaunchAtById);
+  const storeRecentIds = useTerminalStore((s) => s.recentlyLaunchedIds);
   const lastLaunchAtById = terminal.lastLaunchAtById ?? storeLastLaunchAtById;
+
+  const allTags = useMemo(() => collectTags(terminal.profiles), [terminal.profiles]);
+
+  // Filter + order profiles: favorites first, then recent, then named groups,
+  // then ungrouped. Drafts (being created) always stay visible at the top.
+  const orderedProfiles = useMemo(() => {
+    const draft = terminal.profiles.find((p) => isDraftId(p.id));
+    const groups = groupProfiles(terminal.profiles, storeRecentIds, {
+      query,
+      tag: tagFilter === '__all__' ? null : tagFilter,
+    });
+    const byId = new Map(terminal.profiles.map((p) => [p.id, p]));
+    const ordered = groups
+      .flatMap((g) => g.profileIds)
+      .map((id) => byId.get(id))
+      .filter((p): p is TerminalProfile => !!p);
+    if (draft && !ordered.some((p) => p.id === draft.id)) {
+      return [draft, ...ordered];
+    }
+    return ordered;
+  }, [terminal.profiles, storeRecentIds, query, tagFilter]);
 
   // Derive the effective selection: prefer explicit user selection, fall back to default profile then first.
   // Computing this from props (rather than syncing via useEffect) avoids cascading renders.
@@ -152,9 +188,33 @@ export function ProfilesSection({
         className="min-h-[600px] rounded-lg border"
       >
         <ResizablePanel defaultSize={36} minSize={24} maxSize={56} className="overflow-hidden">
-          <div className="h-full overflow-auto p-3">
+          <div className="flex h-full flex-col overflow-hidden p-3">
+            <div className="mb-2 flex items-center gap-2">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('terminal.searchProfiles')}
+                className="h-8 text-xs"
+              />
+              {allTags.length > 0 && (
+                <Select value={tagFilter} onValueChange={setTagFilter}>
+                  <SelectTrigger className="h-8 w-[130px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">{t('terminal.filterAllTags')}</SelectItem>
+                    {allTags.map((tag) => (
+                      <SelectItem key={tag} value={tag}>
+                        {tag}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
             <TerminalProfileList
-              profiles={terminal.profiles}
+              profiles={orderedProfiles}
               onLaunch={terminal.launchProfileExternal}
               onRunOnce={terminal.launchProfile}
               onEdit={onEdit}
@@ -175,6 +235,7 @@ export function ProfilesSection({
               hideGlobalLaunchResult
               lastLaunchAtById={lastLaunchAtById}
             />
+            </div>
           </div>
         </ResizablePanel>
         <ResizableHandle withHandle />

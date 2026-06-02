@@ -35,6 +35,20 @@ export interface TerminalProfileFormValue {
   keepOpen: boolean;
   /** External (interactive window) vs captured (run-once). */
   launchMode: LaunchMode;
+  /** Optional organization group. */
+  group: string;
+  /** Comma-separated tags. */
+  tagsRaw: string;
+  /** Pinned-to-top favorite flag. */
+  favorite: boolean;
+}
+
+/** Parse the comma-separated tags field into a clean string array. */
+export function parseTags(tagsRaw: string): string[] {
+  return tagsRaw
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
 }
 
 const PROFILE_COLORS: { value: string; label: string }[] = [
@@ -61,6 +75,9 @@ export function createEmptyProfileFormValue(): TerminalProfileFormValue {
     hostId: '',
     keepOpen: true,
     launchMode: 'external',
+    group: '',
+    tagsRaw: '',
+    favorite: false,
   };
 }
 
@@ -84,6 +101,9 @@ export function profileToFormValue(
     hostId: source.launch?.host ?? '',
     keepOpen: source.launch?.keepOpen ?? true,
     launchMode: source.launch?.mode ?? 'external',
+    group: source.group ?? '',
+    tagsRaw: (source.tags ?? []).join(', '),
+    favorite: source.favorite ?? false,
   };
 }
 
@@ -116,11 +136,11 @@ export function formValueToProfile(
       keepOpen: value.keepOpen,
       mode: value.launchMode,
     },
-    // Preserve organization/appearance/source fields from the base profile.
+    group: value.group.trim() || null,
+    tags: parseTags(value.tagsRaw),
+    favorite: value.favorite,
+    // Preserve appearance/source/sortOrder/externalRef from the base profile.
     appearance: base?.appearance,
-    group: base?.group ?? null,
-    tags: base?.tags ?? [],
-    favorite: base?.favorite ?? false,
     sortOrder: base?.sortOrder ?? null,
     source: base?.source,
     externalRef: base?.externalRef ?? null,
@@ -469,6 +489,41 @@ export function TerminalProfileForm({
             />
           )}
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor="terminal-profile-group">{t('terminal.groupLabel')}</Label>
+          <Input
+            id="terminal-profile-group"
+            value={value.group}
+            onChange={(e) => update('group', e.target.value)}
+            placeholder={t('terminal.groupPlaceholder')}
+            disabled={disabled}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="terminal-profile-tags">{t('terminal.tagsLabel')}</Label>
+          <Input
+            id="terminal-profile-tags"
+            value={value.tagsRaw}
+            onChange={(e) => update('tagsRaw', e.target.value)}
+            placeholder={t('terminal.tagsPlaceholder')}
+            disabled={disabled}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-md border px-3 py-2">
+        <Label htmlFor="terminal-profile-favorite" className="cursor-pointer">
+          {t('terminal.favoriteLabel')}
+        </Label>
+        <Switch
+          id="terminal-profile-favorite"
+          checked={value.favorite}
+          onCheckedChange={(next) => update('favorite', next)}
+          disabled={disabled}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-4">
