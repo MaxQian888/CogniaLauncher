@@ -4191,6 +4191,27 @@ export const terminalGetDefaultHost = () =>
 export const terminalSetDefaultHost = (hostId: string) =>
   invoke<void>("terminal_set_default_host", { hostId });
 
+/** List external terminal config sources (Windows Terminal, VS Code) */
+export const terminalSyncListSources = () =>
+  invoke<import("@/types/terminal").SyncSource[]>("terminal_sync_list_sources");
+
+/** Preview importing profiles from an external config source */
+export const terminalSyncPreviewImport = (sourceId: string) =>
+  invoke<import("@/types/terminal").SyncPreview>("terminal_sync_preview_import", {
+    sourceId,
+  });
+
+/** Apply a selected subset of an import (selections are guids or names) */
+export const terminalSyncApplyImport = (sourceId: string, selections: string[]) =>
+  invoke<number>("terminal_sync_apply_import", { sourceId, selections });
+
+/** Export Cognia profiles back to an external config source (lossless) */
+export const terminalSyncExport = (sourceId: string, profileIds: string[]) =>
+  invoke<import("@/types/terminal").SyncWriteResult>("terminal_sync_export", {
+    sourceId,
+    profileIds,
+  });
+
 /** Read a shell config file */
 export const terminalReadConfig = (path: string) =>
   invoke<string>("terminal_read_config", { path });

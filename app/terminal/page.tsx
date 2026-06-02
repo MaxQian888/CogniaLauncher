@@ -11,9 +11,13 @@ import {
 import { TerminalNav, TERMINAL_SECTIONS, type TerminalSection, type TerminalSectionDef } from '@/components/terminal/terminal-nav';
 import { TerminalQuickStatus } from '@/components/terminal/terminal-quick-status';
 import { ShellEnvironmentSection } from '@/components/terminal/sections/shell-environment-section';
+import { FrameworksSection } from '@/components/terminal/sections/frameworks-section';
+import { EnvVarsSection } from '@/components/terminal/sections/env-vars-section';
 import { ProfilesSection } from '@/components/terminal/sections/profiles-section';
-import { ConfigurationSection } from '@/components/terminal/sections/configuration-section';
+import { ShellConfigSection } from '@/components/terminal/sections/shell-config-section';
+import { PowerShellSection } from '@/components/terminal/sections/powershell-section';
 import { NetworkSection } from '@/components/terminal/sections/network-section';
+import { SyncSection } from '@/components/terminal/sections/sync-section';
 import type { TerminalProfile, TerminalProfileTemplate } from '@/types/tauri';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,14 +69,43 @@ export default function TerminalPage() {
 
   // Section definitions with dynamic labels and badges
   const sections: TerminalSectionDef[] = useMemo(() =>
-    TERMINAL_SECTIONS.map((s) => ({
-      ...s,
-      label: t(`terminal.section.${s.id}`),
-      badge: s.id === 'shell-environment' ? terminal.shells.length
-        : s.id === 'profiles' ? terminal.profiles.length
-        : undefined,
-    })),
-  [t, terminal.shells.length, terminal.profiles.length]);
+    TERMINAL_SECTIONS.map((s) => {
+      let badge: number | undefined;
+      switch (s.id) {
+        case 'shell-environment':
+          badge = terminal.shells.length;
+          break;
+        case 'frameworks':
+          badge = terminal.frameworks.length;
+          break;
+        case 'env-vars':
+          badge = terminal.shellEnvVars.length;
+          break;
+        case 'profiles':
+          badge = terminal.profiles.length;
+          break;
+        case 'powershell':
+          badge = terminal.psModules.length;
+          break;
+        case 'shell-config':
+        case 'network':
+          badge = undefined;
+          break;
+      }
+      return {
+        ...s,
+        label: t(`terminal.section.${s.id}`),
+        badge,
+      };
+    }),
+  [
+    t,
+    terminal.shells.length,
+    terminal.frameworks.length,
+    terminal.shellEnvVars.length,
+    terminal.profiles.length,
+    terminal.psModules.length,
+  ]);
 
   // Health status for quick status widget
   const healthStatus = useMemo(() => {
@@ -156,9 +189,19 @@ export default function TerminalPage() {
   const fetchStaleResources = useCallback((section: TerminalSection) => {
     switch (section) {
       case 'shell-environment':
+        // Shell detection is hydrated by the store; no per-section stale fetch.
+        break;
+      case 'frameworks':
+        // Framework detection + cache scan are user-triggered; no automatic refetch on section enter.
+        break;
+      case 'env-vars':
         if (terminal.resourceStale.shellEnvVars) terminal.fetchShellEnvVars();
         break;
-      case 'configuration':
+      case 'profiles':
+      case 'shell-config':
+        // Shell-config refresh intent is driven separately via the configRefreshIntent effect below.
+        break;
+      case 'powershell':
         if (terminal.resourceStale.psProfiles) terminal.fetchPSProfiles();
         if (terminal.resourceStale.psModules) terminal.fetchPSModules();
         if (terminal.resourceStale.psScripts) terminal.fetchPSScripts();
@@ -183,7 +226,7 @@ export default function TerminalPage() {
 
   const handleSectionClick = useCallback((section: TerminalSection) => {
     if (section === activeSection) return;
-    if (configDirty && activeSection === 'configuration') {
+    if (configDirty && activeSection === 'shell-config') {
       setPendingNavigationIntent({ kind: 'section', nextSection: section });
       return;
     }
@@ -213,7 +256,7 @@ export default function TerminalPage() {
   }, [activateSection, pendingNavigationIntent]);
 
   useEffect(() => {
-    if (activeSection !== 'configuration') return;
+    if (activeSection !== 'shell-config') return;
     if (terminal.resourceStale.configEntries || terminal.resourceStale.configMetadata) {
       setConfigRefreshIntent((prev) => ({
         signal: prev.signal + 1,
@@ -253,6 +296,12 @@ export default function TerminalPage() {
           {activeSection === 'shell-environment' && (
             <ShellEnvironmentSection terminal={terminal} t={t} />
           )}
+          {activeSection === 'frameworks' && (
+            <FrameworksSection terminal={terminal} t={t} />
+          )}
+          {activeSection === 'env-vars' && (
+            <EnvVarsSection terminal={terminal} t={t} />
+          )}
           {activeSection === 'profiles' && (
             <ProfilesSection
               terminal={terminal}
@@ -264,8 +313,8 @@ export default function TerminalPage() {
               t={t}
             />
           )}
-          {activeSection === 'configuration' && (
-            <ConfigurationSection
+          {activeSection === 'shell-config' && (
+            <ShellConfigSection
               terminal={terminal}
               configDirty={configDirty}
               onDirtyChange={setConfigDirty}
@@ -282,8 +331,14 @@ export default function TerminalPage() {
               t={t}
             />
           )}
+          {activeSection === 'powershell' && (
+            <PowerShellSection terminal={terminal} t={t} />
+          )}
           {activeSection === 'network' && (
             <NetworkSection terminal={terminal} t={t} />
+          )}
+          {activeSection === 'sync' && (
+            <SyncSection terminal={terminal} t={t} />
           )}
         </div>
       </div>

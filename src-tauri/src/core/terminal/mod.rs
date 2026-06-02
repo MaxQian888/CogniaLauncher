@@ -10,12 +10,14 @@ use std::path::{Path, PathBuf};
 
 pub mod host;
 pub mod launch;
+pub mod sync;
 
 pub use host::{
     detect_terminal_hosts, preferred_default_host_id, HostCapabilities, KeepOpenStrategy,
     TerminalHostInfo, TerminalHostKind,
 };
 pub use launch::{build_host_invocation, build_shell_args, host_needs_new_console, LaunchOutcome};
+pub use sync::{SyncPreview, SyncSource, SyncWriteResult};
 
 // ============================================================================
 // Shell Detection

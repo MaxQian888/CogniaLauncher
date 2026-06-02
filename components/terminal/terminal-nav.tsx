@@ -5,9 +5,27 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Monitor, User, Settings, Globe, type LucideIcon } from 'lucide-react';
+import {
+  Monitor,
+  User,
+  Globe,
+  Boxes,
+  Variable,
+  FileCode,
+  SquareTerminal,
+  RefreshCw,
+  type LucideIcon,
+} from 'lucide-react';
 
-export type TerminalSection = 'shell-environment' | 'profiles' | 'configuration' | 'network';
+export type TerminalSection =
+  | 'shell-environment'
+  | 'frameworks'
+  | 'env-vars'
+  | 'profiles'
+  | 'shell-config'
+  | 'powershell'
+  | 'network'
+  | 'sync';
 
 export interface TerminalSectionDef {
   id: TerminalSection;
@@ -18,9 +36,13 @@ export interface TerminalSectionDef {
 
 export const TERMINAL_SECTIONS: Omit<TerminalSectionDef, 'label' | 'badge'>[] = [
   { id: 'shell-environment', icon: Monitor },
+  { id: 'frameworks', icon: Boxes },
+  { id: 'env-vars', icon: Variable },
   { id: 'profiles', icon: User },
-  { id: 'configuration', icon: Settings },
+  { id: 'shell-config', icon: FileCode },
+  { id: 'powershell', icon: SquareTerminal },
   { id: 'network', icon: Globe },
+  { id: 'sync', icon: RefreshCw },
 ];
 
 interface TerminalNavProps {

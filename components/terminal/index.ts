@@ -28,3 +28,6 @@ export { ProfilesSection } from './sections/profiles-section';
 export { ShellConfigSection } from './sections/shell-config-section';
 export { PowerShellSection } from './sections/powershell-section';
 export { NetworkSection } from './sections/network-section';
+export { SyncSection } from './sections/sync-section';
+export { SyncPanel } from './sync/sync-panel';
+export { ImportPreviewDialog } from './sync/import-preview-dialog';

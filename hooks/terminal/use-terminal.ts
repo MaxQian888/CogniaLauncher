@@ -590,6 +590,76 @@ export function useTerminal({ t }: UseTerminalOptions) {
     setState((prev) => ({ ...prev, lastLaunchOutcome: null }));
   }, []);
 
+  // Config sync (Workstream 2)
+  const listSyncSources = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      const sources = await tauri.terminalSyncListSources();
+      setState((prev) => ({ ...prev, syncSources: sources }));
+    } catch (e) {
+      setState((prev) => ({ ...prev, error: String(e) }));
+    }
+  }, []);
+
+  const previewImport = useCallback(
+    async (sourceId: string) => {
+      if (!isTauri()) return undefined;
+      setState((prev) => ({ ...prev, syncPreviewLoading: true }));
+      try {
+        const preview = await tauri.terminalSyncPreviewImport(sourceId);
+        setState((prev) => ({
+          ...prev,
+          syncPreview: preview,
+          syncPreviewLoading: false,
+        }));
+        return preview;
+      } catch (e) {
+        setState((prev) => ({ ...prev, syncPreviewLoading: false }));
+        toast.error(t('terminal.toastSyncPreviewFailed', { error: String(e) }));
+        return undefined;
+      }
+    },
+    [t],
+  );
+
+  const applyImport = useCallback(
+    async (sourceId: string, selections: string[]) => {
+      if (!isTauri()) return 0;
+      try {
+        const count = await tauri.terminalSyncApplyImport(sourceId, selections);
+        await fetchProfiles();
+        setState((prev) => ({ ...prev, syncPreview: null }));
+        toast.success(t('terminal.toastSyncImported', { count }));
+        return count;
+      } catch (e) {
+        toast.error(t('terminal.toastSyncImportFailed', { error: String(e) }));
+        return 0;
+      }
+    },
+    [fetchProfiles, t],
+  );
+
+  const exportToSource = useCallback(
+    async (sourceId: string, profileIds: string[]) => {
+      if (!isTauri()) return undefined;
+      try {
+        const result = await tauri.terminalSyncExport(sourceId, profileIds);
+        toast.success(
+          t('terminal.toastSyncExported', { count: result.written }),
+        );
+        return result;
+      } catch (e) {
+        toast.error(t('terminal.toastSyncExportFailed', { error: String(e) }));
+        return undefined;
+      }
+    },
+    [t],
+  );
+
+  const clearSyncPreview = useCallback(() => {
+    setState((prev) => ({ ...prev, syncPreview: null }));
+  }, []);
+
   const clearConfigMutationState = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -1657,6 +1727,11 @@ export function useTerminal({ t }: UseTerminalOptions) {
     setDefaultHost,
     launchProfileExternal,
     clearLaunchOutcome,
+    listSyncSources,
+    previewImport,
+    applyImport,
+    exportToSource,
+    clearSyncPreview,
     clearConfigMutationState,
     clearProxySyncState,
     markResourcesStale,

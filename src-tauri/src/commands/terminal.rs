@@ -637,6 +637,98 @@ pub async fn terminal_set_default_host(
     Ok(())
 }
 
+// ============================================================================
+// Config Sync (Windows Terminal / VS Code) — Workstream 2
+// ============================================================================
+
+/// Selection key for an imported profile: its guid when present, else its name.
+fn import_selection_key(profile: &TerminalProfile) -> String {
+    profile
+        .external_ref
+        .as_ref()
+        .and_then(|r| r.guid.clone())
+        .unwrap_or_else(|| profile.name.clone())
+}
+
+#[tauri::command]
+pub async fn terminal_sync_list_sources() -> Result<Vec<terminal::sync::SyncSource>, String> {
+    Ok(terminal::sync::list_sources())
+}
+
+#[tauri::command]
+pub async fn terminal_sync_preview_import(
+    source_id: String,
+    manager: State<'_, SharedTerminalProfileManager>,
+) -> Result<terminal::sync::SyncPreview, String> {
+    let existing = {
+        let guard = manager.read().await;
+        guard.list_profiles().to_vec()
+    };
+    terminal::sync::preview_import(&source_id, &existing).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn terminal_sync_apply_import(
+    source_id: String,
+    selections: Vec<String>,
+    manager: State<'_, SharedTerminalProfileManager>,
+) -> Result<usize, String> {
+    let imported = terminal::sync::read_source_profiles(&source_id).map_err(|e| e.to_string())?;
+    let mut applied = 0usize;
+    let mut guard = manager.write().await;
+
+    for item in imported {
+        let key = import_selection_key(&item.profile);
+        if !selections.contains(&key) {
+            continue;
+        }
+        // Match an already-linked profile by source + guid/name.
+        let existing = guard
+            .list_profiles()
+            .iter()
+            .find(|e| e.source == item.profile.source && import_selection_key(e) == key)
+            .cloned();
+
+        if let Some(existing_profile) = existing {
+            let mut next = item.profile.clone();
+            next.id = existing_profile.id.clone();
+            next.created_at = existing_profile.created_at.clone();
+            guard
+                .update_profile(next)
+                .await
+                .map_err(|e| e.to_string())?;
+        } else {
+            guard
+                .create_profile(item.profile.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        applied += 1;
+    }
+
+    Ok(applied)
+}
+
+#[tauri::command]
+pub async fn terminal_sync_export(
+    source_id: String,
+    profile_ids: Vec<String>,
+    manager: State<'_, SharedTerminalProfileManager>,
+) -> Result<terminal::sync::SyncWriteResult, String> {
+    let profiles = {
+        let guard = manager.read().await;
+        if profile_ids.is_empty() {
+            guard.list_profiles().to_vec()
+        } else {
+            profile_ids
+                .iter()
+                .filter_map(|id| guard.get_profile(id).cloned())
+                .collect::<Vec<_>>()
+        }
+    };
+    terminal::sync::export_profiles(&source_id, &profiles).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn terminal_get_proxy_env_vars(
     settings: State<'_, SharedSettings>,
