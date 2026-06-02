@@ -232,6 +232,26 @@ async fn detect_shells_windows() -> CogniaResult<Vec<ShellInfo>> {
         shells.push(info);
     }
 
+    // Cross-platform modern shells installed via pip/scoop/cargo and on PATH.
+    for (id, name, shell_type, bin) in [
+        ("xonsh", "Xonsh", ShellType::Xonsh, "xonsh"),
+        ("elvish", "Elvish", ShellType::Elvish, "elvish"),
+    ] {
+        if let Ok(path) = which::which(bin) {
+            let version = get_shell_version(path.to_str().unwrap_or(bin), &["--version"]).await;
+            let mut info = build_shell_info(
+                id,
+                name,
+                shell_type,
+                path.display().to_string(),
+                default_shell == shell_type,
+            )
+            .await;
+            info.version = version;
+            shells.push(info);
+        }
+    }
+
     Ok(shells)
 }
 
@@ -260,6 +280,10 @@ async fn detect_shells_unix() -> CogniaResult<Vec<ShellInfo>> {
                 "fish" => ShellType::Fish,
                 "pwsh" => ShellType::PowerShell,
                 "nu" => ShellType::Nushell,
+                "ksh" | "ksh93" | "mksh" | "pdksh" => ShellType::Ksh,
+                "tcsh" | "csh" => ShellType::Tcsh,
+                "elvish" => ShellType::Elvish,
+                "xonsh" => ShellType::Xonsh,
                 _ => continue,
             };
 
@@ -334,6 +358,32 @@ async fn detect_shells_unix() -> CogniaResult<Vec<ShellInfo>> {
                 ShellType::Nushell,
                 nu_path.display().to_string(),
                 default_shell == ShellType::Nushell,
+            )
+            .await;
+            info.version = version;
+            shells.push(info);
+        }
+    }
+
+    // Additional shells that are rarely listed in /etc/shells: probe PATH.
+    for (id, name, shell_type, bin) in [
+        ("ksh", "KornShell", ShellType::Ksh, "ksh"),
+        ("tcsh", "Tcsh", ShellType::Tcsh, "tcsh"),
+        ("elvish", "Elvish", ShellType::Elvish, "elvish"),
+        ("xonsh", "Xonsh", ShellType::Xonsh, "xonsh"),
+    ] {
+        if seen.contains(id) {
+            continue;
+        }
+        if let Ok(path) = which::which(bin) {
+            seen.insert(id.to_string());
+            let version = get_shell_version(path.to_str().unwrap_or(bin), &["--version"]).await;
+            let mut info = build_shell_info(
+                id,
+                name,
+                shell_type,
+                path.display().to_string(),
+                default_shell == shell_type,
             )
             .await;
             info.version = version;
@@ -480,6 +530,10 @@ pub async fn measure_shell_startup(shell: &ShellInfo) -> CogniaResult<ShellStart
         ),
         ShellType::Cmd => (vec!["/C", "exit"], vec!["/C", "exit"]),
         ShellType::Nushell => (vec!["-c", "exit"], vec!["--no-config-file", "-c", "exit"]),
+        ShellType::Ksh => (vec!["-i", "-c", "exit"], vec!["-c", "exit"]),
+        ShellType::Tcsh => (vec!["-i", "-c", "exit"], vec!["-f", "-c", "exit"]),
+        ShellType::Elvish => (vec!["-c", "exit"], vec!["-norc", "-c", "exit"]),
+        ShellType::Xonsh => (vec!["-c", "exit"], vec!["--no-rc", "-c", "exit"]),
     };
 
     let timeout = std::time::Duration::from_secs(15);
@@ -1425,11 +1479,16 @@ fn snapshot_path_for_target(path: &Path) -> PathBuf {
 
 fn editor_language_for_shell(shell_type: ShellType) -> TerminalEditorLanguage {
     match shell_type {
-        ShellType::Bash | ShellType::Zsh | ShellType::Fish | ShellType::Nushell => {
-            TerminalEditorLanguage::Bash
-        }
+        ShellType::Bash
+        | ShellType::Zsh
+        | ShellType::Fish
+        | ShellType::Nushell
+        | ShellType::Ksh
+        | ShellType::Tcsh => TerminalEditorLanguage::Bash,
         ShellType::PowerShell => TerminalEditorLanguage::PowerShell,
         ShellType::Cmd => TerminalEditorLanguage::Dos,
+        // Elvish and Xonsh have bespoke (non-POSIX) syntax; no dedicated grammar yet.
+        ShellType::Elvish | ShellType::Xonsh => TerminalEditorLanguage::Plaintext,
     }
 }
 
@@ -1494,7 +1553,14 @@ pub fn validate_shell_config_content(
         };
 
         match shell_type {
-            ShellType::Bash | ShellType::Zsh | ShellType::Fish | ShellType::Nushell => {
+            ShellType::Bash
+            | ShellType::Zsh
+            | ShellType::Fish
+            | ShellType::Nushell
+            | ShellType::Ksh
+            | ShellType::Tcsh
+            | ShellType::Elvish
+            | ShellType::Xonsh => {
                 if count_unescaped(raw_line, '"') % 2 != 0 {
                     diagnostics.push(diagnostic_with_stage(
                         TerminalConfigMutationStage::Validation,
@@ -1943,10 +2009,14 @@ pub async fn restore_shell_config_snapshot(
 /// Parse shell config content to extract aliases, exports, and source lines
 pub fn parse_shell_config(content: &str, shell_type: ShellType) -> ShellConfigEntries {
     match shell_type {
-        ShellType::Bash | ShellType::Zsh => parse_posix_config(content),
+        // Ksh is POSIX-compatible — same alias/export/source grammar as Bash/Zsh.
+        ShellType::Bash | ShellType::Zsh | ShellType::Ksh => parse_posix_config(content),
         ShellType::Fish => parse_fish_config(content),
         ShellType::PowerShell => parse_powershell_config(content),
         ShellType::Nushell => parse_nushell_config(content),
+        ShellType::Tcsh => parse_csh_config(content),
+        ShellType::Elvish => parse_elvish_config(content),
+        ShellType::Xonsh => parse_xonsh_config(content),
         ShellType::Cmd => ShellConfigEntries {
             aliases: vec![],
             exports: vec![],
@@ -2114,6 +2184,143 @@ fn parse_nushell_config(content: &str) -> ShellConfigEntries {
     // source path or source-env path or use path (quoted paths may contain spaces)
     let source_re =
         Regex::new(r#"^\s*(?:source|source-env|use)\s+(?:"([^"]+)"|'([^']+)'|(\S+))"#).unwrap();
+
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(caps) = alias_re.captures(line) {
+            aliases.push((caps[1].to_string(), caps[2].trim().to_string()));
+        } else if let Some(caps) = export_re.captures(line) {
+            exports.push((caps[1].to_string(), caps[2].to_string()));
+        } else if let Some(caps) = source_re.captures(line) {
+            let path = caps
+                .get(1)
+                .or(caps.get(2))
+                .or(caps.get(3))
+                .unwrap()
+                .as_str();
+            sources.push(path.to_string());
+        }
+    }
+
+    ShellConfigEntries {
+        aliases,
+        exports,
+        sources,
+    }
+}
+
+/// Parse csh/tcsh config: `alias name value`, `setenv KEY value`, `source path`.
+fn parse_csh_config(content: &str) -> ShellConfigEntries {
+    let mut aliases = Vec::new();
+    let mut exports = Vec::new();
+    let mut sources = Vec::new();
+
+    // alias name 'value' | alias name "value" | alias name value
+    let alias_re =
+        Regex::new(r#"^\s*alias\s+([A-Za-z_][\w-]*)\s+(?:'([^']*)'|"([^"]*)"|(.+))"#).unwrap();
+    // setenv KEY value | setenv KEY "value"
+    let setenv_re = Regex::new(r#"^\s*setenv\s+(\w+)\s+(?:"([^"]*)"|'([^']*)'|(\S+))"#).unwrap();
+    // source path (quoted paths may contain spaces)
+    let source_re = Regex::new(r#"^\s*source\s+(?:"([^"]+)"|'([^']+)'|(\S+))"#).unwrap();
+
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(caps) = alias_re.captures(line) {
+            let value = caps
+                .get(2)
+                .or(caps.get(3))
+                .or(caps.get(4))
+                .map(|m| m.as_str().trim())
+                .unwrap_or("");
+            aliases.push((caps[1].to_string(), value.to_string()));
+        } else if let Some(caps) = setenv_re.captures(line) {
+            let value = caps
+                .get(2)
+                .or(caps.get(3))
+                .or(caps.get(4))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            exports.push((caps[1].to_string(), value.to_string()));
+        } else if let Some(caps) = source_re.captures(line) {
+            let path = caps
+                .get(1)
+                .or(caps.get(2))
+                .or(caps.get(3))
+                .unwrap()
+                .as_str();
+            sources.push(path.to_string());
+        }
+    }
+
+    ShellConfigEntries {
+        aliases,
+        exports,
+        sources,
+    }
+}
+
+/// Parse Elvish rc: `fn name {...}` is not an alias; Elvish uses `edit:add-var` /
+/// `set-env KEY value` / `use module`. We extract `set-env` exports and `use` sources.
+fn parse_elvish_config(content: &str) -> ShellConfigEntries {
+    let mut aliases = Vec::new();
+    let mut exports = Vec::new();
+    let mut sources = Vec::new();
+
+    // set-env KEY value | set-env KEY "value" | set E:KEY = value
+    let setenv_re = Regex::new(r#"^\s*set-env\s+(\w+)\s+(?:"([^"]*)"|'([^']*)'|(\S+))"#).unwrap();
+    let set_e_re = Regex::new(r#"^\s*set\s+E:(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))"#).unwrap();
+    // use module | use ./path.elv
+    let use_re = Regex::new(r#"^\s*use\s+(\S+)"#).unwrap();
+    // fn alias-like definitions: `fn ll {|@a| ls -l $@a }` — record the name.
+    let fn_re = Regex::new(r#"^\s*fn\s+([\w-]+)\s*\{"#).unwrap();
+
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(caps) = setenv_re.captures(line).or_else(|| set_e_re.captures(line)) {
+            let value = caps
+                .get(2)
+                .or(caps.get(3))
+                .or(caps.get(4))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            exports.push((caps[1].to_string(), value.to_string()));
+        } else if let Some(caps) = fn_re.captures(line) {
+            aliases.push((caps[1].to_string(), line.to_string()));
+        } else if let Some(caps) = use_re.captures(line) {
+            sources.push(caps[1].to_string());
+        }
+    }
+
+    ShellConfigEntries {
+        aliases,
+        exports,
+        sources,
+    }
+}
+
+/// Parse Xonsh rc (Python syntax): `aliases['name'] = ...`, `$KEY = "value"`,
+/// `source path` / `execx(open(...))` (we handle `source`).
+fn parse_xonsh_config(content: &str) -> ShellConfigEntries {
+    let mut aliases = Vec::new();
+    let mut exports = Vec::new();
+    let mut sources = Vec::new();
+
+    // aliases['name'] = ... | aliases["name"] = ...
+    let alias_re = Regex::new(r#"^\s*aliases\[\s*['"]([\w-]+)['"]\s*\]\s*=\s*(.+)"#).unwrap();
+    // $KEY = "value" | $KEY = 'value'
+    let export_re = Regex::new(r#"^\s*\$(\w+)\s*=\s*["'](.*?)["']\s*$"#).unwrap();
+    // source path | source-bash path
+    let source_re =
+        Regex::new(r#"^\s*source(?:-bash|-foreign)?\s+(?:"([^"]+)"|'([^']+)'|(\S+))"#).unwrap();
 
     for line in content.lines() {
         let line = line.trim();
@@ -3841,11 +4048,117 @@ source-env ~/.env.nu
             ShellType::PowerShell,
             ShellType::Cmd,
             ShellType::Nushell,
+            ShellType::Ksh,
+            ShellType::Tcsh,
+            ShellType::Elvish,
+            ShellType::Xonsh,
         ] {
             let id = shell.id();
             let parsed = ShellType::from_id(id);
             assert_eq!(parsed, Some(*shell), "Roundtrip failed for {:?}", shell);
         }
+    }
+
+    #[test]
+    fn test_ksh_parses_as_posix() {
+        let content = "alias ll='ls -la'\nexport EDITOR=\"vim\"\nsource ~/.kshrc.local";
+        let entries = parse_shell_config(content, ShellType::Ksh);
+        assert_eq!(entries.aliases[0], ("ll".to_string(), "ls -la".to_string()));
+        assert_eq!(
+            entries.exports[0],
+            ("EDITOR".to_string(), "vim".to_string())
+        );
+        assert!(entries.sources[0].contains(".kshrc.local"));
+    }
+
+    #[test]
+    fn test_parse_csh_config() {
+        let content = r#"
+# tcsh config
+alias ll 'ls -la'
+alias gs git status
+setenv EDITOR vim
+setenv GREETING "hello world"
+source ~/.aliases.csh
+"#;
+        let entries = parse_csh_config(content);
+        assert_eq!(entries.aliases[0], ("ll".to_string(), "ls -la".to_string()));
+        assert_eq!(
+            entries.aliases[1],
+            ("gs".to_string(), "git status".to_string())
+        );
+        assert_eq!(
+            entries.exports[0],
+            ("EDITOR".to_string(), "vim".to_string())
+        );
+        assert_eq!(
+            entries.exports[1],
+            ("GREETING".to_string(), "hello world".to_string())
+        );
+        assert!(entries.sources[0].contains(".aliases.csh"));
+    }
+
+    #[test]
+    fn test_parse_elvish_config() {
+        let content = r#"
+# elvish rc
+set-env EDITOR vim
+set E:LANG = "en_US.UTF-8"
+fn ll {|@a| e:ls -l $@a }
+use github.com/zzamboni/elvish-modules/alias
+"#;
+        let entries = parse_elvish_config(content);
+        assert!(entries
+            .exports
+            .iter()
+            .any(|(k, v)| k == "EDITOR" && v == "vim"));
+        assert!(entries.exports.iter().any(|(k, _)| k == "LANG"));
+        assert!(entries.aliases.iter().any(|(k, _)| k == "ll"));
+        assert!(entries.sources.iter().any(|s| s.contains("alias")));
+    }
+
+    #[test]
+    fn test_parse_xonsh_config() {
+        let content = r#"
+# xonshrc
+aliases['ll'] = 'ls -la'
+aliases["gs"] = 'git status'
+$EDITOR = "vim"
+$LANG = 'en_US.UTF-8'
+source ~/.xonsh.d/extra.xsh
+"#;
+        let entries = parse_xonsh_config(content);
+        assert_eq!(
+            entries.aliases[0],
+            ("ll".to_string(), "'ls -la'".to_string())
+        );
+        assert!(entries.aliases.iter().any(|(k, _)| k == "gs"));
+        assert!(entries
+            .exports
+            .iter()
+            .any(|(k, v)| k == "EDITOR" && v == "vim"));
+        assert!(entries.exports.iter().any(|(k, _)| k == "LANG"));
+        assert!(entries.sources[0].contains("extra.xsh"));
+    }
+
+    #[test]
+    fn test_new_shells_editor_language() {
+        assert_eq!(
+            editor_language_for_shell(ShellType::Ksh),
+            TerminalEditorLanguage::Bash
+        );
+        assert_eq!(
+            editor_language_for_shell(ShellType::Tcsh),
+            TerminalEditorLanguage::Bash
+        );
+        assert_eq!(
+            editor_language_for_shell(ShellType::Elvish),
+            TerminalEditorLanguage::Plaintext
+        );
+        assert_eq!(
+            editor_language_for_shell(ShellType::Xonsh),
+            TerminalEditorLanguage::Plaintext
+        );
     }
 
     #[test]

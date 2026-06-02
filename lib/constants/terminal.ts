@@ -40,6 +40,10 @@ export const TERMINAL_EDITOR_LANGUAGE_BY_SHELL: Record<ShellType, TerminalEditor
   powershell: 'powershell',
   cmd: 'dos',
   nushell: 'bash',
+  ksh: 'bash',
+  tcsh: 'bash',
+  elvish: 'plaintext',
+  xonsh: 'plaintext',
 };
 
 export function getTerminalEditorLanguage(shellType: ShellType): TerminalEditorLanguage {
@@ -75,6 +79,26 @@ const TERMINAL_BOOTSTRAP_TEMPLATE_BY_SHELL: Record<ShellType, string> = {
   nushell: [
     '# CogniaLauncher bootstrap for Nushell config.',
     '# Add aliases and environment variables below.',
+    '',
+  ].join('\n'),
+  ksh: [
+    '# CogniaLauncher bootstrap for KornShell config.',
+    '# Add aliases, exports, and source lines below.',
+    '',
+  ].join('\n'),
+  tcsh: [
+    '# CogniaLauncher bootstrap for tcsh config.',
+    '# Add alias and setenv lines below.',
+    '',
+  ].join('\n'),
+  elvish: [
+    '# CogniaLauncher bootstrap for Elvish rc.',
+    '# Add fn definitions, set-env, and use lines below.',
+    '',
+  ].join('\n'),
+  xonsh: [
+    '# CogniaLauncher bootstrap for Xonsh config.',
+    '# Add aliases[...] and $ENV assignments below.',
     '',
   ].join('\n'),
 };

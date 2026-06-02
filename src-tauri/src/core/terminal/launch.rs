@@ -59,7 +59,13 @@ pub fn build_shell_args(
                 args.push(c.to_string());
             }
         }
-        ShellType::Bash | ShellType::Zsh | ShellType::Fish => {
+        ShellType::Bash
+        | ShellType::Zsh
+        | ShellType::Fish
+        | ShellType::Ksh
+        | ShellType::Tcsh
+        | ShellType::Elvish
+        | ShellType::Xonsh => {
             if let Some(c) = cmd {
                 let payload = if shell_switch || exec_shell {
                     format!("{c}; exec {}", shell_type.id())

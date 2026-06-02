@@ -141,7 +141,14 @@ fn build_profile_args(profile: &TerminalProfile, shell_type: ShellType) -> Vec<S
         .filter(|value| !value.is_empty())
     {
         match shell_type {
-            ShellType::Bash | ShellType::Zsh | ShellType::Fish => {
+            ShellType::Bash
+            | ShellType::Zsh
+            | ShellType::Fish
+            | ShellType::Nushell
+            | ShellType::Ksh
+            | ShellType::Tcsh
+            | ShellType::Elvish
+            | ShellType::Xonsh => {
                 args.push("-c".to_string());
                 args.push(cmd.to_string());
             }
@@ -151,10 +158,6 @@ fn build_profile_args(profile: &TerminalProfile, shell_type: ShellType) -> Vec<S
             }
             ShellType::Cmd => {
                 args.push("/C".to_string());
-                args.push(cmd.to_string());
-            }
-            ShellType::Nushell => {
-                args.push("-c".to_string());
                 args.push(cmd.to_string());
             }
         }

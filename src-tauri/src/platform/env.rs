@@ -70,21 +70,29 @@ impl EnvModifications {
 
         for var in &self.unset_variables {
             commands.push(match shell {
-                ShellType::Bash | ShellType::Zsh => format!("unset {}", var),
+                ShellType::Bash | ShellType::Zsh | ShellType::Ksh => format!("unset {}", var),
                 ShellType::Fish => format!("set -e {}", var),
                 ShellType::PowerShell => format!("Remove-Item Env:{}", var),
                 ShellType::Cmd => format!("set {}=", var),
                 ShellType::Nushell => format!("hide-env {}", var),
+                ShellType::Tcsh => format!("unsetenv {}", var),
+                ShellType::Elvish => format!("unset-env {}", var),
+                ShellType::Xonsh => format!("del ${}", var),
             });
         }
 
         for (key, value) in &self.set_variables {
             commands.push(match shell {
-                ShellType::Bash | ShellType::Zsh => format!("export {}=\"{}\"", key, value),
+                ShellType::Bash | ShellType::Zsh | ShellType::Ksh => {
+                    format!("export {}=\"{}\"", key, value)
+                }
                 ShellType::Fish => format!("set -gx {} \"{}\"", key, value),
                 ShellType::PowerShell => format!("$env:{} = \"{}\"", key, value),
                 ShellType::Cmd => format!("set {}={}", key, value),
                 ShellType::Nushell => format!("$env.{} = \"{}\"", key, value),
+                ShellType::Tcsh => format!("setenv {} \"{}\"", key, value),
+                ShellType::Elvish => format!("set-env {} \"{}\"", key, value),
+                ShellType::Xonsh => format!("${} = \"{}\"", key, value),
             });
         }
 
@@ -101,7 +109,7 @@ impl EnvModifications {
                 .collect();
 
             let path_cmd = match shell {
-                ShellType::Bash | ShellType::Zsh => {
+                ShellType::Bash | ShellType::Zsh | ShellType::Ksh => {
                     let mut parts = Vec::new();
                     if !prepend_str.is_empty() {
                         parts.push(prepend_str.join(":"));
@@ -111,6 +119,38 @@ impl EnvModifications {
                         parts.push(append_str.join(":"));
                     }
                     format!("export PATH=\"{}\"", parts.join(":"))
+                }
+                ShellType::Tcsh => {
+                    let mut parts = Vec::new();
+                    if !prepend_str.is_empty() {
+                        parts.push(prepend_str.join(":"));
+                    }
+                    parts.push("$PATH".to_string());
+                    if !append_str.is_empty() {
+                        parts.push(append_str.join(":"));
+                    }
+                    format!("setenv PATH \"{}\"", parts.join(":"))
+                }
+                ShellType::Elvish => {
+                    let quote = |p: &str| format!("'{}'", p.replace('\'', "''"));
+                    let mut cmds = Vec::new();
+                    for p in prepend_str.iter().rev() {
+                        cmds.push(format!("set paths = [{} $@paths]", quote(p)));
+                    }
+                    for p in &append_str {
+                        cmds.push(format!("set paths = [$@paths {}]", quote(p)));
+                    }
+                    cmds.join("\n")
+                }
+                ShellType::Xonsh => {
+                    let mut cmds = Vec::new();
+                    for p in prepend_str.iter().rev() {
+                        cmds.push(format!("$PATH.insert(0, \"{}\")", p));
+                    }
+                    for p in &append_str {
+                        cmds.push(format!("$PATH.append(\"{}\")", p));
+                    }
+                    cmds.join("\n")
                 }
                 ShellType::Fish => {
                     let mut cmds = Vec::new();
@@ -171,6 +211,14 @@ pub enum ShellType {
     PowerShell,
     Cmd,
     Nushell,
+    /// KornShell — POSIX-compatible.
+    Ksh,
+    /// TENEX C shell — csh-family (`setenv`/`unsetenv`).
+    Tcsh,
+    /// Elvish — structured shell with its own env/path model.
+    Elvish,
+    /// Xonsh — Python-based shell.
+    Xonsh,
 }
 
 impl ShellType {
@@ -195,6 +243,18 @@ impl ShellType {
             if shell.contains("bash") {
                 return ShellType::Bash;
             }
+            if shell.contains("xonsh") {
+                return ShellType::Xonsh;
+            }
+            if shell.contains("elvish") {
+                return ShellType::Elvish;
+            }
+            if shell.contains("tcsh") {
+                return ShellType::Tcsh;
+            }
+            if shell.contains("ksh") {
+                return ShellType::Ksh;
+            }
         }
 
         #[cfg(windows)]
@@ -218,6 +278,10 @@ impl ShellType {
             ShellType::PowerShell => "powershell",
             ShellType::Cmd => "cmd",
             ShellType::Nushell => "nushell",
+            ShellType::Ksh => "ksh",
+            ShellType::Tcsh => "tcsh",
+            ShellType::Elvish => "elvish",
+            ShellType::Xonsh => "xonsh",
         }
     }
 
@@ -230,6 +294,10 @@ impl ShellType {
             ShellType::PowerShell => "PowerShell",
             ShellType::Cmd => "Command Prompt",
             ShellType::Nushell => "Nushell",
+            ShellType::Ksh => "KornShell",
+            ShellType::Tcsh => "Tcsh",
+            ShellType::Elvish => "Elvish",
+            ShellType::Xonsh => "Xonsh",
         }
     }
 
@@ -242,6 +310,10 @@ impl ShellType {
             "powershell" | "pwsh" => Some(ShellType::PowerShell),
             "cmd" => Some(ShellType::Cmd),
             "nushell" | "nu" => Some(ShellType::Nushell),
+            "ksh" => Some(ShellType::Ksh),
+            "tcsh" | "csh" => Some(ShellType::Tcsh),
+            "elvish" | "elv" => Some(ShellType::Elvish),
+            "xonsh" => Some(ShellType::Xonsh),
             _ => None,
         }
     }
@@ -255,6 +327,10 @@ impl ShellType {
             ShellType::PowerShell => "powershell",
             ShellType::Cmd => "cmd",
             ShellType::Nushell => "nushell",
+            ShellType::Ksh => "ksh",
+            ShellType::Tcsh => "tcsh",
+            ShellType::Elvish => "elvish",
+            ShellType::Xonsh => "xonsh",
         }
     }
 
@@ -320,6 +396,10 @@ impl ShellType {
                     ]
                 }
             }
+            ShellType::Ksh => vec![home.join(".kshrc"), home.join(".profile")],
+            ShellType::Tcsh => vec![home.join(".tcshrc"), home.join(".cshrc")],
+            ShellType::Elvish => vec![home.join(".config/elvish/rc.elv")],
+            ShellType::Xonsh => vec![home.join(".xonshrc"), home.join(".config/xonsh/rc.xsh")],
         }
     }
 
@@ -345,6 +425,10 @@ impl ShellType {
             ShellType::Zsh => which::which("zsh").ok().map(|p| p.display().to_string()),
             ShellType::Fish => which::which("fish").ok().map(|p| p.display().to_string()),
             ShellType::Nushell => which::which("nu").ok().map(|p| p.display().to_string()),
+            ShellType::Ksh => which::which("ksh").ok().map(|p| p.display().to_string()),
+            ShellType::Tcsh => which::which("tcsh").ok().map(|p| p.display().to_string()),
+            ShellType::Elvish => which::which("elvish").ok().map(|p| p.display().to_string()),
+            ShellType::Xonsh => which::which("xonsh").ok().map(|p| p.display().to_string()),
         }
     }
 }
@@ -1111,9 +1195,21 @@ pub fn render_shell_variable_command(shell_id: &str, key: &str, value: &str) -> 
             let escaped = value.replace('"', "\"\"");
             format!("set {}={}", key, escaped)
         }
-        ShellType::Bash | ShellType::Zsh => {
+        ShellType::Bash | ShellType::Zsh | ShellType::Ksh => {
             let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
             format!("export {}=\"{}\"", key, escaped)
+        }
+        ShellType::Tcsh => {
+            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("setenv {} \"{}\"", key, escaped)
+        }
+        ShellType::Elvish => {
+            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("set-env {} \"{}\"", key, escaped)
+        }
+        ShellType::Xonsh => {
+            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("${} = \"{}\"", key, escaped)
         }
     };
 
@@ -1157,7 +1253,7 @@ pub fn render_shell_path_command(shell_id: &str, entries: &[String]) -> Option<S
                 format!("set PATH={}", escaped)
             }
         }
-        ShellType::Bash | ShellType::Zsh => {
+        ShellType::Bash | ShellType::Zsh | ShellType::Ksh => {
             let escaped = joined_entries.replace('\\', "\\\\").replace('"', "\\\"");
             if cfg!(windows) {
                 format!("export PATH=\"{};$PATH\"", escaped)
@@ -1165,6 +1261,28 @@ pub fn render_shell_path_command(shell_id: &str, entries: &[String]) -> Option<S
                 format!("export PATH=\"{}:$PATH\"", escaped)
             }
         }
+        ShellType::Tcsh => {
+            let escaped = joined_entries.replace('\\', "\\\\").replace('"', "\\\"");
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            format!("setenv PATH \"{}{}$PATH\"", escaped, sep)
+        }
+        ShellType::Elvish => {
+            let mut tokens = entries
+                .iter()
+                .map(|entry| format!("'{}'", entry.replace('\'', "''")))
+                .collect::<Vec<_>>();
+            tokens.push("$@paths".to_string());
+            format!("set paths = [{}]", tokens.join(" "))
+        }
+        ShellType::Xonsh => entries
+            .iter()
+            .rev()
+            .map(|entry| {
+                let escaped = entry.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("$PATH.insert(0, \"{}\")", escaped)
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
     };
 
     Some(command)

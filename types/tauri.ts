@@ -2914,7 +2914,17 @@ export interface EnvVarSnapshotRestoreResult {
 // Terminal Management
 // ============================================================================
 
-export type ShellType = 'bash' | 'zsh' | 'fish' | 'powershell' | 'cmd' | 'nushell';
+export type ShellType =
+  | 'bash'
+  | 'zsh'
+  | 'fish'
+  | 'powershell'
+  | 'cmd'
+  | 'nushell'
+  | 'ksh'
+  | 'tcsh'
+  | 'elvish'
+  | 'xonsh';
 
 export interface ShellConfigFile {
   path: string;
