@@ -833,6 +833,11 @@ impl Settings {
                 .no_proxy
                 .clone()
                 .or_else(|| Some(String::new())),
+            ["terminal", "default_host"] => self
+                .terminal
+                .default_host
+                .clone()
+                .or_else(|| Some(String::new())),
             ["log", "max_retention_days"] => Some(self.log.max_retention_days.to_string()),
             ["log", "max_total_size_mb"] => Some(self.log.max_total_size_mb.to_string()),
             ["log", "auto_cleanup"] => Some(self.log.auto_cleanup.to_string()),
@@ -1276,6 +1281,14 @@ impl Settings {
             }
             ["terminal", "no_proxy"] => {
                 self.terminal.no_proxy = Self::normalize_optional_no_proxy(value);
+            }
+            ["terminal", "default_host"] => {
+                let trimmed = value.trim();
+                self.terminal.default_host = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                };
             }
             ["log", "max_retention_days"] => {
                 self.log.max_retention_days = value.parse().map_err(|_| {

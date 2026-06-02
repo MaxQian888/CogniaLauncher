@@ -244,6 +244,9 @@ pub struct TerminalSettings {
     pub proxy_mode: String,
     pub custom_proxy: Option<String>,
     pub no_proxy: Option<String>,
+    /// Preferred terminal host id for launching profiles (e.g. "windows-terminal").
+    /// `None` falls back to the auto-detected preferred host.
+    pub default_host: Option<String>,
 }
 
 impl Default for TerminalSettings {
@@ -255,6 +258,7 @@ impl Default for TerminalSettings {
             proxy_mode: "global".into(),
             custom_proxy: None,
             no_proxy: None,
+            default_host: None,
         }
     }
 }

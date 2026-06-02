@@ -1,38 +1,145 @@
 'use client';
 
+import { useCallback, useMemo, useState } from 'react';
 import { TerminalProfileList } from '@/components/terminal/terminal-profile-list';
-import type { TerminalProfile } from '@/types/tauri';
+import { TerminalProfileDetail } from '@/components/terminal/profile-detail/terminal-profile-detail';
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from '@/components/ui/resizable';
+import { useTerminalStore } from '@/lib/stores/terminal';
+import type {
+  LaunchResult,
+  ShellInfo,
+  TerminalEnvVarSummary,
+  TerminalProfile,
+  TerminalHostInfo,
+} from '@/types/tauri';
+
+const DRAFT_ID_PREFIX = '__draft__';
+
+export interface ProfilesSectionTerminal {
+  profiles: TerminalProfile[];
+  shells: ShellInfo[];
+  hosts: TerminalHostInfo[];
+  shellEnvVars: TerminalEnvVarSummary[];
+  fetchShellEnvVars: () => Promise<unknown> | void;
+  revealShellEnvVar: (key: string) => Promise<string | null>;
+  launchProfile: (id: string) => Promise<unknown> | void;
+  launchProfileExternal: (id: string) => Promise<unknown> | void;
+  createProfile: (profile: TerminalProfile) => Promise<string | undefined>;
+  updateProfile: (profile: TerminalProfile) => Promise<void>;
+  deleteProfile: (id: string) => Promise<unknown> | void;
+  setDefaultProfile: (id: string) => Promise<unknown> | void;
+  duplicateProfile: (id: string) => Promise<unknown> | void;
+  exportProfiles: () => Promise<string | null>;
+  importProfiles: (json: string, merge: boolean) => Promise<number | void>;
+  launchingProfileId: string | null;
+  lastLaunchResult: { profileId: string; result: LaunchResult } | null;
+  clearLaunchResult: () => void;
+  /** Optional map of profileId → ISO timestamp of last launch (provided once Phase 4 store extension lands). */
+  lastLaunchAtById?: Record<string, string>;
+}
 
 interface ProfilesSectionProps {
-  terminal: {
-    profiles: TerminalProfile[];
-    launchProfile: (id: string) => void;
-    deleteProfile: (id: string) => void;
-    setDefaultProfile: (id: string) => void;
-    duplicateProfile: (id: string) => void;
-    exportProfiles: () => Promise<string | null>;
-    importProfiles: (json: string, merge: boolean) => Promise<number | void>;
-    launchingProfileId: string | null;
-    lastLaunchResult: { profileId: string; result: { success: boolean; exitCode: number; stdout: string; stderr: string } } | null;
-    clearLaunchResult: () => void;
-  };
+  terminal: ProfilesSectionTerminal;
   onEdit: (profile: TerminalProfile) => void;
-  onCreateNew: () => void;
+  /**
+   * Legacy "open create dialog" callback. Retained for parent compatibility but unused
+   * — the section now creates drafts inline via the detail panel.
+   */
+  onCreateNew?: () => void;
   onFromTemplate: () => void;
   onSaveAsTemplate: (profileId: string) => void;
   onExportAll: () => Promise<void>;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
 
+function createDraftProfile(shells: ShellInfo[]): TerminalProfile {
+  return {
+    id: `${DRAFT_ID_PREFIX}${Date.now()}`,
+    name: '',
+    shellId: shells[0]?.id ?? '',
+    args: [],
+    envVars: {},
+    cwd: null,
+    startupCommand: null,
+    envType: null,
+    envVersion: null,
+    color: null,
+    isDefault: false,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
+function isDraftId(id: string | null | undefined): boolean {
+  return !!id && id.startsWith(DRAFT_ID_PREFIX);
+}
+
 export function ProfilesSection({
   terminal,
   onEdit,
-  onCreateNew,
   onFromTemplate,
   onSaveAsTemplate,
   onExportAll,
   t,
 }: ProfilesSectionProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftProfile, setDraftProfile] = useState<TerminalProfile | null>(null);
+  const storeLastLaunchAtById = useTerminalStore((s) => s.lastLaunchAtById);
+  const lastLaunchAtById = terminal.lastLaunchAtById ?? storeLastLaunchAtById;
+
+  // Derive the effective selection: prefer explicit user selection, fall back to default profile then first.
+  // Computing this from props (rather than syncing via useEffect) avoids cascading renders.
+  const effectiveSelectedId = useMemo<string | null>(() => {
+    if (selectedId && isDraftId(selectedId)) return selectedId;
+    if (selectedId && terminal.profiles.some((p) => p.id === selectedId)) return selectedId;
+    return terminal.profiles.find((p) => p.isDefault)?.id ?? terminal.profiles[0]?.id ?? null;
+  }, [selectedId, terminal.profiles]);
+
+  const selectedProfile = useMemo<TerminalProfile | null>(() => {
+    if (effectiveSelectedId && isDraftId(effectiveSelectedId)) {
+      return draftProfile;
+    }
+    if (!effectiveSelectedId) return null;
+    return terminal.profiles.find((p) => p.id === effectiveSelectedId) ?? null;
+  }, [effectiveSelectedId, draftProfile, terminal.profiles]);
+
+  const handleSelect = useCallback((id: string) => {
+    setSelectedId(id);
+  }, []);
+
+  const handleCreateNew = useCallback(() => {
+    const draft = createDraftProfile(terminal.shells);
+    setDraftProfile(draft);
+    setSelectedId(draft.id);
+  }, [terminal.shells]);
+
+  const handleSave = useCallback(async (next: TerminalProfile) => {
+    const wasDraft = isDraftId(effectiveSelectedId);
+    if (wasDraft) {
+      const payload: TerminalProfile = { ...next, id: '' };
+      const newId = (await terminal.createProfile(payload)) ?? null;
+      setDraftProfile(null);
+      setSelectedId(newId ?? terminal.profiles[0]?.id ?? null);
+    } else {
+      await terminal.updateProfile(next);
+      setSelectedId(next.id);
+    }
+  }, [effectiveSelectedId, terminal]);
+
+  const handleDelete = useCallback((id: string) => {
+    if (isDraftId(id)) {
+      setDraftProfile(null);
+      setSelectedId(terminal.profiles[0]?.id ?? null);
+      return;
+    }
+    terminal.deleteProfile(id);
+    setSelectedId((prev) => (prev === id ? null : prev));
+  }, [terminal]);
+
   return (
     <div className="space-y-4">
       <div>
@@ -40,22 +147,59 @@ export function ProfilesSection({
         <p className="text-sm text-muted-foreground">{t('terminal.sectionProfilesDesc')}</p>
       </div>
 
-      <TerminalProfileList
-        profiles={terminal.profiles}
-        onLaunch={terminal.launchProfile}
-        onEdit={onEdit}
-        onDelete={terminal.deleteProfile}
-        onSetDefault={terminal.setDefaultProfile}
-        onCreateNew={onCreateNew}
-        onDuplicate={terminal.duplicateProfile}
-        onExportAll={onExportAll}
-        onImport={terminal.importProfiles}
-        onFromTemplate={onFromTemplate}
-        onSaveAsTemplate={onSaveAsTemplate}
-        launchingProfileId={terminal.launchingProfileId}
-        lastLaunchResult={terminal.lastLaunchResult}
-        onClearLaunchResult={terminal.clearLaunchResult}
-      />
+      <ResizablePanelGroup
+        direction="horizontal"
+        className="min-h-[600px] rounded-lg border"
+      >
+        <ResizablePanel defaultSize={36} minSize={24} maxSize={56} className="overflow-hidden">
+          <div className="h-full overflow-auto p-3">
+            <TerminalProfileList
+              profiles={terminal.profiles}
+              onLaunch={terminal.launchProfileExternal}
+              onRunOnce={terminal.launchProfile}
+              onEdit={onEdit}
+              onDelete={handleDelete}
+              onSetDefault={terminal.setDefaultProfile}
+              onCreateNew={handleCreateNew}
+              onDuplicate={terminal.duplicateProfile}
+              onExportAll={onExportAll}
+              onImport={terminal.importProfiles}
+              onFromTemplate={onFromTemplate}
+              onSaveAsTemplate={onSaveAsTemplate}
+              launchingProfileId={terminal.launchingProfileId}
+              lastLaunchResult={terminal.lastLaunchResult}
+              onClearLaunchResult={terminal.clearLaunchResult}
+              selectedId={effectiveSelectedId}
+              onSelect={handleSelect}
+              compact
+              hideGlobalLaunchResult
+              lastLaunchAtById={lastLaunchAtById}
+            />
+          </div>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel defaultSize={64} minSize={44} className="overflow-hidden">
+          <TerminalProfileDetail
+            profile={selectedProfile}
+            shells={terminal.shells}
+            hosts={terminal.hosts}
+            launchingProfileId={terminal.launchingProfileId}
+            lastLaunchResult={terminal.lastLaunchResult}
+            onLaunch={terminal.launchProfileExternal}
+            onRunOnce={terminal.launchProfile}
+            onSave={handleSave}
+            onDelete={handleDelete}
+            onDuplicate={terminal.duplicateProfile}
+            onSaveAsTemplate={onSaveAsTemplate}
+            onOpenInDialog={onEdit}
+            onClearLaunchResult={terminal.clearLaunchResult}
+            shellEnvVars={terminal.shellEnvVars}
+            onFetchShellEnvVars={terminal.fetchShellEnvVars}
+            onRevealShellEnvVar={terminal.revealShellEnvVar}
+          />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+
     </div>
   );
 }

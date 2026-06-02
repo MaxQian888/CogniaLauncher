@@ -33,11 +33,13 @@ import {
 } from '@/components/ui/dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Play, Pencil, Trash2, Star, Plus, Loader2, Copy, Download, Upload, MoreHorizontal, Terminal, LayoutTemplate, Bookmark, Search, ChevronDown } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { LaunchResult, TerminalProfile } from '@/types/tauri';
 import { getShellIcon } from '@/components/terminal/shared/shell-icon';
 import { useLocale } from '@/components/providers/locale-provider';
 import { toast } from 'sonner';
 import { writeClipboard } from '@/lib/clipboard';
+import { cn } from '@/lib/utils';
 
 function getRelativeTime(dateStr: string): string {
   const date = new Date(dateStr);
@@ -99,7 +101,10 @@ function isValidImportProfile(value: unknown): value is { id?: string; name: str
 
 interface TerminalProfileListProps {
   profiles: TerminalProfile[];
+  /** Primary launch action — opens a real interactive external terminal window. */
   onLaunch: (id: string) => void;
+  /** Secondary "run once" action — runs the profile and captures output. */
+  onRunOnce?: (id: string) => void;
   onEdit: (profile: TerminalProfile) => void;
   onDelete: (id: string) => void;
   onSetDefault: (id: string) => void;
@@ -115,11 +120,22 @@ interface TerminalProfileListProps {
     result: LaunchResult;
   } | null;
   onClearLaunchResult?: () => void;
+  /** Currently selected profile id (for Master-Detail mode). */
+  selectedId?: string | null;
+  /** Invoked when a row is selected. Enables row-click selection. */
+  onSelect?: (id: string) => void;
+  /** Compact mode hides Environment / WorkingDir / Updated columns for narrow containers. */
+  compact?: boolean;
+  /** Hide the global Launch Result Card (used when the result is shown elsewhere — e.g. in a detail panel). */
+  hideGlobalLaunchResult?: boolean;
+  /** Optional map of profileId → ISO timestamp of last launch (used for "recently launched" chip). */
+  lastLaunchAtById?: Record<string, string>;
 }
 
 export function TerminalProfileList({
   profiles,
   onLaunch,
+  onRunOnce,
   onEdit,
   onDelete,
   onSetDefault,
@@ -132,6 +148,11 @@ export function TerminalProfileList({
   launchingProfileId = null,
   lastLaunchResult = null,
   onClearLaunchResult,
+  selectedId = null,
+  onSelect,
+  compact = false,
+  hideGlobalLaunchResult = false,
+  lastLaunchAtById,
 }: TerminalProfileListProps) {
   const { t } = useLocale();
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -268,7 +289,7 @@ export function TerminalProfileList({
       </div>
 
       {/* Launch result card */}
-      {lastLaunchResult && (
+      {!hideGlobalLaunchResult && lastLaunchResult && (
         <Card aria-live="polite">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">{t('terminal.lastLaunchResult')}</CardTitle>
@@ -445,28 +466,83 @@ export function TerminalProfileList({
               <tr className="border-b bg-muted/30 text-xs text-muted-foreground">
                 <th className="px-4 py-2.5 text-left font-medium">{t('terminal.profile')}</th>
                 <th className="px-3 py-2.5 text-left font-medium">{t('terminal.shell')}</th>
-                <th className="px-3 py-2.5 text-left font-medium">{t('terminal.environment')}</th>
-                <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell">{t('terminal.workingDir')}</th>
-                <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">{t('terminal.updated')}</th>
+                {!compact && (
+                  <th className="px-3 py-2.5 text-left font-medium">{t('terminal.environment')}</th>
+                )}
+                {!compact && (
+                  <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell">{t('terminal.workingDir')}</th>
+                )}
+                {!compact && (
+                  <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">{t('terminal.updated')}</th>
+                )}
                 <th className="px-4 py-2.5 text-right font-medium">{t('terminal.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {sortedProfiles.map((profile) => {
                 const isLaunching = launchingProfileId === profile.id;
+                const isSelected = selectedId === profile.id;
+                const launchedAt = lastLaunchAtById?.[profile.id];
+                const launchedAtRelative = launchedAt ? getRelativeTime(launchedAt) : '';
+                const selectable = !!onSelect;
 
                 return (
-                  <tr key={profile.id} className="group">
+                  <tr
+                    key={profile.id}
+                    className={cn(
+                      'group',
+                      selectable && 'cursor-pointer hover:bg-accent/40',
+                      isSelected && 'bg-accent/60',
+                    )}
+                    data-state={isSelected ? 'selected' : undefined}
+                    aria-selected={isSelected || undefined}
+                    onClick={selectable ? () => onSelect!(profile.id) : undefined}
+                    tabIndex={selectable ? 0 : undefined}
+                    onKeyDown={selectable
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            onSelect!(profile.id);
+                          }
+                        }
+                      : undefined}
+                  >
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         {profile.color && (
                           <div className="h-6 w-0.5 shrink-0 rounded-full" style={{ backgroundColor: profile.color }} />
                         )}
-                        <span className="font-medium">{profile.name}</span>
-                        {profile.isDefault && (
-                          <Badge variant="secondary" className="h-4 px-1 text-[10px]">
-                            <Star className="mr-0.5 h-2.5 w-2.5" />
-                            {t('terminal.default')}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className={cn(
+                                'h-6 w-6 shrink-0',
+                                profile.isDefault
+                                  ? 'text-amber-500 hover:text-amber-500/80'
+                                  : 'text-muted-foreground hover:text-foreground',
+                              )}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!profile.isDefault) onSetDefault(profile.id);
+                              }}
+                              aria-pressed={profile.isDefault}
+                              aria-label={profile.isDefault ? t('terminal.default') : t('terminal.setDefault')}
+                              disabled={profile.isDefault}
+                            >
+                              <Star className={cn('h-3.5 w-3.5', profile.isDefault && 'fill-current')} />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {profile.isDefault ? t('terminal.default') : t('terminal.setDefault')}
+                          </TooltipContent>
+                        </Tooltip>
+                        <span className="font-medium truncate">{profile.name}</span>
+                        {launchedAtRelative && (
+                          <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal text-muted-foreground">
+                            {launchedAtRelative}
                           </Badge>
                         )}
                       </div>
@@ -477,29 +553,39 @@ export function TerminalProfileList({
                         <span className="text-xs">{profile.shellId}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5">
-                      {profile.envType ? (
+                    {!compact && (
+                      <td className="px-3 py-2.5">
+                        {profile.envType ? (
+                          <span className="text-xs text-muted-foreground">
+                            {profile.envType}{profile.envVersion ? ` ${profile.envVersion}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    )}
+                    {!compact && (
+                      <td className="hidden px-3 py-2.5 md:table-cell">
+                        {profile.cwd ? (
+                          <code className="text-xs text-muted-foreground truncate block max-w-[180px]" title={profile.cwd}>{profile.cwd}</code>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    )}
+                    {!compact && (
+                      <td className="hidden px-3 py-2.5 text-right sm:table-cell">
                         <span className="text-xs text-muted-foreground">
-                          {profile.envType}{profile.envVersion ? ` ${profile.envVersion}` : ''}
+                          {profile.updatedAt ? getRelativeTime(profile.updatedAt) : '—'}
                         </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="hidden px-3 py-2.5 md:table-cell">
-                      {profile.cwd ? (
-                        <code className="text-xs text-muted-foreground truncate block max-w-[180px]" title={profile.cwd}>{profile.cwd}</code>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="hidden px-3 py-2.5 text-right sm:table-cell">
-                      <span className="text-xs text-muted-foreground">
-                        {profile.updatedAt ? getRelativeTime(profile.updatedAt) : '—'}
-                      </span>
-                    </td>
+                      </td>
+                    )}
                     <td className="px-4 py-2.5 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div
+                        className="flex items-center justify-end gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
                         <Button
                           size="sm"
                           variant="default"
@@ -521,6 +607,12 @@ export function TerminalProfileList({
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            {onRunOnce && (
+                              <DropdownMenuItem onClick={() => onRunOnce(profile.id)}>
+                                <Play className="h-4 w-4 mr-2" />
+                                {t('terminal.runOnce')}
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={() => onEdit(profile)}>
                               <Pencil className="h-4 w-4 mr-2" />
                               {t('terminal.edit')}

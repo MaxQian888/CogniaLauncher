@@ -1,13 +1,12 @@
 'use client';
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TerminalDetectedShells } from '@/components/terminal/terminal-detected-shells';
-import { TerminalShellFramework } from '@/components/terminal/terminal-shell-framework';
-import { TerminalEnvVars } from '@/components/terminal/terminal-env-vars';
+import { TerminalHostPicker } from '@/components/terminal/terminal-host-picker';
 import type { UseTerminalReturn } from '@/hooks/terminal/use-terminal';
 
 interface ShellEnvironmentSectionProps {
@@ -16,6 +15,13 @@ interface ShellEnvironmentSectionProps {
 }
 
 export function ShellEnvironmentSection({ terminal, t }: ShellEnvironmentSectionProps) {
+  const { detectHosts, resourceStale } = terminal;
+  useEffect(() => {
+    if (resourceStale.hosts) {
+      void detectHosts();
+    }
+  }, [detectHosts, resourceStale.hosts]);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -35,7 +41,6 @@ export function ShellEnvironmentSection({ terminal, t }: ShellEnvironmentSection
         </Button>
       </div>
 
-      {/* Shells subsection — always open */}
       <div className="rounded-lg border">
         <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2.5">
           <div className="flex items-center gap-2 text-sm font-medium">
@@ -61,63 +66,36 @@ export function ShellEnvironmentSection({ terminal, t }: ShellEnvironmentSection
         </div>
       </div>
 
-      {/* Frameworks subsection — collapsible */}
-      <Collapsible>
-        <div className="rounded-lg border">
-          <CollapsibleTrigger className="flex w-full items-center justify-between bg-muted/30 px-4 py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors">
-            <div className="flex items-center gap-2">
-              {t('terminal.tabFrameworks')}
-              {terminal.frameworks.length > 0 && (
-                <Badge variant="secondary" className="h-5 min-w-5 px-1 text-xs">{terminal.frameworks.length}</Badge>
-              )}
-            </div>
-            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="border-t p-4">
-              <TerminalShellFramework
-                shells={terminal.shells}
-                frameworks={terminal.frameworks}
-                plugins={terminal.plugins}
-                frameworkReadouts={terminal.frameworkReadouts}
-                frameworkCacheStats={terminal.frameworkCacheStats}
-                frameworkCacheLoading={terminal.frameworkCacheLoading}
-                onDetectFrameworks={terminal.detectFrameworks}
-                onFetchPlugins={terminal.fetchPlugins}
-                onFetchCacheStats={terminal.fetchFrameworkCacheStats}
-                onGetFrameworkCacheInfo={terminal.getSingleFrameworkCacheInfo}
-                onCleanFrameworkCache={terminal.cleanFrameworkCache}
-                loading={terminal.loading}
-              />
-            </div>
-          </CollapsibleContent>
+      <div className="rounded-lg border">
+        <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2.5">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            {t('terminal.hostsTitle')}
+            {terminal.hosts.length > 0 && (
+              <Badge variant="secondary" className="h-5 min-w-5 px-1 text-xs">
+                {terminal.hosts.length}
+              </Badge>
+            )}
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => { void terminal.detectHosts(); }}
+            disabled={terminal.hostsLoading}
+            className="gap-1.5"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', terminal.hostsLoading && 'animate-spin')} />
+            {t('common.refresh')}
+          </Button>
         </div>
-      </Collapsible>
-
-      {/* Env Vars subsection — collapsible */}
-      <Collapsible>
-        <div className="rounded-lg border">
-          <CollapsibleTrigger className="flex w-full items-center justify-between bg-muted/30 px-4 py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors">
-            <div className="flex items-center gap-2">
-              {t('terminal.tabEnvVars')}
-              {terminal.shellEnvVars.length > 0 && (
-                <Badge variant="secondary" className="h-5 min-w-5 px-1 text-xs">{terminal.shellEnvVars.length}</Badge>
-              )}
-            </div>
-            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform [[data-state=open]_&]:rotate-180" />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="border-t p-4">
-              <TerminalEnvVars
-                shellEnvVars={terminal.shellEnvVars}
-                onFetchShellEnvVars={terminal.fetchShellEnvVars}
-                onRevealShellEnvVar={terminal.revealShellEnvVar}
-                loading={terminal.loading}
-              />
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
+        <p className="px-4 pt-2 text-xs text-muted-foreground">{t('terminal.hostsDescription')}</p>
+        <TerminalHostPicker
+          hosts={terminal.hosts}
+          defaultHostId={terminal.defaultHostId}
+          loading={terminal.hostsLoading}
+          onSetDefault={terminal.setDefaultHost}
+          t={t}
+        />
+      </div>
     </div>
   );
 }

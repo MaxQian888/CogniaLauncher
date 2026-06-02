@@ -351,6 +351,64 @@ where
     })
 }
 
+/// Spawn a process detached from the launcher: no captured output, no waiting.
+/// Returns the spawned PID when available.
+///
+/// Used to open interactive terminal windows (Workstream 1). `new_console`
+/// requests a fresh console window on Windows — pass `true` for bare-shell hosts
+/// (conhost) that need their own window, and `false` for GUI terminal hosts
+/// (Windows Terminal, Alacritty, WezTerm) that create their own window and would
+/// otherwise spawn a stray empty console.
+pub fn spawn_detached(
+    program: &str,
+    args: &[&str],
+    options: Option<ProcessOptions>,
+    new_console: bool,
+) -> ProcessResult<Option<u32>> {
+    let options = options.unwrap_or_default();
+
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+
+    if let Some(cwd) = &options.cwd {
+        cmd.current_dir(cwd);
+    }
+    for (key, value) in &options.env {
+        cmd.env(key, value);
+    }
+
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::null());
+    cmd.stderr(Stdio::null());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let base = if new_console {
+            CREATE_NEW_CONSOLE
+        } else {
+            DETACHED_PROCESS
+        };
+        cmd.creation_flags(base | CREATE_NEW_PROCESS_GROUP);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Put the child in its own process group so it survives the launcher and
+        // detaches from our controlling terminal. `new_console` has no analogue on
+        // Unix — GUI terminal emulators manage their own windows.
+        let _ = new_console;
+        cmd.process_group(0);
+    }
+
+    let child = cmd.spawn()?;
+    Ok(Some(child.id()))
+}
+
 pub async fn which(program: &str) -> Option<String> {
     #[cfg(windows)]
     let result = execute("where", &[program], None).await;
@@ -575,6 +633,25 @@ mod tests {
         assert_eq!(output.stdout, "out");
         assert_eq!(output.stderr, "err");
         assert!(output.success);
+    }
+
+    #[test]
+    fn test_spawn_detached_returns_pid() {
+        // Use new_console=false so no window appears during tests.
+        #[cfg(windows)]
+        let pid = spawn_detached("cmd", &["/C", "exit"], None, false).unwrap();
+
+        #[cfg(not(windows))]
+        let pid = spawn_detached("true", &[], None, false).unwrap();
+
+        assert!(pid.is_some());
+        assert!(pid.unwrap() > 0);
+    }
+
+    #[test]
+    fn test_spawn_detached_nonexistent_program_errors() {
+        let result = spawn_detached("nonexistent_program_xyz_12345", &[], None, false);
+        assert!(result.is_err());
     }
 
     #[test]

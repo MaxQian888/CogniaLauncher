@@ -292,6 +292,91 @@ fn legacy_launch_stdout(result: LaunchResult) -> String {
     result.stdout
 }
 
+/// Resolve which detected host to launch into: the profile's chosen host if
+/// present and available, otherwise the preferred default, otherwise the first.
+fn resolve_launch_host(
+    profile: &TerminalProfile,
+    hosts: &[terminal::TerminalHostInfo],
+) -> Option<terminal::TerminalHostInfo> {
+    if let Some(host_id) = profile
+        .launch
+        .host
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        if let Some(host) = hosts.iter().find(|h| h.id == host_id) {
+            return Some(host.clone());
+        }
+    }
+    if let Some(default_id) = terminal::preferred_default_host_id(hosts) {
+        if let Some(host) = hosts.iter().find(|h| h.id == default_id) {
+            return Some(host.clone());
+        }
+    }
+    hosts.first().cloned()
+}
+
+/// Launch a profile into a real interactive external terminal window (detached;
+/// output is not captured). Reuses `build_launch_options` for cwd/env/proxy so the
+/// host process — and the shell it spawns — inherit the correct environment.
+async fn launch_profile_external_internal(
+    profile: &TerminalProfile,
+    settings: &Settings,
+    registry: crate::SharedRegistry,
+) -> Result<terminal::LaunchOutcome, String> {
+    let (shell_type, executable) = resolve_profile_shell(profile).await?;
+
+    let hosts = terminal::detect_terminal_hosts().await;
+    let host = resolve_launch_host(profile, &hosts)
+        .ok_or_else(|| "No terminal host available".to_string())?;
+
+    let keep_open = profile.launch.keep_open;
+    let shell_args = terminal::build_shell_args(
+        shell_type,
+        &profile.args,
+        profile.startup_command.as_deref(),
+        keep_open,
+        host.capabilities.keep_open,
+    );
+
+    let title = Some(profile.name.as_str()).filter(|value| !value.trim().is_empty());
+    let tab_color = profile
+        .color
+        .as_deref()
+        .filter(|value| !value.trim().is_empty());
+    let cwd = profile
+        .cwd
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    let (program, args) = terminal::build_host_invocation(
+        host.kind,
+        &host.executable_path,
+        &executable,
+        &shell_args,
+        cwd,
+        title,
+        tab_color,
+        keep_open,
+    );
+
+    // Reuse the captured-path option builder (cwd/env/proxy/env_type), but do not
+    // capture output for a detached interactive window.
+    let mut options = build_launch_options(profile, settings, registry).await?;
+    options.capture_output = false;
+    options.timeout = None;
+
+    let args_ref: Vec<&str> = args.iter().map(|arg| arg.as_str()).collect();
+    let new_console = terminal::host_needs_new_console(host.kind);
+    let pid =
+        crate::platform::process::spawn_detached(&program, &args_ref, Some(options), new_console)
+            .map_err(|e| e.to_string())?;
+
+    Ok(terminal::LaunchOutcome { host: host.id, pid })
+}
+
 fn apply_launch_overrides(
     mut profile: TerminalProfile,
     env_type: Option<String>,
@@ -485,6 +570,68 @@ pub async fn terminal_launch_profile_detailed(
     let profile = apply_launch_overrides(profile, env_type, env_version, cwd);
     let settings_snapshot = settings.read().await.clone();
     launch_profile_internal(&profile, &settings_snapshot, registry.inner().clone()).await
+}
+
+#[tauri::command]
+pub async fn terminal_launch_profile_external(
+    id: String,
+    env_type: Option<String>,
+    env_version: Option<String>,
+    cwd: Option<String>,
+    manager: State<'_, SharedTerminalProfileManager>,
+    settings: State<'_, SharedSettings>,
+    registry: State<'_, crate::SharedRegistry>,
+) -> Result<terminal::LaunchOutcome, String> {
+    let profile = {
+        let manager_guard = manager.read().await;
+        manager_guard
+            .get_profile(&id)
+            .cloned()
+            .ok_or_else(|| format!("Profile '{}' not found", id))?
+    };
+    let profile = apply_launch_overrides(profile, env_type, env_version, cwd);
+    let settings_snapshot = settings.read().await.clone();
+    launch_profile_external_internal(&profile, &settings_snapshot, registry.inner().clone()).await
+}
+
+#[tauri::command]
+pub async fn terminal_detect_hosts() -> Result<Vec<terminal::TerminalHostInfo>, String> {
+    let mut hosts = terminal::detect_terminal_hosts().await;
+    if let Some(default_id) = terminal::preferred_default_host_id(&hosts) {
+        for host in &mut hosts {
+            host.is_default = host.id == default_id;
+        }
+    }
+    Ok(hosts)
+}
+
+#[tauri::command]
+pub async fn terminal_get_default_host(
+    settings: State<'_, SharedSettings>,
+) -> Result<Option<String>, String> {
+    let settings_guard = settings.read().await;
+    let configured = settings_guard
+        .get_value("terminal.default_host")
+        .filter(|value| !value.is_empty());
+    if configured.is_some() {
+        return Ok(configured);
+    }
+    drop(settings_guard);
+    let hosts = terminal::detect_terminal_hosts().await;
+    Ok(terminal::preferred_default_host_id(&hosts))
+}
+
+#[tauri::command]
+pub async fn terminal_set_default_host(
+    host_id: String,
+    settings: State<'_, SharedSettings>,
+) -> Result<(), String> {
+    let mut settings_guard = settings.write().await;
+    settings_guard
+        .set_value("terminal.default_host", &host_id)
+        .map_err(|e| e.to_string())?;
+    settings_guard.save().await.map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]

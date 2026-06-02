@@ -22,6 +22,7 @@ import type {
   TerminalReadoutStatus,
   TerminalFrameworkReadout,
   TerminalShellReadout,
+  TerminalHostReadout,
 } from '@/types/terminal';
 
 interface UseTerminalOptions {
@@ -509,6 +510,84 @@ export function useTerminal({ t }: UseTerminalOptions) {
 
   const clearLaunchResult = useCallback(() => {
     setState((prev) => ({ ...prev, lastLaunchResult: null }));
+  }, []);
+
+  // Terminal hosts (Workstream 1)
+  const detectHosts = useCallback(async () => {
+    if (!isTauri()) return;
+    setState((prev) => ({ ...prev, hostsLoading: true }));
+    try {
+      const [hosts, defaultHostId] = await Promise.all([
+        tauri.terminalDetectHosts(),
+        tauri.terminalGetDefaultHost(),
+      ]);
+      const now = Date.now();
+      setState((prev) => ({
+        ...prev,
+        hosts,
+        defaultHostId: defaultHostId ?? null,
+        hostsLoading: false,
+        hostReadouts: hosts.reduce<Record<string, TerminalHostReadout>>(
+          (acc, host) => {
+            acc[host.id] = {
+              hostId: host.id,
+              status: 'ready',
+              degradedReason: null,
+              freshness: 'fresh',
+              lastUpdatedAt: now,
+            };
+            return acc;
+          },
+          {},
+        ),
+        resourceStale: { ...prev.resourceStale, hosts: false },
+      }));
+    } catch (e) {
+      setState((prev) => ({ ...prev, hostsLoading: false, error: String(e) }));
+    }
+  }, []);
+
+  const setDefaultHost = useCallback(
+    async (hostId: string) => {
+      if (!isTauri()) return;
+      try {
+        await tauri.terminalSetDefaultHost(hostId);
+        setState((prev) => ({ ...prev, defaultHostId: hostId }));
+        toast.success(t('terminal.toastDefaultHostSet'));
+      } catch (e) {
+        toast.error(
+          t('terminal.toastDefaultHostFailed', { error: String(e) }),
+        );
+      }
+    },
+    [t],
+  );
+
+  const launchProfileExternal = useCallback(
+    async (id: string) => {
+      if (!isTauri()) return undefined;
+      setState((prev) => ({ ...prev, launchingProfileId: id }));
+      try {
+        const outcome = await tauri.terminalLaunchProfileExternal(id);
+        setState((prev) => ({
+          ...prev,
+          launchingProfileId: null,
+          lastLaunchOutcome: { profileId: id, outcome },
+        }));
+        markStoreProfileLaunched(id);
+        toast.success(t('terminal.toastProfileLaunchedExternal'));
+        return outcome;
+      } catch (e) {
+        setState((prev) => ({ ...prev, launchingProfileId: null }));
+        toast.error(t('terminal.toastLaunchFailed', { error: String(e) }));
+        return undefined;
+      }
+    },
+    [markStoreProfileLaunched, t],
+  );
+
+  const clearLaunchOutcome = useCallback(() => {
+    setState((prev) => ({ ...prev, lastLaunchOutcome: null }));
   }, []);
 
   const clearConfigMutationState = useCallback(() => {
@@ -1574,6 +1653,10 @@ export function useTerminal({ t }: UseTerminalOptions) {
     setDefaultProfile,
     launchProfile,
     clearLaunchResult,
+    detectHosts,
+    setDefaultHost,
+    launchProfileExternal,
+    clearLaunchOutcome,
     clearConfigMutationState,
     clearProxySyncState,
     markResourcesStale,

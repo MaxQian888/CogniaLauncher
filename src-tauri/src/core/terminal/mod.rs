@@ -9,10 +9,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub mod host;
+pub mod launch;
 
 pub use host::{
-    HostCapabilities, KeepOpenStrategy, TerminalHostInfo, TerminalHostKind,
+    detect_terminal_hosts, preferred_default_host_id, HostCapabilities, KeepOpenStrategy,
+    TerminalHostInfo, TerminalHostKind,
 };
+pub use launch::{build_host_invocation, build_shell_args, host_needs_new_console, LaunchOutcome};
 
 // ============================================================================
 // Shell Detection

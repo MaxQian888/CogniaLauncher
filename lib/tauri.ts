@@ -277,6 +277,8 @@ export type {
   ShellPlugin,
   FrameworkCacheInfo,
   ShellConfigEntries,
+  TerminalHostInfo,
+  LaunchOutcome,
   DiagnosticExportOptions,
   DiagnosticCaptureFrontendCrashOptions,
   DiagnosticExportResult,
@@ -526,6 +528,8 @@ import type {
   ShellPlugin,
   FrameworkCacheInfo,
   ShellConfigEntries,
+  TerminalHostInfo,
+  LaunchOutcome,
   DiagnosticExportOptions,
   DiagnosticCaptureFrontendCrashOptions,
   DiagnosticExportResult,
@@ -4158,6 +4162,34 @@ export const terminalLaunchProfileDetailed = (
     envVersion: options?.envVersion,
     cwd: options?.cwd,
   });
+
+/** Launch a profile into a real interactive external terminal window (detached) */
+export const terminalLaunchProfileExternal = (
+  id: string,
+  options?: {
+    envType?: string;
+    envVersion?: string;
+    cwd?: string;
+  },
+) =>
+  invoke<LaunchOutcome>("terminal_launch_profile_external", {
+    id,
+    envType: options?.envType,
+    envVersion: options?.envVersion,
+    cwd: options?.cwd,
+  });
+
+/** Detect installed terminal hosts (emulators) on this system */
+export const terminalDetectHosts = () =>
+  invoke<TerminalHostInfo[]>("terminal_detect_hosts");
+
+/** Get the configured (or auto-preferred) default terminal host id */
+export const terminalGetDefaultHost = () =>
+  invoke<string | null>("terminal_get_default_host");
+
+/** Set the preferred default terminal host id */
+export const terminalSetDefaultHost = (hostId: string) =>
+  invoke<void>("terminal_set_default_host", { hostId });
 
 /** Read a shell config file */
 export const terminalReadConfig = (path: string) =>
