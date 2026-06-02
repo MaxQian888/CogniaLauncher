@@ -62,9 +62,9 @@ jest.mock('@/lib/tauri', () => ({
     mockTraySetTerminalProfiles(...args);
     return Promise.resolve();
   },
-  terminalLaunchProfile: (...args: unknown[]) => {
+  terminalLaunchProfileExternal: (...args: unknown[]) => {
     mockTerminalLaunchProfile(...args);
-    return Promise.resolve("launched");
+    return Promise.resolve({ host: "windows-terminal", pid: 1234 });
   },
   wslGetStatus: (...args: unknown[]) => mockWslGetStatus(...args),
 }));

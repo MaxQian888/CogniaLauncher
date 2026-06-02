@@ -20,7 +20,7 @@ import {
   listenDownloadResumeAll,
   listenToggleAlwaysOnTop,
   listenTrayShowNotificationsChanged,
-  terminalLaunchProfile,
+  terminalLaunchProfileExternal,
   wslGetStatus,
   type TrayLanguage,
 } from '@/lib/tauri';
@@ -181,7 +181,7 @@ export function useTraySync() {
     let unlisten: (() => void) | undefined;
 
     listenTrayTerminalLaunch((profileId) => {
-      terminalLaunchProfile(profileId)
+      terminalLaunchProfileExternal(profileId)
         .then(() => {
           markProfileLaunched(profileId);
         })
