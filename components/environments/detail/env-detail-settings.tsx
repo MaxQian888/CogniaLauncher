@@ -9,6 +9,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  ChevronDown,
   FileCode,
   RefreshCw,
   Variable,
@@ -23,10 +29,66 @@ import { toast } from "sonner";
 import { EnvVarsEditor } from "@/components/environments/shared/env-vars-editor";
 import { DetectionFilesList } from "@/components/environments/shared/detection-files-list";
 import { AutoSwitchToggle } from "@/components/environments/shared/auto-switch-toggle";
+import { cn } from "@/lib/utils";
 
 interface EnvDetailSettingsProps {
   envType: string;
   t: (key: string, params?: Record<string, string | number>) => string;
+}
+
+/**
+ * Lightweight sub-section header. Doesn't reuse `components/settings/CollapsibleSection`
+ * because that component is tied to the `SettingsSection` enum + global settings
+ * registry; a detail-page Tab needs simpler chrome without that coupling.
+ */
+interface SubSectionProps {
+  title: string;
+  description: string;
+  icon: React.ReactNode;
+  defaultOpen?: boolean;
+  testId?: string;
+  children: React.ReactNode;
+}
+
+function SettingsSubSection({
+  title,
+  description,
+  icon,
+  defaultOpen = true,
+  testId,
+  children,
+}: SubSectionProps) {
+  return (
+    <Collapsible defaultOpen={defaultOpen}>
+      <Card>
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "w-full text-left rounded-t-xl",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "group",
+            )}
+            data-testid={testId}
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-3">
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <CardTitle className="text-base flex items-center gap-2">
+                  {icon}
+                  {title}
+                </CardTitle>
+                <CardDescription>{description}</CardDescription>
+              </div>
+              <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 mt-1 transition-transform group-data-[state=closed]:rotate-[-90deg]" />
+            </CardHeader>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent>{children}</CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
+  );
 }
 
 export function EnvDetailSettings({ envType, t }: EnvDetailSettingsProps) {
@@ -97,68 +159,47 @@ export function EnvDetailSettings({ envType, t }: EnvDetailSettingsProps) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Auto Switch */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <RefreshCw className="h-4 w-4" />
-            {t("environments.details.autoSwitch")}
-          </CardTitle>
-          <CardDescription>
-            {t("environments.details.autoSwitchDesc")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <AutoSwitchToggle
-            enabled={envSettings.autoSwitch}
-            onToggle={handleToggleAutoSwitch}
-            t={t}
-          />
-        </CardContent>
-      </Card>
+    <div className="space-y-4">
+      <SettingsSubSection
+        title={t("environments.detail.settingsSubGeneral")}
+        description={t("environments.details.autoSwitchDesc")}
+        icon={<RefreshCw className="h-4 w-4" />}
+        testId="env-settings-section-general"
+      >
+        <AutoSwitchToggle
+          enabled={envSettings.autoSwitch}
+          onToggle={handleToggleAutoSwitch}
+          t={t}
+        />
+      </SettingsSubSection>
 
-      {/* Environment Variables */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Variable className="h-4 w-4" />
-            {t("environments.details.envVariables")}
-          </CardTitle>
-          <CardDescription>
-            {t("environments.details.envVariablesDesc")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <EnvVarsEditor
-            variables={envSettings.envVariables}
-            onAdd={handleAddEnvVariable}
-            onRemove={handleRemoveEnvVariable}
-            onToggle={handleToggleEnvVariable}
-            t={t}
-          />
-        </CardContent>
-      </Card>
+      <SettingsSubSection
+        title={t("environments.detail.settingsSubEnvVar")}
+        description={t("environments.details.envVariablesDesc")}
+        icon={<Variable className="h-4 w-4" />}
+        testId="env-settings-section-envvar"
+      >
+        <EnvVarsEditor
+          variables={envSettings.envVariables}
+          onAdd={handleAddEnvVariable}
+          onRemove={handleRemoveEnvVariable}
+          onToggle={handleToggleEnvVariable}
+          t={t}
+        />
+      </SettingsSubSection>
 
-      {/* Project Detection Files */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <FileCode className="h-4 w-4" />
-            {t("environments.details.projectDetection")}
-          </CardTitle>
-          <CardDescription>
-            {t("environments.details.projectDetectionDesc")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <DetectionFilesList
-            files={envSettings.detectionFiles}
-            onToggle={handleToggleDetectionFile}
-            t={t}
-          />
-        </CardContent>
-      </Card>
+      <SettingsSubSection
+        title={t("environments.detail.settingsSubDetection")}
+        description={t("environments.details.projectDetectionDesc")}
+        icon={<FileCode className="h-4 w-4" />}
+        testId="env-settings-section-detection"
+      >
+        <DetectionFilesList
+          files={envSettings.detectionFiles}
+          onToggle={handleToggleDetectionFile}
+          t={t}
+        />
+      </SettingsSubSection>
     </div>
   );
 }

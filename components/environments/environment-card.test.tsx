@@ -31,6 +31,7 @@ jest.mock("@/components/providers/locale-provider", () => ({
         "environments.createVersionFile": "Creates .{type}-version file",
         "environments.browseVersions": "Browse Versions",
         "environments.viewDetails": "View Details",
+        "environments.card.advancedOptions": "Advanced",
         "environments.detected": "Detected",
         "environments.toast.installing": `Installing ${params?.type || ""} ${params?.version || ""}`,
         "environments.toast.installFailed": `Install failed: ${params?.error || ""}`,
@@ -105,9 +106,17 @@ describe("EnvironmentCard", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseEnvironmentStore.mockReturnValue({
+    // The component now calls useEnvironmentStore both bare and with a selector
+    // (post-v1.9 PrimaryCTA refactor). Make the mock honour both call shapes
+    // so older tests keep working without per-test rewiring.
+    const fakeState = {
       openVersionBrowser: mockOpenVersionBrowser,
-    });
+      updateCheckResults: {} as Record<string, unknown>,
+      availableVersions: {} as Record<string, unknown[]>,
+    };
+    mockUseEnvironmentStore.mockImplementation((selector?: (s: typeof fakeState) => unknown) =>
+      selector ? selector(fakeState) : fakeState,
+    );
     mockOnInstall.mockResolvedValue(undefined);
     mockOnUninstall.mockResolvedValue(undefined);
     mockOnSetGlobal.mockResolvedValue(undefined);
@@ -161,14 +170,24 @@ describe("EnvironmentCard", () => {
     expect(screen.getByText(/Detected.*18\.0\.0/)).toBeInTheDocument();
   });
 
-  it("renders version install section", () => {
+  // After v1.9 the install / uninstall / set-local controls live inside a
+  // `<Collapsible>` advanced area that is collapsed by default. Tests that
+  // assert on those controls expand it first via this helper.
+  async function expandAdvanced(): Promise<void> {
+    const user = userEvent.setup();
+    const toggle = screen.getByTestId("env-card-advanced-toggle");
+    await user.click(toggle);
+  }
+
+  it("renders version install section", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await expandAdvanced();
     expect(screen.getByText("Install New Version")).toBeInTheDocument();
   });
 
-  it("renders quick install select", () => {
+  it("renders quick install select", async () => {
     render(<EnvironmentCard env={defaultEnv} onInstall={mockOnInstall} />);
-    // Quick install dropdown should be rendered
+    await expandAdvanced();
     const selectTriggers = screen.getAllByRole("combobox");
     expect(selectTriggers.length).toBeGreaterThan(0);
   });
@@ -185,43 +204,59 @@ describe("EnvironmentCard", () => {
     });
   });
 
-  it("renders uninstall section when versions are installed", () => {
+  it("renders uninstall section when versions are installed", async () => {
     render(<EnvironmentCard env={defaultEnv} onUninstall={mockOnUninstall} />);
+    await expandAdvanced();
     expect(screen.getByText("Uninstall Version")).toBeInTheDocument();
   });
 
-  it("renders set local version section when onSetLocal is provided", () => {
+  it("renders set local version section when onSetLocal is provided", async () => {
     render(<EnvironmentCard env={defaultEnv} onSetLocal={mockOnSetLocal} />);
+    await expandAdvanced();
     expect(screen.getByText("Set Local Version")).toBeInTheDocument();
   });
 
-  it("renders browse versions button", () => {
+  // After v1.9 "Browse Versions" and "View Details" moved into the ⋯
+  // DropdownMenu next to the PrimaryCTA. Tests for those entries open the
+  // dropdown first.
+  async function openOverflowMenu(): Promise<void> {
+    const user = userEvent.setup();
+    const trigger = screen.getByTestId("env-card-more-actions");
+    await user.click(trigger);
+  }
+
+  it("renders browse versions button", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await openOverflowMenu();
     expect(screen.getByText("Browse Versions")).toBeInTheDocument();
   });
 
   it("calls openVersionBrowser when browse versions is clicked", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await openOverflowMenu();
     const user = userEvent.setup();
 
     await user.click(screen.getByText("Browse Versions"));
     expect(mockOpenVersionBrowser).toHaveBeenCalledWith("Node");
   });
 
-  it("renders view details button", () => {
+  it("renders view details button", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await openOverflowMenu();
     expect(screen.getByText("View Details")).toBeInTheDocument();
   });
 
-  it("renders view details as a link to the environment detail page", () => {
+  it("renders view details as a link to the environment detail page", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await openOverflowMenu();
     const link = screen.getByText("View Details").closest("a");
     expect(link).toHaveAttribute("href", "/environments/Node");
   });
 
   it("syncs shared workflow context before navigating to details", async () => {
-    const user = userEvent.setup();
     render(<EnvironmentCard env={defaultEnv} projectPath="/workspace/app" />);
+    await openOverflowMenu();
+    const user = userEvent.setup();
 
     await user.click(screen.getByText("View Details"));
 
@@ -258,13 +293,15 @@ describe("EnvironmentCard", () => {
     expect(screen.getByText("fnm")).toBeInTheDocument();
   });
 
-  it("renders custom version input", () => {
+  it("renders custom version input", async () => {
     render(<EnvironmentCard env={defaultEnv} onInstall={mockOnInstall} />);
+    await expandAdvanced();
     expect(screen.getByPlaceholderText("e.g., 18.0.0")).toBeInTheDocument();
   });
 
-  it("renders quick install placeholder", () => {
+  it("renders quick install placeholder", async () => {
     render(<EnvironmentCard env={defaultEnv} />);
+    await expandAdvanced();
     // Quick Install is always shown as a placeholder in the select
     expect(screen.getByText("Quick Install")).toBeInTheDocument();
   });

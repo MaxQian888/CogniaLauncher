@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -14,6 +15,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useLocale } from "@/components/providers/locale-provider";
 import type { VersionInfo } from "@/lib/tauri";
 import {
@@ -27,11 +35,70 @@ import {
   AlertCircle,
   Trash2,
   Loader2,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVersionBrowser } from "@/hooks/environments/use-version-browser";
+import { useNowMinute } from "@/hooks/shared/use-now-minute";
 import { formatDate } from "@/lib/version-utils";
 import type { VersionFilter } from "@/lib/constants/environments";
+
+type GroupMode = "flat" | "byYear" | "byMajor";
+type SortMode = "version" | "dateDesc" | "dateAsc";
+
+const NEW_BADGE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const LAST_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+
+function parseReleaseTime(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const t = Date.parse(value);
+  return Number.isFinite(t) ? t : null;
+}
+
+function parseMajor(version: string): number | null {
+  // Strip leading 'v' / non-digits before the first dot
+  const match = version.match(/^[^0-9]*(\d+)/);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+function groupVersions(
+  versions: VersionInfo[],
+  mode: GroupMode,
+): Array<{ label: string; versions: VersionInfo[] }> {
+  if (mode === "flat") {
+    return [{ label: "", versions }];
+  }
+  const buckets = new Map<string, VersionInfo[]>();
+  const orderedKeys: string[] = [];
+  for (const v of versions) {
+    let key: string;
+    if (mode === "byYear") {
+      const ts = parseReleaseTime(v.release_date);
+      key = ts !== null ? String(new Date(ts).getFullYear()) : "—";
+    } else {
+      const major = parseMajor(v.version);
+      key = major !== null ? `${major}.x` : "—";
+    }
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      orderedKeys.push(key);
+    }
+    buckets.get(key)!.push(v);
+  }
+  return orderedKeys.map((label) => ({
+    label,
+    versions: buckets.get(label) ?? [],
+  }));
+}
+
+function sortVersions(versions: VersionInfo[], mode: SortMode): VersionInfo[] {
+  if (mode === "version") return versions;
+  return [...versions].sort((a, b) => {
+    const aTs = parseReleaseTime(a.release_date) ?? 0;
+    const bTs = parseReleaseTime(b.release_date) ?? 0;
+    return mode === "dateDesc" ? bTs - aTs : aTs - bTs;
+  });
+}
 
 interface VersionBrowserPanelProps {
   envType: string;
@@ -86,6 +153,34 @@ export function VersionBrowserPanel({
     providerId,
     t,
   );
+
+  const [groupMode, setGroupMode] = useState<GroupMode>("flat");
+  const [sortMode, setSortMode] = useState<SortMode>("version");
+
+  const sortedVersions = useMemo(
+    () => sortVersions(displayVersions, sortMode),
+    [displayVersions, sortMode],
+  );
+
+  const groupedVersions = useMemo(
+    () => groupVersions(sortedVersions, groupMode),
+    [sortedVersions, groupMode],
+  );
+
+  const now = useNowMinute();
+
+  const timelineSummary = useMemo(() => {
+    const year = new Date(now).getFullYear();
+    let thisYear = 0;
+    let last90Days = 0;
+    for (const v of displayVersions) {
+      const ts = parseReleaseTime(v.release_date);
+      if (ts === null) continue;
+      if (new Date(ts).getFullYear() === year) thisYear += 1;
+      if (now - ts < LAST_90_DAYS_MS) last90Days += 1;
+    }
+    return { thisYear, last90Days };
+  }, [displayVersions, now]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -159,6 +254,60 @@ export function VersionBrowserPanel({
               )}
             </ToggleGroup>
           </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              {t("environments.versionBrowser.groupBy")}
+            </span>
+            <ToggleGroup
+              type="single"
+              value={groupMode}
+              onValueChange={(value) => value && setGroupMode(value as GroupMode)}
+              className="flex gap-1"
+            >
+              <ToggleGroupItem value="flat" size="sm" className="h-7 text-xs px-2.5">
+                {t("environments.versionBrowser.groupFlat")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="byYear" size="sm" className="h-7 text-xs px-2.5">
+                {t("environments.versionBrowser.groupByYear")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="byMajor" size="sm" className="h-7 text-xs px-2.5">
+                {t("environments.versionBrowser.groupByMajor")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+
+            <Select value={sortMode} onValueChange={(v) => setSortMode(v as SortMode)}>
+              <SelectTrigger
+                className="h-7 w-auto gap-1 px-2 text-xs"
+                aria-label={t("environments.versionBrowser.sortBy")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="version">
+                  {t("environments.versionBrowser.sortByVersion")}
+                </SelectItem>
+                <SelectItem value="dateDesc">
+                  {t("environments.versionBrowser.sortByDateDesc")}
+                </SelectItem>
+                <SelectItem value="dateAsc">
+                  {t("environments.versionBrowser.sortByDateAsc")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {(timelineSummary.thisYear > 0 || timelineSummary.last90Days > 0) && (
+            <p className="text-[11px] text-muted-foreground">
+              {t("environments.versionBrowser.summaryThisYear", {
+                count: timelineSummary.thisYear,
+              })}
+              {" · "}
+              {t("environments.versionBrowser.summaryLast90Days", {
+                count: timelineSummary.last90Days,
+              })}
+            </p>
+          )}
         </div>
 
         <ScrollArea className="flex-1">
@@ -194,18 +343,37 @@ export function VersionBrowserPanel({
                 <p>{t("environments.versionBrowser.noVersions")}</p>
               </div>
             ) : (
-              displayVersions.map((version) => (
+              groupedVersions.map((group, groupIdx) => (
+                <div key={group.label || `group-${groupIdx}`} className="space-y-2">
+                  {group.label && (
+                    <div className="sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 py-1 text-xs font-semibold text-muted-foreground border-b">
+                      {group.label}
+                      <span className="ml-1.5 opacity-70 tabular-nums">
+                        ({group.versions.length})
+                      </span>
+                    </div>
+                  )}
+                  {group.versions.map((version) => {
+                    const releaseTs = parseReleaseTime(version.release_date);
+                    const isNew =
+                      releaseTs !== null &&
+                      Date.now() - releaseTs < NEW_BADGE_WINDOW_MS;
+                    return (
                 <VersionItem
                   key={version.version}
                   version={version}
                   installed={isInstalled(version.version)}
                   installing={installingVersion === version.version}
                   selected={isVersionSelected(version.version)}
+                  isNew={isNew}
                   onInstall={() => handleInstall(version.version)}
                   onToggleSelect={() => handleToggleSelection(version.version)}
                   formatDate={formatDate}
                   t={t}
                 />
+                    );
+                  })}
+                </div>
               ))
             )}
           </div>
@@ -290,6 +458,7 @@ interface VersionItemProps {
   installed: boolean;
   installing: boolean;
   selected: boolean;
+  isNew?: boolean;
   onInstall: () => void;
   onToggleSelect: () => void;
   formatDate: (date: string | null) => string | null;
@@ -301,6 +470,7 @@ function VersionItem({
   installed,
   installing,
   selected,
+  isNew = false,
   onInstall,
   onToggleSelect,
   formatDate,
@@ -340,6 +510,15 @@ function VersionItem({
             {version.yanked && (
               <Badge variant="destructive" className="text-xs h-5">
                 {t("environments.versionBrowser.yanked")}
+              </Badge>
+            )}
+            {isNew && !version.deprecated && !version.yanked && (
+              <Badge
+                variant="outline"
+                className="text-xs h-5 gap-1 bg-emerald-50 dark:bg-emerald-950 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
+              >
+                <Sparkles className="h-3 w-3" />
+                {t("environments.versionBrowser.newBadge")}
               </Badge>
             )}
           </div>

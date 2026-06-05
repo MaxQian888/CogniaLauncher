@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback, useState, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { EnvironmentCard } from '@/components/environments/environment-card';
 import { AddEnvironmentDialog, type AddEnvironmentOptions } from '@/components/environments/add-environment-dialog';
 import { InstallationProgressDialog } from '@/components/environments/installation-progress-dialog';
@@ -13,7 +14,14 @@ import { EnvironmentToolbar } from '@/components/environments/environment-toolba
 import { EnvUpdatesSummary } from '@/components/environments/env-updates-summary';
 import { ProfileManager } from '@/components/environments/profile-manager';
 import { HealthCheckPanel } from '@/components/environments/health-check-panel';
+import { ProjectPathControl } from '@/components/environments/project-path-control';
+import { EnvironmentsKpiStrip } from '@/components/environments/environments-kpi-strip';
+import {
+  EnvironmentsChipFilter,
+  type EnvironmentChipKey,
+} from '@/components/environments/environments-chip-filter';
 import { PageHeader } from '@/components/layout/page-header';
+import { PageLoadingSkeleton } from '@/components/layout/page-loading-skeleton';
 import {
   Empty,
   EmptyHeader,
@@ -28,10 +36,9 @@ import { useEnvironmentDetection } from '@/hooks/environments/use-environment-de
 import { useEnvironmentWorkflow } from '@/hooks/environments/use-environment-workflow';
 import { useLocale } from '@/components/providers/locale-provider';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, Plus, Bookmark, FolderOpen, X, Monitor } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AlertCircle, Plus, Bookmark, Monitor } from 'lucide-react';
 import { isTauri } from '@/lib/tauri';
 
 export default function EnvironmentsPage() {
@@ -80,14 +87,23 @@ export default function EnvironmentsPage() {
   } = useEnvironmentStore();
   const { syncWorkflowContext } = useEnvironmentWorkflow();
   const { t } = useLocale();
+  const searchParams = useSearchParams();
   const [profileManagerOpen, setProfileManagerOpen] = useState(false);
+  const [chipFilter, setChipFilter] = useState<EnvironmentChipKey>('all');
+  const initialTab = (() => {
+    const raw = searchParams.get('tab');
+    return raw === 'installed' || raw === 'updates' || raw === 'all'
+      ? raw
+      : 'installed';
+  })();
+  const [activeTab, setActiveTab] = useState<'installed' | 'updates' | 'all'>(initialTab);
   const { getProjectDetectedForEnv } = useEnvironmentDetection({
     detectedVersions,
     availableProviders,
   });
 
   // Project path and auto version switch
-  const { projectPath, setProjectPath } = useProjectPath();
+  const { projectPath } = useProjectPath();
   useAutoVersionSwitch({ projectPath, enabled: isDesktop });
 
   // Track initialization to prevent duplicate fetches on re-renders
@@ -100,26 +116,6 @@ export default function EnvironmentsPage() {
     fetchProviders();
     detectVersions(projectPath || '.');
   }, [fetchEnvironments, fetchProviders, detectVersions, projectPath, isDesktop]);
-
-  const handleBrowseProjectPath = useCallback(async () => {
-    if (!isDesktop) return;
-    try {
-      const dialogModule = await import("@tauri-apps/plugin-dialog").catch(() => null);
-      if (dialogModule?.open) {
-        const selected = await dialogModule.open({
-          directory: true,
-          multiple: false,
-          title: t("environments.selectProjectPath"),
-        });
-        if (selected && typeof selected === "string") {
-          setProjectPath(selected);
-          await detectVersions(selected);
-        }
-      }
-    } catch {
-      // Fallback: user stays with current path
-    }
-  }, [setProjectPath, detectVersions, t, isDesktop]);
 
   const getEnvByType = (envType: string | null) => {
     if (!envType) return null;
@@ -211,13 +207,59 @@ export default function EnvironmentsPage() {
     versionBrowserEnvType,
   ]);
 
+  // Detected env_type set for chip filtering
+  const detectedEnvTypes = useMemo(
+    () => new Set(detectedVersions.map((d) => d.env_type)),
+    [detectedVersions],
+  );
+
+  // Chip filter predicate — kept separate so KPI counts can reuse it
+  const envMatchesChip = useCallback(
+    (env: typeof environments[number], chip: EnvironmentChipKey) => {
+      switch (chip) {
+        case 'installed':
+          return env.installed_versions.length > 0;
+        case 'notInstalled':
+          return env.installed_versions.length === 0;
+        case 'hasUpdates':
+          return Boolean(updateCheckResults[env.env_type]?.isOutdated);
+        case 'projectDetected':
+          return detectedEnvTypes.has(env.env_type);
+        case 'all':
+        default:
+          return true;
+      }
+    },
+    [detectedEnvTypes, updateCheckResults],
+  );
+
+  // Tab predicate — coarse grouping above chip filter
+  const envMatchesTab = useCallback(
+    (env: typeof environments[number], tab: 'installed' | 'updates' | 'all') => {
+      switch (tab) {
+        case 'installed':
+          return env.installed_versions.length > 0;
+        case 'updates':
+          return Boolean(updateCheckResults[env.env_type]?.isOutdated);
+        case 'all':
+        default:
+          return true;
+      }
+    },
+    [updateCheckResults],
+  );
+
   // Filter and sort environments
   const filteredEnvironments = useMemo(() => {
     return environments
       .filter((env) => {
-        // Status filter
+        // Tab filter (coarse)
+        if (!envMatchesTab(env, activeTab)) return false;
+        // Status filter (toolbar)
         if (statusFilter === 'available' && !env.available) return false;
         if (statusFilter === 'unavailable' && env.available) return false;
+        // Chip filter
+        if (!envMatchesChip(env, chipFilter)) return false;
         // Search filter
         if (searchQuery) {
           const query = searchQuery.toLowerCase();
@@ -240,7 +282,22 @@ export default function EnvironmentsPage() {
             return a.env_type.localeCompare(b.env_type);
         }
       });
-  }, [environments, searchQuery, statusFilter, sortBy]);
+  }, [environments, searchQuery, statusFilter, sortBy, chipFilter, envMatchesChip, activeTab, envMatchesTab]);
+
+  // Counts per Tab (independent of chip/search/status)
+  const tabCounts = useMemo(() => ({
+    installed: environments.filter((e) => envMatchesTab(e, 'installed')).length,
+    updates: environments.filter((e) => envMatchesTab(e, 'updates')).length,
+    all: environments.length,
+  }), [environments, envMatchesTab]);
+
+  // Counts per chip (independent of currently active chip)
+  const chipCounts = useMemo(() => ({
+    installed: environments.filter((e) => envMatchesChip(e, 'installed')).length,
+    notInstalled: environments.filter((e) => envMatchesChip(e, 'notInstalled')).length,
+    hasUpdates: environments.filter((e) => envMatchesChip(e, 'hasUpdates')).length,
+    projectDetected: environments.filter((e) => envMatchesChip(e, 'projectDetected')).length,
+  }), [environments, envMatchesChip]);
 
   const handleAddEnvironment = useCallback(async (language: string, provider: string, version: string, options: AddEnvironmentOptions) => {
     focusWorkflow(language, provider);
@@ -345,6 +402,11 @@ export default function EnvironmentsPage() {
     );
   }
 
+  // First-load skeleton: data not yet hydrated.
+  if (loading && environments.length === 0) {
+    return <PageLoadingSkeleton variant="tabs" />;
+  }
+
   return (
     <EnvironmentErrorBoundary
       fallbackTitle={t('environments.errorBoundary.title')}
@@ -357,6 +419,7 @@ export default function EnvironmentsPage() {
           description={t('environments.description')}
           actions={(
             <div className="flex items-center gap-2">
+              <ProjectPathControl />
               <Button variant="outline" size="sm" onClick={() => setProfileManagerOpen(true)} className="gap-2">
                 <Bookmark className="h-4 w-4" />
                 {t('environments.profiles.title')}
@@ -367,6 +430,22 @@ export default function EnvironmentsPage() {
               </Button>
             </div>
           )}
+        />
+
+        <EnvironmentsKpiStrip
+          environments={environments}
+          detectedVersions={detectedVersions}
+          updateCheckResults={updateCheckResults}
+          onJumpAll={() => setChipFilter('all')}
+          onJumpInstalled={() => setChipFilter('installed')}
+          onJumpUpdates={() => setChipFilter('hasUpdates')}
+          onJumpDetected={() => setChipFilter('projectDetected')}
+        />
+
+        <EnvironmentsChipFilter
+          value={chipFilter}
+          onChange={setChipFilter}
+          counts={chipCounts}
         />
 
         <div data-hint="env-version-switcher">
@@ -389,40 +468,6 @@ export default function EnvironmentsPage() {
         />
         </div>
 
-        {/* Project Path Selector */}
-        {isDesktop && (
-          <div className="flex items-center gap-2 text-sm">
-            <FolderOpen className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-muted-foreground shrink-0">{t('environments.projectPath')}:</span>
-            {projectPath ? (
-              <>
-                <code className="font-mono text-xs bg-muted px-2 py-1 rounded truncate max-w-[400px]" title={projectPath}>
-                  {projectPath}
-                </code>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 shrink-0"
-                  onClick={() => { setProjectPath(null); detectVersions('.'); }}
-                >
-                  <X className="h-3 w-3" />
-                </Button>
-              </>
-            ) : (
-              <span className="text-muted-foreground text-xs">{t('environments.noProjectSelected')}</span>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs gap-1.5 shrink-0"
-              onClick={handleBrowseProjectPath}
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              {t('environments.selectProject')}
-            </Button>
-          </div>
-        )}
-
         <EnvUpdatesSummary
           results={updateCheckResults}
           loading={loading}
@@ -440,22 +485,24 @@ export default function EnvironmentsPage() {
         </Alert>
       )}
 
-      {loading && environments.length === 0 ? (
-        <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
-          {[1, 2, 3, 4].map((i) => (
-            <Card key={i}>
-              <CardHeader>
-                <Skeleton className="h-6 w-24" />
-                <Skeleton className="h-4 w-32" />
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : filteredEnvironments.length === 0 ? (
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
+        <TabsList>
+          <TabsTrigger value="installed" data-testid="env-tab-installed">
+            {t('environments.listTabs.installed')}
+            <span className="ml-1.5 text-xs opacity-70 tabular-nums">{tabCounts.installed}</span>
+          </TabsTrigger>
+          <TabsTrigger value="updates" data-testid="env-tab-updates">
+            {t('environments.listTabs.updates')}
+            <span className="ml-1.5 text-xs opacity-70 tabular-nums">{tabCounts.updates}</span>
+          </TabsTrigger>
+          <TabsTrigger value="all" data-testid="env-tab-all">
+            {t('environments.listTabs.all')}
+            <span className="ml-1.5 text-xs opacity-70 tabular-nums">{tabCounts.all}</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {filteredEnvironments.length === 0 ? (
         environments.length === 0 ? (
           <EmptyState onAddEnvironment={openAddDialog} t={t} />
         ) : (

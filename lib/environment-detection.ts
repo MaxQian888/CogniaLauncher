@@ -115,6 +115,25 @@ export function formatDetectionSource(source: string, sourceType?: string): stri
   return source.replaceAll('_', ' ').trim();
 }
 
+export type DetectionSourceKind = 'local' | 'manifest' | 'global' | 'unknown';
+
+/**
+ * Map a backend-provided source_type to its i18n key under `environments.sources.*`.
+ * Returns `null` when the type has no dedicated translation slot.
+ */
+export function getDetectionSourceI18nKey(sourceType?: string): string | null {
+  switch (sourceType) {
+    case 'local':
+      return 'environments.sources.local';
+    case 'manifest':
+      return 'environments.sources.manifest';
+    case 'global':
+      return 'environments.sources.global';
+    default:
+      return null;
+  }
+}
+
 function formatCompilerFamilyName(family: string, variant?: string | null): string {
   const normalizedVariant = variant?.trim();
   if (normalizedVariant) {

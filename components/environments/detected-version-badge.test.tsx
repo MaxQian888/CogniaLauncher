@@ -52,12 +52,58 @@ describe("DetectedVersionBadge", () => {
     expect(container.querySelector("svg")).toBeInTheDocument();
   });
 
-  it("does not render Scan icon in compact mode", () => {
+  it("renders source icon in compact mode", () => {
     const { container } = render(
       <DetectedVersionBadge {...defaultProps} compact />,
     );
-    // Compact mode should not have the Scan icon svg
-    expect(container.querySelector("svg")).toBeNull();
+    // Compact mode now shows a source-type icon (Scan by default) for parity
+    // with full mode so the source kind is visually distinguishable everywhere.
+    expect(container.querySelector("svg")).toBeInTheDocument();
+  });
+
+  function lucideIconClassNames(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll("svg"))
+      .flatMap((svg) => Array.from(svg.classList))
+      .filter((cls) => cls.startsWith("lucide-"));
+  }
+
+  it("uses a manifest/json icon when sourceType is manifest", () => {
+    const { container } = render(
+      <DetectedVersionBadge
+        {...defaultProps}
+        sourceType="manifest"
+        source="package.json"
+      />,
+    );
+    const classes = lucideIconClassNames(container);
+    // lucide-react renames FileJson → file-braces in newer versions; accept either.
+    expect(
+      classes.some((c) => /file.*(json|braces)/i.test(c)),
+    ).toBe(true);
+  });
+
+  it("uses a globe icon when sourceType is global", () => {
+    const { container } = render(
+      <DetectedVersionBadge
+        {...defaultProps}
+        sourceType="global"
+        source="default"
+      />,
+    );
+    const classes = lucideIconClassNames(container);
+    expect(classes.some((c) => /globe/i.test(c))).toBe(true);
+  });
+
+  it("uses a file/code icon when sourceType is local", () => {
+    const { container } = render(
+      <DetectedVersionBadge
+        {...defaultProps}
+        sourceType="local"
+        source=".nvmrc"
+      />,
+    );
+    const classes = lucideIconClassNames(container);
+    expect(classes.some((c) => /file.*code/i.test(c))).toBe(true);
   });
 
   it("shows mismatch warning when current version is not compatible", () => {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,18 @@ import { isTauri } from "@/lib/tauri";
 import { useEnvironmentStore, getLogicalEnvType } from "@/lib/stores/environment";
 import { useEnvironmentWorkflow } from "@/hooks/environments/use-environment-workflow";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Download,
   Trash2,
   Check,
@@ -43,6 +56,12 @@ import {
   List,
   Settings2,
   Loader2,
+  ChevronsUpDown,
+  MoreVertical,
+  ArrowUpCircle,
+  RefreshCw,
+  Package,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale } from "@/components/providers/locale-provider";
@@ -82,7 +101,12 @@ export function EnvironmentCard({
   projectPath,
 }: EnvironmentCardProps) {
   const { t } = useLocale();
-  const { openVersionBrowser } = useEnvironmentStore();
+  const router = useRouter();
+  const openVersionBrowser = useEnvironmentStore((s) => s.openVersionBrowser);
+  const updateResult = useEnvironmentStore(
+    (s) => s.updateCheckResults[env.env_type],
+  );
+  const availableVersions = useEnvironmentStore((s) => s.availableVersions);
   const { syncWorkflowContext } = useEnvironmentWorkflow();
   const [customVersion, setCustomVersion] = useState("");
   const [localProjectPath, setLocalProjectPath] = useState("");
@@ -98,6 +122,29 @@ export function EnvironmentCard({
 
   const logicalType = getLogicalEnvType(env.env_type);
   const langInfo = LANGUAGES.find((l) => l.id === logicalType);
+
+  // Risk flags for installed versions — sourced from the version-browser cache
+  // (`availableVersions[envType::providerId]`). If the user hasn't opened the
+  // browser yet the map is empty and no risk badges are shown; we deliberately
+  // do NOT trigger a fetch here to keep the card render side-effect free.
+  const versionRiskMap = (() => {
+    const compositeKey = `${env.env_type}::${currentProviderId}`;
+    const versions =
+      availableVersions[compositeKey]
+      ?? availableVersions[env.env_type]
+      ?? availableVersions[env.provider_id]
+      ?? [];
+    const map = new Map<string, { deprecated: boolean; yanked: boolean }>();
+    for (const v of versions) {
+      if (v.deprecated || v.yanked) {
+        map.set(v.version, {
+          deprecated: Boolean(v.deprecated),
+          yanked: Boolean(v.yanked),
+        });
+      }
+    }
+    return map;
+  })();
 
   const handleViewDetails = () => {
     syncWorkflowContext(logicalType, {
@@ -188,6 +235,63 @@ export function EnvironmentCard({
       // Fallback: user types path manually
     }
   };
+
+  // ---- Primary CTA computation ----
+  // Centralises the "what's the most useful single action right now?" logic so
+  // the header has one obvious button instead of three competing flows.
+  type PrimaryAction = {
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    onClick: () => void;
+    variant?: "default" | "outline" | "secondary";
+  };
+
+  const hasInstalled = env.installed_versions.length > 0;
+  const hasUpdate = Boolean(updateResult?.isOutdated && updateResult?.latestVersion);
+  const detectedMismatch = Boolean(
+    detectedVersion?.version
+      && env.current_version
+      && detectedVersion.version !== env.current_version,
+  );
+
+  const navigateDetails = () => {
+    handleViewDetails();
+    router.push(`/environments/${logicalType}`);
+  };
+
+  let primaryAction: PrimaryAction;
+  if (detectedMismatch && detectedVersion) {
+    primaryAction = {
+      label: t("environments.card.primaryActionSwitch", {
+        version: detectedVersion.version,
+      }),
+      icon: RefreshCw,
+      onClick: () => handleInstall(detectedVersion.version),
+    };
+  } else if (hasUpdate && updateResult?.latestVersion) {
+    primaryAction = {
+      label: t("environments.card.primaryActionUpdate", {
+        version: updateResult.latestVersion,
+      }),
+      icon: ArrowUpCircle,
+      onClick: () => handleInstall(updateResult.latestVersion!),
+    };
+  } else if (!hasInstalled) {
+    primaryAction = {
+      label: t("environments.card.primaryActionInstall"),
+      icon: Download,
+      onClick: () => handleInstall("latest"),
+    };
+  } else {
+    primaryAction = {
+      label: t("environments.card.primaryActionManage"),
+      icon: Settings2,
+      onClick: navigateDetails,
+      variant: "outline",
+    };
+  }
+
+  const PrimaryIcon = primaryAction.icon;
 
   return (
       <Card className={cn(loading && "opacity-70", langInfo?.color)}>
@@ -283,20 +387,59 @@ export function EnvironmentCard({
                 {t("environments.installedVersions")}
               </Label>
               <div className="flex flex-wrap gap-2">
-                {env.installed_versions.map((v) => (
+                {env.installed_versions.map((v) => {
+                  const risk = versionRiskMap.get(v.version);
+                  const isDeprecated = Boolean(risk?.deprecated);
+                  const isYanked = Boolean(risk?.yanked);
+                  return (
                   <Tooltip key={v.version}>
                     <TooltipTrigger asChild>
                       <Badge
                         variant={v.is_current ? "default" : "secondary"}
-                        className={cn("cursor-pointer hover:opacity-80 transition-opacity", settingGlobalVersion && "pointer-events-none opacity-50")}
+                        className={cn(
+                          "cursor-pointer hover:opacity-80 transition-opacity gap-1",
+                          settingGlobalVersion && "pointer-events-none opacity-50",
+                          // Visual style mirrors version-browser-panel.tsx
+                          // (lines 334-344) so risk markers feel native to
+                          // both surfaces.
+                          isDeprecated && !isYanked &&
+                            "border border-amber-400 dark:border-amber-700 opacity-70",
+                          isYanked &&
+                            "border border-destructive opacity-50",
+                        )}
                         onClick={() => handleSetGlobal(v.version)}
+                        data-risk={isYanked ? "yanked" : isDeprecated ? "deprecated" : undefined}
                       >
-                        {settingGlobalVersion === v.version ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : v.is_current && <Check className="h-3 w-3 mr-1" />}
+                        {settingGlobalVersion === v.version ? (
+                          <Loader2 className="h-3 w-3 mr-0.5 animate-spin" />
+                        ) : v.is_current ? (
+                          <Check className="h-3 w-3 mr-0.5" />
+                        ) : null}
+                        {(isDeprecated || isYanked) && (
+                          <AlertTriangle
+                            className={cn(
+                              "h-3 w-3",
+                              isYanked
+                                ? "text-destructive"
+                                : "text-amber-600 dark:text-amber-400",
+                            )}
+                          />
+                        )}
                         {v.version}
                       </Badge>
                     </TooltipTrigger>
                     <TooltipContent>
-                      <div className="text-xs">
+                      <div className="text-xs space-y-0.5">
+                        {isYanked && (
+                          <p className="font-medium text-destructive">
+                            {t("environments.versionBrowser.yanked")}
+                          </p>
+                        )}
+                        {isDeprecated && !isYanked && (
+                          <p className="font-medium text-amber-600 dark:text-amber-400">
+                            {t("environments.versionBrowser.deprecated")}
+                          </p>
+                        )}
                         <p>
                           {t("environments.tooltip.size")} {formatSize(v.size)}
                         </p>
@@ -312,11 +455,25 @@ export function EnvironmentCard({
                       </div>
                     </TooltipContent>
                   </Tooltip>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
 
+          <Collapsible defaultOpen={false} className="space-y-3">
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-between -mx-2 px-2 h-8 text-xs text-muted-foreground"
+                data-testid="env-card-advanced-toggle"
+              >
+                <span>{t("environments.card.advancedOptions")}</span>
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-4">
           <div className="space-y-3">
             <Label className="text-sm font-medium">
               {t("environments.installNewVersion")}
@@ -483,32 +640,65 @@ export function EnvironmentCard({
               </p>
             </div>
           )}
+            </CollapsibleContent>
+          </Collapsible>
 
-          {/* Action Buttons */}
+          {/* Primary CTA + overflow menu */}
           <div className="flex gap-2 pt-3 border-t">
             <Button
-              variant="outline"
               size="sm"
+              variant={primaryAction.variant ?? "default"}
               className="flex-1 gap-2"
-              onClick={() => openVersionBrowser(env.env_type)}
+              onClick={primaryAction.onClick}
+              disabled={isInstalling || loading}
+              data-testid="env-card-primary-cta"
             >
-              <List className="h-4 w-4" />
-              {t("environments.browseVersions")}
+              <PrimaryIcon className="h-4 w-4" />
+              <span className="truncate">{primaryAction.label}</span>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1 gap-2"
-              asChild
-            >
-              <Link
-                href={`/environments/${logicalType}`}
-                onClick={handleViewDetails}
-              >
-                <Settings2 className="h-4 w-4" />
-                {t("environments.viewDetails")}
-              </Link>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={t("environments.card.moreActions")}
+                  data-testid="env-card-more-actions"
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-50">
+                <DropdownMenuItem onClick={() => openVersionBrowser(env.env_type)}>
+                  <List className="h-4 w-4 mr-2" />
+                  {t("environments.browseVersions")}
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href={`/environments/${logicalType}`} onClick={handleViewDetails}>
+                    <Settings2 className="h-4 w-4 mr-2" />
+                    {t("environments.viewDetails")}
+                  </Link>
+                </DropdownMenuItem>
+                {hasInstalled && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => handleInstall("latest")}
+                      disabled={isInstalling}
+                    >
+                      <Download className="h-4 w-4 mr-2" />
+                      {t("environments.latest")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => handleInstall("lts")}
+                      disabled={isInstalling}
+                    >
+                      <Package className="h-4 w-4 mr-2" />
+                      {t("environments.lts")}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </CardContent>
       </Card>

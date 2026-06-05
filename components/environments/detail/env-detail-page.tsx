@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Separator } from '@/components/ui/separator';
 import {
   EnvDetailHeader,
   EnvDetailOverview,
@@ -11,10 +12,11 @@ import {
   EnvDetailSettings,
   EnvDetailShell,
   EnvDetailShims,
-  RustToolchainPanel,
-  CondaEnvironmentPanel,
-  GoToolsPanel,
 } from '@/components/environments/detail';
+import {
+  ToolchainPanel,
+  hasToolchainTab,
+} from '@/components/environments/detail/toolchain-panel';
 import { ENV_TYPE_TO_PROVIDERS } from '@/components/environments/detail/env-detail-packages';
 import { VersionBrowserPanel } from '@/components/environments/version-browser-panel';
 import { InstallationProgressDialog } from '@/components/environments/installation-progress-dialog';
@@ -33,7 +35,7 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from '@/components/ui/empty';
-import { LayoutDashboard, Layers, Package, Settings2, Terminal, Link2, Monitor, Wrench } from 'lucide-react';
+import { LayoutDashboard, Layers, Package, Settings2, Terminal, Monitor, Wrench } from 'lucide-react';
 import { isTauri, terminalLaunchProfile } from '@/lib/tauri';
 
 interface EnvDetailPageClientProps {
@@ -132,9 +134,11 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
     env?.provider_id ?? currentProviderId,
   );
   const hasPackagesTab = (ENV_TYPE_TO_PROVIDERS[envType]?.length ?? 0) > 0;
-  const hasRustToolchainTab = envType === 'rust';
-  const hasCondaPanelTab = envType === 'python' && envProviders().some((provider) => provider.id === 'conda');
-  const hasGoToolsTab = envType === 'go';
+  const toolchainProviderIds = useMemo(
+    () => envProviders().map((p) => p.id),
+    [envProviders],
+  );
+  const showToolchainTab = hasToolchainTab(envType, toolchainProviderIds);
 
   useEffect(() => {
     syncWorkflowContext(envType, {
@@ -284,35 +288,19 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
               {t('environments.detail.tabPackages')}
             </TabsTrigger>
           )}
-          {hasRustToolchainTab && (
-            <TabsTrigger value="rustToolchain" className="gap-1.5">
+          {showToolchainTab && (
+            <TabsTrigger value="toolchain" className="gap-1.5">
               <Wrench className="h-3.5 w-3.5" />
-              {t('environments.detail.tabRustToolchain')}
-            </TabsTrigger>
-          )}
-          {hasCondaPanelTab && (
-            <TabsTrigger value="conda" className="gap-1.5">
-              <Wrench className="h-3.5 w-3.5" />
-              {t('environments.detail.tabConda')}
-            </TabsTrigger>
-          )}
-          {hasGoToolsTab && (
-            <TabsTrigger value="goTools" className="gap-1.5">
-              <Wrench className="h-3.5 w-3.5" />
-              {t('environments.detail.tabGoTools')}
+              {t('environments.detail.tabToolchain')}
             </TabsTrigger>
           )}
           <TabsTrigger value="settings" className="gap-1.5">
             <Settings2 className="h-3.5 w-3.5" />
             {t('environments.detail.tabSettings')}
           </TabsTrigger>
-          <TabsTrigger value="shell" className="gap-1.5">
+          <TabsTrigger value="shellShims" className="gap-1.5">
             <Terminal className="h-3.5 w-3.5" />
-            {t('environments.detail.tabShell')}
-          </TabsTrigger>
-          <TabsTrigger value="shims" className="gap-1.5">
-            <Link2 className="h-3.5 w-3.5" />
-            {t('environments.detail.tabShims')}
+            {t('environments.detail.tabShellShims')}
           </TabsTrigger>
         </TabsList>
 
@@ -348,21 +336,12 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
           </TabsContent>
         )}
 
-        {hasRustToolchainTab && (
-          <TabsContent value="rustToolchain">
-            <RustToolchainPanel />
-          </TabsContent>
-        )}
-
-        {hasCondaPanelTab && (
-          <TabsContent value="conda">
-            <CondaEnvironmentPanel />
-          </TabsContent>
-        )}
-
-        {hasGoToolsTab && (
-          <TabsContent value="goTools">
-            <GoToolsPanel />
+        {showToolchainTab && (
+          <TabsContent value="toolchain">
+            <ToolchainPanel
+              envType={envType}
+              availableProviderIds={toolchainProviderIds}
+            />
           </TabsContent>
         )}
 
@@ -370,15 +349,13 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
           <EnvDetailSettings envType={envType} t={t} />
         </TabsContent>
 
-        <TabsContent value="shell">
+        <TabsContent value="shellShims" className="space-y-6">
           <EnvDetailShell
             envType={envType}
             currentVersion={env?.current_version}
             t={t}
           />
-        </TabsContent>
-
-        <TabsContent value="shims">
+          <Separator />
           <EnvDetailShims envType={envType} t={t} />
         </TabsContent>
       </Tabs>

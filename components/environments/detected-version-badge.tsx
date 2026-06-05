@@ -1,9 +1,22 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { Scan, AlertTriangle } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  Scan,
+  AlertTriangle,
+  FileCode,
+  FileJson,
+  Globe,
+  type LucideIcon,
+} from "lucide-react";
 import {
   formatDetectionSource,
+  getDetectionSourceI18nKey,
   isDetectedVersionCompatible,
 } from "@/lib/environment-detection";
 
@@ -15,6 +28,12 @@ interface DetectedVersionBadgeProps {
   t: (key: string, params?: Record<string, string | number>) => string;
   compact?: boolean;
 }
+
+const SOURCE_ICONS: Record<string, LucideIcon> = {
+  local: FileCode,
+  manifest: FileJson,
+  global: Globe,
+};
 
 export function DetectedVersionBadge({
   version,
@@ -28,9 +47,14 @@ export function DetectedVersionBadge({
   const isMismatch =
     currentVersion != null &&
     !isDetectedVersionCompatible(currentVersion, version);
+  const SourceIcon = (sourceType && SOURCE_ICONS[sourceType]) || Scan;
+  const sourceI18nKey = getDetectionSourceI18nKey(sourceType);
+  const sourceLabel = sourceI18nKey ? t(sourceI18nKey) : null;
+
+  const Icon = isMismatch ? AlertTriangle : SourceIcon;
 
   if (compact) {
-    return (
+    const badge = (
       <Badge
         variant="outline"
         className={
@@ -39,32 +63,58 @@ export function DetectedVersionBadge({
             : "gap-1.5 bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800 text-green-700 dark:text-green-300"
         }
       >
-        {isMismatch && <AlertTriangle className="h-3 w-3" />}
+        <Icon className="h-3 w-3" />
         {t("environments.detected")}: {version}
       </Badge>
+    );
+
+    if (!sourceLabel) return badge;
+
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span>{badge}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="text-xs">
+            {sourceLabel}: <span className="font-mono">{formattedSource}</span>
+          </p>
+        </TooltipContent>
+      </Tooltip>
     );
   }
 
   return (
     <div className="space-y-1">
-      <Badge
-        variant="outline"
-        className={
-          isMismatch
-            ? "gap-1.5 px-3 py-1.5 bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-300"
-            : "gap-1.5 px-3 py-1.5 bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800 text-green-700 dark:text-green-300"
-        }
-      >
-        {isMismatch ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-yellow-600 dark:text-yellow-400" />
-        ) : (
-          <Scan className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Badge
+            variant="outline"
+            className={
+              isMismatch
+                ? "gap-1.5 px-3 py-1.5 bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-300"
+                : "gap-1.5 px-3 py-1.5 bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800 text-green-700 dark:text-green-300"
+            }
+          >
+            <Icon
+              className={
+                isMismatch
+                  ? "h-3.5 w-3.5 text-yellow-600 dark:text-yellow-400"
+                  : "h-3.5 w-3.5 text-green-600 dark:text-green-400"
+              }
+            />
+            {t("environments.detected")}: {version} ({formattedSource})
+          </Badge>
+        </TooltipTrigger>
+        {sourceLabel && (
+          <TooltipContent>
+            <p className="text-xs">{sourceLabel}</p>
+          </TooltipContent>
         )}
-        {t("environments.detected")}: {version} ({formattedSource})
-      </Badge>
+      </Tooltip>
       {isMismatch && (
         <p className="text-xs text-yellow-600 dark:text-yellow-400">
-          {t("environments.versionMismatch", { detected: version, current: currentVersion })}
+          {t("environments.versionMismatch", { detected: version, current: currentVersion ?? "" })}
         </p>
       )}
     </div>
