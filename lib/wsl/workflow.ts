@@ -27,12 +27,22 @@ export type WslActionScope = 'runtime' | 'distro' | 'batch' | 'backup' | 'networ
 export type WslActionRisk = 'safe' | 'high';
 export type WslRefreshTarget = 'inventory' | 'runtime' | 'config' | 'backup' | 'network';
 
+export type WslMainTab = 'distros' | 'workflows' | 'configuration' | 'diagnostics';
+export type WslViewMode = 'grid' | 'list';
+export type WslSortBy = 'name' | 'state' | 'disk' | 'lastLaunch';
+export type WslQuickStatusFilter = 'all' | 'running' | 'stopped' | 'default' | 'wsl1' | 'wsl2';
+
 export interface WslOverviewContext {
   tab: WslOverviewTab;
   tag: string | null;
   origin: WslWorkflowOrigin;
   activeDistroName: string | null;
   continueAction: string | null;
+  mainTab: WslMainTab;
+  viewMode: WslViewMode;
+  sortBy: WslSortBy;
+  quickStatusFilter: WslQuickStatusFilter;
+  searchQuery: string;
 }
 
 export interface WslActionInventoryItem {
@@ -49,7 +59,23 @@ export const DEFAULT_WSL_OVERVIEW_CONTEXT: WslOverviewContext = {
   origin: 'overview',
   activeDistroName: null,
   continueAction: null,
+  mainTab: 'distros',
+  viewMode: 'grid',
+  sortBy: 'name',
+  quickStatusFilter: 'all',
+  searchQuery: '',
 };
+
+const WSL_MAIN_TABS: readonly WslMainTab[] = ['distros', 'workflows', 'configuration', 'diagnostics'];
+const WSL_VIEW_MODES: readonly WslViewMode[] = ['grid', 'list'];
+const WSL_SORT_BY: readonly WslSortBy[] = ['name', 'state', 'disk', 'lastLaunch'];
+const WSL_QUICK_STATUS: readonly WslQuickStatusFilter[] = ['all', 'running', 'stopped', 'default', 'wsl1', 'wsl2'];
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
 
 export const WSL_ACTION_INVENTORY: Record<string, WslActionInventoryItem> = {
   'runtime.installOnline': { id: 'runtime.installOnline', scope: 'runtime', risk: 'safe', refreshTargets: ['inventory', 'runtime'], longRunning: true },
@@ -500,6 +526,15 @@ export function sanitizeWslOverviewContext(
     origin: context?.origin ?? DEFAULT_WSL_OVERVIEW_CONTEXT.origin,
     activeDistroName: context?.activeDistroName ?? null,
     continueAction: context?.continueAction ?? null,
+    mainTab: pickEnum(context?.mainTab, WSL_MAIN_TABS, DEFAULT_WSL_OVERVIEW_CONTEXT.mainTab),
+    viewMode: pickEnum(context?.viewMode, WSL_VIEW_MODES, DEFAULT_WSL_OVERVIEW_CONTEXT.viewMode),
+    sortBy: pickEnum(context?.sortBy, WSL_SORT_BY, DEFAULT_WSL_OVERVIEW_CONTEXT.sortBy),
+    quickStatusFilter: pickEnum(
+      context?.quickStatusFilter,
+      WSL_QUICK_STATUS,
+      DEFAULT_WSL_OVERVIEW_CONTEXT.quickStatusFilter,
+    ),
+    searchQuery: typeof context?.searchQuery === 'string' ? context.searchQuery : '',
   };
 }
 

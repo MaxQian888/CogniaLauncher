@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,11 +31,11 @@ import { toast } from 'sonner';
 import { formatBytes } from '@/lib/utils';
 import { formatPmLabel, formatKb } from '@/lib/wsl';
 import { WslDistroConfigCard } from '@/components/wsl/wsl-distro-config-card';
+import { useWslDistroResourcesPolling } from '@/hooks/wsl/use-wsl-distro-resources-polling';
 import type { WslDistroOverviewProps } from '@/types/wsl';
 import type {
   WslDiskUsage,
   WslDistroEnvironment,
-  WslDistroResources,
 } from '@/types/tauri';
 
 export function WslDistroOverview({
@@ -58,16 +58,26 @@ export function WslDistroOverview({
   const [loadingDisk, setLoadingDisk] = useState(true);
   const [env, setEnv] = useState<WslDistroEnvironment | null>(null);
   const [envFetched, setEnvFetched] = useState(false);
-  const [resources, setResources] = useState<WslDistroResources | null>(null);
-  const [resourcesFetched, setResourcesFetched] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const autoRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [updatingPkgs, setUpdatingPkgs] = useState<'update' | 'upgrade' | null>(null);
-  const [lastResourceUpdate, setLastResourceUpdate] = useState<string | null>(null);
 
   const isRunning = distro?.state.toLowerCase() === 'running';
   const hasSnapshotInfo = Boolean(info);
   const loadingEnv = isRunning && !envFetched;
+
+  const {
+    current: resources,
+    status: resourcesStatus,
+    lastUpdatedAt: lastResourceUpdate,
+    refresh: refreshResources,
+  } = useWslDistroResourcesPolling({
+    distroName,
+    isRunning,
+    getDistroResources,
+    hasSnapshotInfo,
+    autoRefresh,
+  });
+
   const effectiveDiskUsage = info?.diskUsage.data ?? diskUsage;
   const effectiveIpAddress = isRunning
     ? (info?.ipAddress.data ?? ipAddress)
@@ -82,7 +92,7 @@ export function WslDistroOverview({
     : loadingEnv;
   const effectiveLoadingResources = hasSnapshotInfo
     ? info?.resources.state === 'loading'
-    : !resourcesFetched;
+    : resourcesStatus === 'loading' || resourcesStatus === 'idle';
   const canRefreshInfo = Boolean(onRefreshInfo);
 
   // Load disk usage
@@ -133,63 +143,13 @@ export function WslDistroOverview({
     return () => { cancelled = true; };
   }, [distroName, getIpAddress, hasSnapshotInfo, isRunning]);
 
-  // Load resource usage (only when running and prop provided)
-  useEffect(() => {
-    if (hasSnapshotInfo) return;
-    if (!isRunning || !getDistroResources) return;
-    let cancelled = false;
-    getDistroResources(distroName)
-      .then((res) => {
-        if (!cancelled) {
-          setResources(res);
-          setLastResourceUpdate(new Date().toLocaleTimeString());
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setResources(null);
-      })
-      .finally(() => {
-        if (!cancelled) setResourcesFetched(true);
-      });
-    return () => { cancelled = true; };
-  }, [distroName, getDistroResources, hasSnapshotInfo, isRunning]);
-
   const handleRefreshResources = useCallback(() => {
     if (onRefreshLiveInfo) {
       void onRefreshLiveInfo();
       return;
     }
-    if (!getDistroResources) return;
-    setResourcesFetched(false);
-    getDistroResources(distroName)
-      .then((res) => {
-        setResources(res);
-        setLastResourceUpdate(new Date().toLocaleTimeString());
-      })
-      .catch(() => setResources(null))
-      .finally(() => setResourcesFetched(true));
-  }, [distroName, getDistroResources, onRefreshLiveInfo]);
-
-  // Auto-refresh resource monitoring (5s interval)
-  useEffect(() => {
-    if (hasSnapshotInfo) return;
-    if (autoRefresh && isRunning && getDistroResources) {
-      autoRefreshRef.current = setInterval(() => {
-        getDistroResources(distroName)
-          .then((res) => {
-            setResources(res);
-            setLastResourceUpdate(new Date().toLocaleTimeString());
-          })
-          .catch(() => {});
-      }, 5000);
-    }
-    return () => {
-      if (autoRefreshRef.current) {
-        clearInterval(autoRefreshRef.current);
-        autoRefreshRef.current = null;
-      }
-    };
-  }, [autoRefresh, distroName, getDistroResources, hasSnapshotInfo, isRunning]);
+    refreshResources();
+  }, [onRefreshLiveInfo, refreshResources]);
 
   const handlePackageAction = useCallback(async (mode: 'update' | 'upgrade') => {
     if (!updateDistroPackages) return;
@@ -514,9 +474,9 @@ export function WslDistroOverview({
                   size="icon"
                   className="h-7 w-7"
                   onClick={handleRefreshResources}
-                  disabled={!resourcesFetched}
+                  disabled={resourcesStatus === 'loading'}
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${!resourcesFetched ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`h-3.5 w-3.5 ${resourcesStatus === 'loading' ? 'animate-spin' : ''}`} />
                 </Button>
                 {lastResourceUpdate && (
                   <span className="text-[11px] text-muted-foreground">{lastResourceUpdate}</span>

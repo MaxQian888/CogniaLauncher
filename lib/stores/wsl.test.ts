@@ -1,4 +1,5 @@
 import { useWslStore } from './wsl';
+import { DEFAULT_WSL_OVERVIEW_CONTEXT } from '@/lib/wsl/workflow';
 
 describe('useWslStore', () => {
   beforeEach(() => {
@@ -11,7 +12,8 @@ describe('useWslStore', () => {
       backupSchedules: [],
       workflowPresets: [],
       workflowSummaries: [],
-      overviewContext: { tab: 'installed', tag: null, origin: 'overview' },
+      overviewContext: DEFAULT_WSL_OVERVIEW_CONTEXT,
+      pathConvertHistory: [],
     });
   });
 
@@ -115,13 +117,60 @@ describe('useWslStore', () => {
       continueAction: 'launch',
     } as never);
 
-    expect(useWslStore.getState().overviewContext).toEqual({
+    expect(useWslStore.getState().overviewContext).toMatchObject({
       tab: 'available',
       tag: 'dev',
       origin: 'sidebar',
       activeDistroName: 'Ubuntu',
       continueAction: 'launch',
+      mainTab: 'distros',
+      viewMode: 'grid',
+      sortBy: 'name',
+      quickStatusFilter: 'all',
+      searchQuery: '',
     });
+  });
+
+  it('updates layout preferences via overview context', () => {
+    useWslStore.getState().setOverviewContext({
+      mainTab: 'configuration',
+      viewMode: 'list',
+      sortBy: 'disk',
+      quickStatusFilter: 'running',
+      searchQuery: 'ubuntu',
+    } as never);
+
+    expect(useWslStore.getState().overviewContext).toMatchObject({
+      mainTab: 'configuration',
+      viewMode: 'list',
+      sortBy: 'disk',
+      quickStatusFilter: 'running',
+      searchQuery: 'ubuntu',
+    });
+  });
+
+  it('records path conversion entries, dedupes by input+direction, and caps to 5', () => {
+    const add = useWslStore.getState().addPathConvertEntry;
+
+    add({ input: 'C:\\Users\\a', output: '/mnt/c/Users/a', direction: 'win-to-wsl' });
+    add({ input: 'C:\\Users\\b', output: '/mnt/c/Users/b', direction: 'win-to-wsl' });
+    add({ input: 'C:\\Users\\c', output: '/mnt/c/Users/c', direction: 'win-to-wsl' });
+    add({ input: 'C:\\Users\\d', output: '/mnt/c/Users/d', direction: 'win-to-wsl' });
+    add({ input: 'C:\\Users\\e', output: '/mnt/c/Users/e', direction: 'win-to-wsl' });
+    add({ input: 'C:\\Users\\f', output: '/mnt/c/Users/f', direction: 'win-to-wsl' });
+
+    const history = useWslStore.getState().pathConvertHistory;
+    expect(history).toHaveLength(5);
+    expect(history[0]?.input).toBe('C:\\Users\\f');
+    expect(history.find((entry) => entry.input === 'C:\\Users\\a')).toBeUndefined();
+
+    add({ input: 'C:\\Users\\f', output: '/mnt/c/Users/f', direction: 'win-to-wsl' });
+    const deduped = useWslStore.getState().pathConvertHistory;
+    expect(deduped).toHaveLength(5);
+    expect(deduped.filter((entry) => entry.input === 'C:\\Users\\f')).toHaveLength(1);
+
+    useWslStore.getState().clearPathConvertHistory();
+    expect(useWslStore.getState().pathConvertHistory).toEqual([]);
   });
 
   it('adds, updates, and removes workflow presets', () => {
@@ -358,7 +407,7 @@ describe('useWslStore', () => {
       },
     };
 
-    for (const version of [1, 2, 3, 4]) {
+    for (const version of [1, 2, 3, 4, 5]) {
       const migrated = getPersistConfig().migrate(persisted, version) as {
         overviewContext: {
           tab: string;
@@ -366,7 +415,13 @@ describe('useWslStore', () => {
           origin: string;
           activeDistroName: string | null;
           continueAction: string | null;
+          mainTab: string;
+          viewMode: string;
+          sortBy: string;
+          quickStatusFilter: string;
+          searchQuery: string;
         };
+        pathConvertHistory: unknown[];
         workflowPresets: Array<{ id: string; steps?: Array<{ kind: string }> }>;
         workflowSummaries: Array<{
           workflow: { steps?: Array<{ kind: string }> };
@@ -375,13 +430,19 @@ describe('useWslStore', () => {
         }>;
       };
 
-      expect(migrated.overviewContext).toEqual({
+      expect(migrated.overviewContext).toMatchObject({
         tab: 'available',
         tag: 'dev',
         origin: 'widget',
         activeDistroName: 'Ubuntu',
         continueAction: 'launch',
+        mainTab: 'distros',
+        viewMode: 'grid',
+        sortBy: 'name',
+        quickStatusFilter: 'all',
+        searchQuery: '',
       });
+      expect(migrated.pathConvertHistory).toEqual([]);
       expect(migrated.workflowPresets[0]).toEqual(
         expect.objectContaining({
           id: 'preset-1',
@@ -398,5 +459,37 @@ describe('useWslStore', () => {
         expect.objectContaining({ kind: 'health-check' }),
       ]);
     }
+  });
+
+  it('migrates path conversion history, filtering invalid entries and capping to 5', () => {
+    const getPersistConfig = () =>
+      (useWslStore as unknown as {
+        persist: {
+          getOptions: () => { migrate: (state: unknown, version: number) => unknown };
+        };
+      }).persist.getOptions();
+
+    const migrated = getPersistConfig().migrate({
+      pathConvertHistory: [
+        { input: 'C:\\a', output: '/mnt/c/a', direction: 'win-to-wsl', at: '2026-05-01T00:00:00Z' },
+        { input: '/mnt/c/b', output: 'C:\\b', direction: 'wsl-to-win', at: '2026-05-01T00:01:00Z' },
+        { input: 'C:\\c', output: '/mnt/c/c', direction: 'bogus-direction', at: 'now' },
+        null,
+        { input: 'C:\\d', output: '/mnt/c/d', direction: 'win-to-wsl', at: '2026-05-01T00:02:00Z' },
+        { input: 'C:\\e', output: '/mnt/c/e', direction: 'win-to-wsl', at: '2026-05-01T00:03:00Z' },
+        { input: 'C:\\f', output: '/mnt/c/f', direction: 'win-to-wsl', at: '2026-05-01T00:04:00Z' },
+        { input: 'C:\\g', output: '/mnt/c/g', direction: 'win-to-wsl', at: '2026-05-01T00:05:00Z' },
+      ],
+    }, 5) as { pathConvertHistory: Array<{ input: string; direction: string }> };
+
+    expect(migrated.pathConvertHistory).toHaveLength(5);
+    expect(migrated.pathConvertHistory.map((entry) => entry.input)).toEqual([
+      'C:\\a',
+      '/mnt/c/b',
+      'C:\\d',
+      'C:\\e',
+      'C:\\f',
+    ]);
+    expect(migrated.pathConvertHistory.every((entry) => entry.direction === 'win-to-wsl' || entry.direction === 'wsl-to-win')).toBe(true);
   });
 });

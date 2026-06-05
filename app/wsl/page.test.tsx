@@ -21,30 +21,34 @@ jest.mock("@/components/ui/tabs", () => {
       children,
       onValueChange,
       value,
+      ...rest
     }: {
       children: ReactNode;
       onValueChange?: (value: string) => void;
       value?: string;
-    }) => {
+    } & Record<string, unknown>) => {
       currentOnValueChange = onValueChange;
       return (
-        <div data-testid="tabs-root" data-value={value}>
+        <div data-testid="tabs-root" data-value={value} {...rest}>
           {children}
         </div>
       );
     },
-    TabsList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    TabsList: ({ children, ...rest }: { children: ReactNode } & Record<string, unknown>) => (
+      <div {...rest}>{children}</div>
+    ),
     TabsTrigger: ({
       children,
       value,
+      ...rest
     }: {
       children: ReactNode;
       value: string;
-    }) => (
-      <button onClick={() => currentOnValueChange?.(value)}>{children}</button>
+    } & Record<string, unknown>) => (
+      <button onClick={() => currentOnValueChange?.(value)} {...rest}>{children}</button>
     ),
-    TabsContent: ({ children }: { children: ReactNode }) => (
-      <div>{children}</div>
+    TabsContent: ({ children, ...rest }: { children: ReactNode } & Record<string, unknown>) => (
+      <div {...rest}>{children}</div>
     ),
   };
 });
@@ -677,6 +681,16 @@ jest.mock("@/components/wsl", () => ({
       <button data-testid="retry-batch-workflow" onClick={onRetry}>Retry Failed</button>
     </div>
   ) : null,
+  WslNetworkModeCard: ({ currentMode }: { currentMode: string }) => (
+    <div data-testid="wsl-network-mode-card">{currentMode}</div>
+  ),
+  WslDistroDetailSheet: ({ open, distroName }: { open: boolean; distroName: string | null }) => (
+    open ? <div data-testid="wsl-distro-detail-sheet">{distroName ?? ''}</div> : null
+  ),
+}));
+
+jest.mock("@/components/wsl/wsl-path-converter-card", () => ({
+  WslPathConverterCard: () => <div data-testid="wsl-path-converter-card">PathConverter</div>,
 }));
 
 describe("WslPage", () => {
@@ -755,10 +769,14 @@ describe("WslPage", () => {
     expect(screen.getByTestId("exec-terminal")).toBeInTheDocument();
   });
 
-  it("renders grouped primary and supporting layout regions", () => {
+  it("renders grouped primary and supporting layout regions within the main tab structure", () => {
     render(<WslPage />);
     expect(screen.getByTestId("wsl-summary-band")).toBeInTheDocument();
-    expect(screen.getByTestId("wsl-layout-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-main-tabs")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-main-tab-distros")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-main-tab-workflows")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-main-tab-configuration")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-main-tab-diagnostics")).toBeInTheDocument();
     expect(screen.getByTestId("wsl-primary-region")).toBeInTheDocument();
     expect(screen.getByTestId("wsl-supporting-region")).toBeInTheDocument();
     expect(screen.getByTestId("wsl-active-workspace")).toBeInTheDocument();
@@ -777,15 +795,16 @@ describe("WslPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("uses xl-first two-column reflow classes while keeping core actions visible", () => {
+  it("keeps the core summary actions and distro grid visible on the main Distros tab", () => {
     render(<WslPage />);
-    const layout = screen.getByTestId("wsl-layout-grid");
-    expect(layout.className).toContain(
-      "xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]",
-    );
-    expect(layout.className).not.toContain("lg:grid-cols");
     expect(screen.getByRole("button", { name: /update/i })).toBeInTheDocument();
     expect(screen.getByTestId("distro-Ubuntu")).toBeInTheDocument();
+  });
+
+  it("promotes the network mode card and path converter into the Configuration tab", () => {
+    render(<WslPage />);
+    expect(screen.getByTestId("wsl-network-mode-card")).toBeInTheDocument();
+    expect(screen.getByTestId("wsl-path-converter-card")).toBeInTheDocument();
   });
 
   it("renders summary before the distro workspace and support rail", () => {

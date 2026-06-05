@@ -27,7 +27,10 @@ import {
   WslBatchWorkflowCard,
   WslBatchWorkflowPreviewDialog,
   WslBatchWorkflowSummaryCard,
+  WslNetworkModeCard,
+  WslDistroDetailSheet,
 } from '@/components/wsl';
+import { WslPathConverterCard } from '@/components/wsl/wsl-path-converter-card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -281,6 +284,8 @@ export default function WslPage() {
     getAssistanceActions,
     executeAssistanceAction,
     mapErrorToAssistance,
+    setNetworkingMode,
+    convertPath,
   } = useWsl();
 
   const initializedRef = useRef(false);
@@ -472,6 +477,11 @@ export default function WslPage() {
       origin: nextContext.origin ?? overviewContext.origin,
       activeDistroName: nextContext.activeDistroName ?? overviewContext.activeDistroName,
       continueAction: nextContext.continueAction ?? overviewContext.continueAction,
+      mainTab: nextContext.mainTab ?? overviewContext.mainTab,
+      viewMode: nextContext.viewMode ?? overviewContext.viewMode,
+      sortBy: nextContext.sortBy ?? overviewContext.sortBy,
+      quickStatusFilter: nextContext.quickStatusFilter ?? overviewContext.quickStatusFilter,
+      searchQuery: nextContext.searchQuery ?? overviewContext.searchQuery,
     });
     const href = buildWslOverviewHref(resolved);
     setOverviewContext(resolved);
@@ -480,6 +490,45 @@ export default function WslPage() {
     }
     return href;
   }, [activeTab, activeTagFilter, overviewContext, pathname, setOverviewContext]);
+
+  const mainTab = overviewContext.mainTab;
+  const handleMainTabChange = useCallback((value: string) => {
+    if (value === 'distros' || value === 'workflows' || value === 'configuration' || value === 'diagnostics') {
+      syncOverviewContext({ mainTab: value });
+    }
+  }, [syncOverviewContext]);
+
+  // Detail Drawer: opens inline when ?detail=<name> is present. Route /wsl/distro remains for deep-linking.
+  const detailParam = searchParams?.get('detail') ?? null;
+  const [detailSheetDistroName, setDetailSheetDistroName] = useState<string | null>(detailParam);
+  useEffect(() => {
+    setDetailSheetDistroName(detailParam);
+  }, [detailParam]);
+  const handleCloseDetailSheet = useCallback(() => {
+    setDetailSheetDistroName(null);
+  }, []);
+
+  // Current networking mode for the Configuration tab promotion of WslNetworkModeCard.
+  const currentNetworkingMode = useMemo(() => {
+    const raw = config?.['wsl2']?.['networkingMode'] ?? config?.['wsl2']?.['networkingmode'];
+    if (typeof raw === 'string') {
+      const lower = raw.toLowerCase();
+      if (lower === 'mirrored') return 'mirrored' as const;
+      if (lower === 'virtioproxy') return 'virtioproxy' as const;
+      return 'NAT' as const;
+    }
+    return 'NAT' as const;
+  }, [config]);
+
+  const handleApplyNetworkingMode = useCallback(async (mode: 'NAT' | 'mirrored' | 'virtioproxy') => {
+    try {
+      await setNetworkingMode(mode);
+      toast.success(t('wsl.setNetworkingModeSuccess')?.replace('{mode}', mode) ?? `Networking mode set to ${mode}`);
+      await refreshConfig();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }, [refreshConfig, setNetworkingMode, t]);
 
   useEffect(() => {
     if (distros.length === 0) {
@@ -1428,7 +1477,28 @@ export default function WslPage() {
               completenessHint={completenessHint}
               t={t}
             />
-            <div data-testid="wsl-layout-grid" className={desktopLayoutClass}>
+            <Tabs
+              value={mainTab}
+              onValueChange={handleMainTabChange}
+              data-testid="wsl-main-tabs"
+              className="space-y-4"
+            >
+              <TabsList>
+                <TabsTrigger value="distros" data-testid="wsl-main-tab-distros">
+                  {t('wsl.tabs.distros')}
+                </TabsTrigger>
+                <TabsTrigger value="workflows" data-testid="wsl-main-tab-workflows">
+                  {t('wsl.tabs.workflows')}
+                </TabsTrigger>
+                <TabsTrigger value="configuration" data-testid="wsl-main-tab-configuration">
+                  {t('wsl.tabs.configuration')}
+                </TabsTrigger>
+                <TabsTrigger value="diagnostics" data-testid="wsl-main-tab-diagnostics">
+                  {t('wsl.tabs.diagnostics')}
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="distros" data-testid="wsl-main-tab-content-distros">
             {/* Primary workflow region */}
             <section data-testid="wsl-primary-region" className="space-y-5">
               <section data-testid="wsl-active-workspace">
@@ -1686,14 +1756,15 @@ export default function WslPage() {
                 </section>
               )}
             </section>
+              </TabsContent>
 
-            {/* Supporting region */}
-            <aside data-testid="wsl-supporting-region" className="space-y-6">
-              <WslSupportGroup
-                testId="wsl-support-maintenance-group"
-                title={t('wsl.supportGroups.maintenanceTitle')}
-                description={t('wsl.supportGroups.maintenanceDesc')}
-              >
+              <TabsContent value="diagnostics" data-testid="wsl-main-tab-content-diagnostics">
+                <div data-testid="wsl-supporting-region" className="space-y-6">
+                  <WslSupportGroup
+                    testId="wsl-support-maintenance-group"
+                    title={t('wsl.supportGroups.maintenanceTitle')}
+                    description={t('wsl.supportGroups.maintenanceDesc')}
+                  >
               <section data-testid="wsl-runtime-support-section" className="space-y-4">
                 <WslStatusCard
                   status={status}
@@ -1948,13 +2019,16 @@ export default function WslPage() {
                   </CardContent>
                 </Card>
               </section>
-              </WslSupportGroup>
+                  </WslSupportGroup>
+                </div>
+              </TabsContent>
 
-              <WslSupportGroup
-                testId="wsl-support-automation-group"
-                title={t('wsl.supportGroups.automationTitle')}
-                description={t('wsl.supportGroups.automationDesc')}
-              >
+              <TabsContent value="workflows" data-testid="wsl-main-tab-content-workflows">
+                <WslSupportGroup
+                  testId="wsl-support-automation-group"
+                  title={t('wsl.supportGroups.automationTitle')}
+                  description={t('wsl.supportGroups.automationDesc')}
+                >
                 <WslBackupCard
                   distroNames={distros.map((d) => d.name)}
                   activeWorkspaceDistroName={activeWorkspaceDistroName}
@@ -1990,14 +2064,23 @@ export default function WslPage() {
                   onRetry={handleRetryWorkflowSummary}
                   t={t}
                 />
-              </WslSupportGroup>
+                </WslSupportGroup>
+              </TabsContent>
 
-              <WslSupportGroup
-                testId="wsl-support-config-group"
-                title={t('wsl.supportGroups.configTitle')}
-                description={t('wsl.supportGroups.configDesc')}
-              >
+              <TabsContent value="configuration" data-testid="wsl-main-tab-content-configuration">
+                <WslSupportGroup
+                  testId="wsl-support-config-group"
+                  title={t('wsl.supportGroups.configTitle')}
+                  description={t('wsl.supportGroups.configDesc')}
+                >
               <section data-testid="wsl-config-support-section" className="space-y-4">
+                <WslNetworkModeCard
+                  currentMode={currentNetworkingMode}
+                  runningCount={runningCount}
+                  onApply={handleApplyNetworkingMode}
+                  disabled={loading}
+                  t={t}
+                />
                 <WslConfigCard
                   config={config}
                   loading={loading}
@@ -2064,10 +2147,11 @@ export default function WslPage() {
                     t={t}
                   />
                 )}
+                <WslPathConverterCard convertPath={convertPath} />
               </section>
-              </WslSupportGroup>
-            </aside>
-          </div>
+                </WslSupportGroup>
+              </TabsContent>
+            </Tabs>
           </>
         )}
       </div>
@@ -2144,6 +2228,14 @@ export default function WslPage() {
         onOpenChange={setWorkflowPreviewOpen}
         onConfirm={handleConfirmWorkflowRun}
         t={t}
+      />
+
+      <WslDistroDetailSheet
+        open={detailSheetDistroName !== null}
+        onOpenChange={(open) => { if (!open) handleCloseDetailSheet(); }}
+        distroName={detailSheetDistroName}
+        origin={overviewContext.origin}
+        continueAction={overviewContext.continueAction ?? undefined}
       />
 
       {/* Confirm Dialog */}

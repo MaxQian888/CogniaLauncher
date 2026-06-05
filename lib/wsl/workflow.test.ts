@@ -434,6 +434,11 @@ describe('wsl workflow helpers', () => {
       origin: 'widget',
       activeDistroName: 'Ubuntu',
       continueAction: 'launch',
+      mainTab: 'distros',
+      viewMode: 'grid',
+      sortBy: 'name',
+      quickStatusFilter: 'all',
+      searchQuery: '',
     });
     expect(buildWslOverviewHref({
       tab: 'available',
@@ -464,6 +469,11 @@ describe('wsl workflow helpers', () => {
       origin: 'assistance',
       activeDistroName: 'Debian',
       continueAction: 'launch',
+      mainTab: 'distros',
+      viewMode: 'grid',
+      sortBy: 'name',
+      quickStatusFilter: 'all',
+      searchQuery: '',
     });
     expect(readWslOverviewContext(null, { tag: 'fallback' } as never)).toEqual({
       tab: 'installed',
@@ -471,6 +481,11 @@ describe('wsl workflow helpers', () => {
       origin: 'overview',
       activeDistroName: null,
       continueAction: null,
+      mainTab: 'distros',
+      viewMode: 'grid',
+      sortBy: 'name',
+      quickStatusFilter: 'all',
+      searchQuery: '',
     });
   });
 

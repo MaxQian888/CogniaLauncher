@@ -30,3 +30,5 @@ export { WslCloneDialog } from './wsl-clone-dialog';
 export { WslBatchWorkflowCard } from './wsl-batch-workflow-card';
 export { WslBatchWorkflowPreviewDialog } from './wsl-batch-workflow-preview-dialog';
 export { WslBatchWorkflowSummaryCard } from './wsl-batch-workflow-summary-card';
+export { WslPathConverterCard } from './wsl-path-converter-card';
+export { WslDistroDetailSheet } from './wsl-distro-detail-sheet';

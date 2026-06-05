@@ -32,6 +32,21 @@ export interface WslSavedCommand {
 const DEFAULT_AVAILABLE_TAGS = ['dev', 'test', 'prod', 'experiment'];
 
 // ============================================================================
+// Path Conversion History
+// ============================================================================
+
+export type WslPathConvertDirection = 'win-to-wsl' | 'wsl-to-win';
+
+export interface WslPathConvertEntry {
+  input: string;
+  output: string;
+  direction: WslPathConvertDirection;
+  at: string;
+}
+
+const PATH_CONVERT_HISTORY_LIMIT = 5;
+
+// ============================================================================
 // Store
 // ============================================================================
 
@@ -74,6 +89,10 @@ interface WslStoreState {
 
   overviewContext: WslOverviewContext;
   setOverviewContext: (context: Partial<WslOverviewContext>) => void;
+
+  pathConvertHistory: WslPathConvertEntry[];
+  addPathConvertEntry: (entry: Omit<WslPathConvertEntry, 'at'>) => void;
+  clearPathConvertHistory: () => void;
 }
 
 function createPersistedId(prefix: string) {
@@ -233,12 +252,30 @@ export const useWslStore = create<WslStoreState>()(
             origin: context.origin ?? state.overviewContext.origin,
             activeDistroName: context.activeDistroName ?? state.overviewContext.activeDistroName,
             continueAction: context.continueAction ?? state.overviewContext.continueAction,
+            mainTab: context.mainTab ?? state.overviewContext.mainTab,
+            viewMode: context.viewMode ?? state.overviewContext.viewMode,
+            sortBy: context.sortBy ?? state.overviewContext.sortBy,
+            quickStatusFilter: context.quickStatusFilter ?? state.overviewContext.quickStatusFilter,
+            searchQuery: context.searchQuery ?? state.overviewContext.searchQuery,
           },
         })),
+
+      pathConvertHistory: [],
+      addPathConvertEntry: (entry) =>
+        set((state) => {
+          const at = new Date().toISOString();
+          const deduped = state.pathConvertHistory.filter(
+            (existing) => !(existing.input === entry.input && existing.direction === entry.direction),
+          );
+          return {
+            pathConvertHistory: [{ ...entry, at }, ...deduped].slice(0, PATH_CONVERT_HISTORY_LIMIT),
+          };
+        }),
+      clearPathConvertHistory: () => set(() => ({ pathConvertHistory: [] })),
     }),
     {
       name: 'cognia-wsl-store',
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         if (!persisted || typeof persisted !== 'object') {
           return persisted as WslStoreState;
@@ -257,49 +294,28 @@ export const useWslStore = create<WslStoreState>()(
           typed.overviewContext as Partial<WslOverviewContext> | undefined
         );
 
-        if (version < 2) {
-          return {
-            ...typed,
-            workflowPresets: normalizedWorkflowPresets,
-            workflowSummaries: normalizedWorkflowSummaries,
-            overviewContext: normalizedOverviewContext,
-          } as WslStoreState;
-        }
+        const normalizedPathConvertHistory: WslPathConvertEntry[] = Array.isArray(typed.pathConvertHistory)
+          ? typed.pathConvertHistory
+              .filter(
+                (entry): entry is WslPathConvertEntry =>
+                  Boolean(entry)
+                  && typeof entry === 'object'
+                  && typeof (entry as WslPathConvertEntry).input === 'string'
+                  && typeof (entry as WslPathConvertEntry).output === 'string'
+                  && ((entry as WslPathConvertEntry).direction === 'win-to-wsl'
+                    || (entry as WslPathConvertEntry).direction === 'wsl-to-win'),
+              )
+              .slice(0, PATH_CONVERT_HISTORY_LIMIT)
+          : [];
 
-        if (version < 3) {
-          return {
-            ...typed,
-            workflowPresets: normalizedWorkflowPresets,
-            workflowSummaries: normalizedWorkflowSummaries,
-            overviewContext: normalizedOverviewContext,
-          } as WslStoreState;
-        }
-
-        if (version < 4) {
-          return {
-            ...typed,
-            workflowPresets: normalizedWorkflowPresets,
-            workflowSummaries: normalizedWorkflowSummaries,
-            overviewContext: normalizedOverviewContext,
-          } as WslStoreState;
-        }
-
-        if (version < 5) {
-          return {
-            ...typed,
-            backupSchedules: typed.backupSchedules ?? [],
-            workflowPresets: normalizedWorkflowPresets,
-            workflowSummaries: normalizedWorkflowSummaries,
-            overviewContext: normalizedOverviewContext,
-          } as WslStoreState;
-        }
-
+        void version;
         return {
           ...typed,
           backupSchedules: typed.backupSchedules ?? [],
           workflowPresets: normalizedWorkflowPresets,
           workflowSummaries: normalizedWorkflowSummaries,
           overviewContext: normalizedOverviewContext,
+          pathConvertHistory: normalizedPathConvertHistory,
         } as WslStoreState;
       },
     }
