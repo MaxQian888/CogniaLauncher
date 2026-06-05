@@ -7,6 +7,8 @@ import type {
   EnvironmentProviderInfo,
   EnvUpdateCheckResult,
   EnvInstallProgressEvent,
+  OutdatedReport,
+  SessionPin,
 } from '../tauri';
 import { DEFAULT_DETECTION_FILES } from '../constants/environments';
 import {
@@ -118,7 +120,14 @@ interface EnvironmentState {
   updateCheckResults: Record<string, EnvUpdateCheckResult>;
   lastEnvUpdateCheck: number | null;
   lastEnvScanTimestamp: number | null;
-  
+
+  // Pin-aware outdated reports (persisted alongside updateCheckResults)
+  outdatedReports: Record<string, OutdatedReport>;
+
+  // Session pins (EPHEMERAL UI mirror of the backend session-pin store —
+  // never persisted; the backend is the source of truth for launches)
+  sessionPins: Record<string, SessionPin>;
+
   // Actions
   setEnvironments: (envs: EnvironmentInfo[]) => void;
   setSelectedEnv: (envType: string | null) => void;
@@ -179,6 +188,16 @@ interface EnvironmentState {
   setLastEnvUpdateCheck: (timestamp: number) => void;
   setLastEnvScanTimestamp: (timestamp: number | null) => void;
   isScanFresh: () => boolean;
+
+  // Outdated report actions
+  setOutdatedReports: (reports: OutdatedReport[]) => void;
+  clearOutdatedReports: () => void;
+
+  // Session pin actions (UI mirror)
+  setSessionPins: (pins: SessionPin[]) => void;
+  setSessionPin: (pin: SessionPin) => void;
+  clearSessionPin: (envType: string) => void;
+  getSessionPin: (envType: string) => SessionPin | null;
   
   // Search and filter actions
   setSearchQuery: (query: string) => void;
@@ -339,6 +358,10 @@ export const useEnvironmentStore = create<EnvironmentState>()(
       updateCheckResults: {},
       lastEnvUpdateCheck: null,
       lastEnvScanTimestamp: null,
+
+      // Pin-aware outdated reports + session pin mirror
+      outdatedReports: {},
+      sessionPins: {},
 
       setEnvironments: (environments) => set({ environments }),
       setSelectedEnv: (selectedEnv) => set({ selectedEnv }),
@@ -585,6 +608,30 @@ export const useEnvironmentStore = create<EnvironmentState>()(
         if (!ts) return false;
         return Date.now() - ts < 5 * 60 * 1000; // 5 minutes
       },
+
+      // Outdated report actions
+      setOutdatedReports: (reports) => set(() => {
+        const map: Record<string, import('../tauri').OutdatedReport> = {};
+        for (const report of reports) { map[report.envType] = report; }
+        return { outdatedReports: map };
+      }),
+      clearOutdatedReports: () => set({ outdatedReports: {} }),
+
+      // Session pin actions (UI mirror of the backend store)
+      setSessionPins: (pins) => set(() => {
+        const map: Record<string, import('../tauri').SessionPin> = {};
+        for (const pin of pins) { map[pin.envType] = pin; }
+        return { sessionPins: map };
+      }),
+      setSessionPin: (pin) => set((state) => ({
+        sessionPins: { ...state.sessionPins, [pin.envType]: pin },
+      })),
+      clearSessionPin: (envType) => set((state) => {
+        const next = { ...state.sessionPins };
+        delete next[envType];
+        return { sessionPins: next };
+      }),
+      getSessionPin: (envType) => get().sessionPins[envType] ?? null,
       
       // Search and filter actions
       setSearchQuery: (searchQuery) => set({ searchQuery }),
@@ -598,11 +645,14 @@ export const useEnvironmentStore = create<EnvironmentState>()(
       version: 1,
       migrate: (persisted) => persisted as EnvironmentState,
       storage: createJSONStorage(() => localStorage),
+      // NOTE: sessionPins are deliberately excluded — session pins are
+      // ephemeral and the backend store resets on app restart.
       partialize: (state) => ({
         envSettings: state.envSettings,
         selectedProviders: state.selectedProviders,
         viewMode: state.viewMode,
         updateCheckResults: state.updateCheckResults,
+        outdatedReports: state.outdatedReports,
         lastEnvUpdateCheck: state.lastEnvUpdateCheck,
         environments: state.environments,
         lastEnvScanTimestamp: state.lastEnvScanTimestamp,

@@ -10,7 +10,6 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -30,6 +29,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
+  ArrowUpCircle,
   Download,
   Globe,
   Trash2,
@@ -37,13 +37,16 @@ import {
   Eraser,
   Package,
 } from "lucide-react";
-import type { EnvironmentInfo } from "@/lib/tauri";
+import type { EnvironmentInfo, OutdatedReport, SessionPin } from "@/lib/tauri";
+import type { ProviderOption, UpgradeMode } from "@/types/environments";
 import { formatSize } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { VersionPinningSection } from "@/components/environments/version-pinning-section";
 import { CleanupDialog } from "@/components/environments/cleanup-dialog";
 import { MigratePackagesDialog } from "@/components/environments/migrate-packages-dialog";
+import { OutdatedRow } from "@/components/environments/outdated-row";
+import { SmartVersionInput } from "@/components/environments/shared/smart-version-input";
 
 interface EnvDetailVersionsProps {
   envType: string;
@@ -52,8 +55,21 @@ interface EnvDetailVersionsProps {
   onUninstall: (version: string) => Promise<void>;
   onSetGlobal: (version: string) => Promise<void>;
   onSetLocal: (version: string, projectPath: string) => Promise<void>;
+  onSetLocalIn?: (
+    version: string,
+    projectPath: string,
+    source: string,
+  ) => Promise<void>;
+  sessionPin?: SessionPin | null;
+  onSetSession?: (version: string) => Promise<void>;
+  onClearSession?: () => Promise<void>;
+  /** Pin-aware outdated report for this environment (upgrade/bump actions). */
+  outdatedReport?: OutdatedReport | null;
+  onUpgradeReport?: (report: OutdatedReport, mode: UpgradeMode) => void;
+  onPreviewReport?: (report: OutdatedReport, mode: UpgradeMode) => void;
+  upgradeBusy?: boolean;
   onOpenVersionBrowser: () => void;
-  availableProviders: { id: string; name: string }[];
+  availableProviders: ProviderOption[];
   selectedProviderId?: string;
   onProviderChange?: (providerId: string) => void;
   loading: boolean;
@@ -68,6 +84,14 @@ export function EnvDetailVersions({
   onUninstall,
   onSetGlobal,
   onSetLocal,
+  onSetLocalIn,
+  sessionPin,
+  onSetSession,
+  onClearSession,
+  outdatedReport,
+  onUpgradeReport,
+  onPreviewReport,
+  upgradeBusy,
   onOpenVersionBrowser,
   availableProviders,
   selectedProviderId,
@@ -126,6 +150,29 @@ export function EnvDetailVersions({
 
   return (
     <div className="space-y-6">
+      {/* Pin-aware updates (upgrade within precision / bump to latest) */}
+      {outdatedReport
+        && onUpgradeReport
+        && (outdatedReport.isOutdatedMatching || outdatedReport.isOutdatedBump) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <ArrowUpCircle className="h-4 w-4" />
+              {t("environments.updates.title")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <OutdatedRow
+              report={outdatedReport}
+              onUpgrade={onUpgradeReport}
+              onPreview={onPreviewReport}
+              busy={upgradeBusy}
+              t={t}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {/* Quick Install & Provider Selection */}
       <Card>
         <CardHeader>
@@ -190,16 +237,16 @@ export function EnvDetailVersions({
             </Button>
           </div>
 
-          {/* Custom Version Input */}
-          <div className="flex gap-2">
-            <Input
-              placeholder={t("environments.versionPlaceholder")}
+          {/* Custom Version Input (live spec resolution preview) */}
+          <div className="flex gap-2 items-start">
+            <SmartVersionInput
+              envType={envType}
+              providerId={selectedProviderId}
               value={customVersion}
-              onChange={(e) => setCustomVersion(e.target.value)}
+              onChange={setCustomVersion}
+              placeholder={t("environments.versionPlaceholder")}
               className="flex-1 font-mono"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCustomInstall();
-              }}
+              t={t}
             />
             <Button
               onClick={handleCustomInstall}
@@ -378,10 +425,15 @@ export function EnvDetailVersions({
         </CardHeader>
         <CardContent>
           <VersionPinningSection
+            envType={envType}
             installedVersions={env.installed_versions}
             currentVersion={env.current_version}
             onSetGlobal={onSetGlobal}
             onSetLocal={onSetLocal}
+            onSetLocalIn={onSetLocalIn}
+            sessionPin={sessionPin}
+            onSetSession={onSetSession}
+            onClearSession={onClearSession}
             t={t}
           />
         </CardContent>

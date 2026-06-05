@@ -55,6 +55,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   envvarDefaultScope: 'all',
   envvarAutoSnapshot: false,
   envvarMaskSensitive: true,
+  autoInstallMissing: false,
   sidebarItemOrder: [...DEFAULT_SIDEBAR_ITEM_ORDER],
 };
 
@@ -89,7 +90,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'cognia-settings',
       storage: createJSONStorage(() => localStorage),
-      version: 5,
+      version: 6,
       migrate: (persistedState, version) => {
         const state = (persistedState ?? {}) as Partial<SettingsState> & {
           appSettings?: Partial<AppSettings>;
@@ -172,6 +173,8 @@ export const useSettingsStore = create<SettingsState>()(
             appSettings.envvarAutoSnapshot ?? DEFAULT_APP_SETTINGS.envvarAutoSnapshot,
           envvarMaskSensitive:
             appSettings.envvarMaskSensitive ?? DEFAULT_APP_SETTINGS.envvarMaskSensitive,
+          autoInstallMissing:
+            appSettings.autoInstallMissing ?? DEFAULT_APP_SETTINGS.autoInstallMissing,
           sidebarItemOrder: normalizeSidebarItemOrder(
             Array.isArray(rawSidebarItemOrder)
               ? (rawSidebarItemOrder as string[])

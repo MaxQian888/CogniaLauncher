@@ -12,6 +12,7 @@ import {
   FileCode,
   FileJson,
   Globe,
+  TerminalSquare,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -24,6 +25,8 @@ interface DetectedVersionBadgeProps {
   version: string;
   source: string;
   sourceType?: string;
+  /** Full path of the file that produced the detection (tooltip detail). */
+  sourcePath?: string | null;
   currentVersion?: string | null;
   t: (key: string, params?: Record<string, string | number>) => string;
   compact?: boolean;
@@ -33,12 +36,14 @@ const SOURCE_ICONS: Record<string, LucideIcon> = {
   local: FileCode,
   manifest: FileJson,
   global: Globe,
+  session: TerminalSquare,
 };
 
 export function DetectedVersionBadge({
   version,
   source,
   sourceType,
+  sourcePath,
   currentVersion,
   t,
   compact = false,
@@ -50,6 +55,8 @@ export function DetectedVersionBadge({
   const SourceIcon = (sourceType && SOURCE_ICONS[sourceType]) || Scan;
   const sourceI18nKey = getDetectionSourceI18nKey(sourceType);
   const sourceLabel = sourceI18nKey ? t(sourceI18nKey) : null;
+  // `.nvmrc @ D:\proj` — show where the pin actually came from
+  const sourceDetail = sourcePath ? `${formattedSource} @ ${sourcePath}` : formattedSource;
 
   const Icon = isMismatch ? AlertTriangle : SourceIcon;
 
@@ -77,7 +84,7 @@ export function DetectedVersionBadge({
         </TooltipTrigger>
         <TooltipContent>
           <p className="text-xs">
-            {sourceLabel}: <span className="font-mono">{formattedSource}</span>
+            {sourceLabel}: <span className="font-mono">{sourceDetail}</span>
           </p>
         </TooltipContent>
       </Tooltip>
@@ -108,7 +115,15 @@ export function DetectedVersionBadge({
         </TooltipTrigger>
         {sourceLabel && (
           <TooltipContent>
-            <p className="text-xs">{sourceLabel}</p>
+            <p className="text-xs">
+              {sourceLabel}
+              {sourcePath && (
+                <>
+                  {": "}
+                  <span className="font-mono">{sourceDetail}</span>
+                </>
+              )}
+            </p>
           </TooltipContent>
         )}
       </Tooltip>

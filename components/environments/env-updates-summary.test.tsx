@@ -158,4 +158,82 @@ describe("EnvUpdatesSummary", () => {
     expect(screen.getByText("node")).toBeInTheDocument();
     expect(screen.getByText("go")).toBeInTheDocument();
   });
+
+  describe("pin-aware outdated table", () => {
+    const outdatedReport = {
+      envType: "node",
+      providerId: "fnm",
+      pinnedSpec: "20",
+      pinSource: ".nvmrc",
+      pinSourcePath: "D:\\proj\\.nvmrc",
+      pinSourceType: "local",
+      currentResolved: "20.11.1",
+      newestMatching: "20.12.2",
+      absoluteLatest: "22.2.0",
+      isOutdatedMatching: true,
+      isOutdatedBump: true,
+    };
+
+    it("renders pin-aware rows instead of the legacy row for covered envs", () => {
+      const results = { node: makeResult("node", "20.11.1", "22.2.0", true) };
+      render(
+        <EnvUpdatesSummary
+          results={results}
+          loading={false}
+          onCheckAll={jest.fn()}
+          onUpgrade={jest.fn()}
+          outdatedReports={[outdatedReport]}
+          onUpgradeReport={jest.fn()}
+          t={t}
+        />,
+      );
+      // Pin-aware row shows the source file; legacy "Upgrade" CTA absent.
+      expect(screen.getByText(".nvmrc")).toBeInTheDocument();
+      expect(screen.queryByText("Upgrade")).not.toBeInTheDocument();
+    });
+
+    it("fires onUpgradeReport with the chosen mode", async () => {
+      const onUpgradeReport = jest.fn();
+      render(
+        <EnvUpdatesSummary
+          results={{}}
+          loading={false}
+          onCheckAll={jest.fn()}
+          onUpgrade={jest.fn()}
+          outdatedReports={[outdatedReport]}
+          onUpgradeReport={onUpgradeReport}
+          t={t}
+        />,
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "environments.updates.bump" }),
+      );
+      expect(onUpgradeReport).toHaveBeenCalledWith(
+        expect.objectContaining({ envType: "node" }),
+        "bump",
+      );
+    });
+
+    it("counts pin-aware and legacy rows together", () => {
+      const results = {
+        node: makeResult("node", "20.11.1", "22.2.0", true),
+        go: makeResult("go", "1.21.0", "1.22.0", true),
+      };
+      render(
+        <EnvUpdatesSummary
+          results={results}
+          loading={false}
+          onCheckAll={jest.fn()}
+          onUpgrade={jest.fn()}
+          outdatedReports={[outdatedReport]}
+          onUpgradeReport={jest.fn()}
+          t={t}
+        />,
+      );
+      // node via pin-aware row + go via legacy row = 2
+      expect(
+        screen.getByText("2 environment(s) have updates available"),
+      ).toBeInTheDocument();
+    });
+  });
 });

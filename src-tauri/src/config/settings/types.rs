@@ -26,6 +26,21 @@ pub struct Settings {
     pub plugin: PluginSettings,
     pub startup: StartupSettings,
     pub shortcuts: ShortcutSettings,
+    pub env_management: EnvManagementSettings,
+    /// Per-environment settings (detection sources, env vars, auto-switch),
+    /// keyed by logical env type and stored as serialized JSON.
+    pub env_settings: HashMap<String, String>,
+}
+
+/// Environment-management behavior toggles.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct EnvManagementSettings {
+    /// Silently install project-pinned versions that are missing
+    /// (false = surface a one-click install prompt instead).
+    pub auto_install_missing: bool,
+    /// Write the new version back to the pin source file after an upgrade.
+    pub auto_writeback_on_upgrade: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

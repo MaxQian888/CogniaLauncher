@@ -425,6 +425,7 @@ export function EnvironmentDetailsPanel({
               </div>
 
               <VersionPinningSection
+                envType={env.env_type}
                 installedVersions={env.installed_versions}
                 currentVersion={env.current_version}
                 onSetGlobal={onSetGlobal}

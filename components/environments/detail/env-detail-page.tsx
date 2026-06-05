@@ -21,7 +21,11 @@ import { ENV_TYPE_TO_PROVIDERS } from '@/components/environments/detail/env-deta
 import { VersionBrowserPanel } from '@/components/environments/version-browser-panel';
 import { InstallationProgressDialog } from '@/components/environments/installation-progress-dialog';
 import { EnvironmentWorkflowBanner } from '@/components/environments/environment-workflow-banner';
+import { PinWriteDiffDialog } from '@/components/environments/pin-write-diff-dialog';
+import { MigratePackagesDialog } from '@/components/environments/migrate-packages-dialog';
+import { CleanupDialog } from '@/components/environments/cleanup-dialog';
 import { useEnvironments } from '@/hooks/environments/use-environments';
+import { useVersionUpgrade } from '@/hooks/environments/use-version-upgrade';
 import { useEnvironmentDetection } from '@/hooks/environments/use-environment-detection';
 import { useEnvironmentWorkflow } from '@/hooks/environments/use-environment-workflow';
 import { useEnvironmentStore, getLogicalEnvType } from '@/lib/stores/environment';
@@ -56,6 +60,11 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
     uninstallVersion,
     setGlobalVersion,
     setLocalVersion,
+    setLocalVersionIn,
+    setSessionVersion,
+    clearSessionVersion,
+    refreshSessionPins,
+    checkOutdated,
     detectVersions,
     fetchProviders,
     cleanupVersions,
@@ -210,6 +219,55 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
     [currentProviderId, envType, setLocalVersion],
   );
 
+  const handleSetLocalVersionIn = useCallback(
+    async (version: string, path: string, source: string) => {
+      const result = await setLocalVersionIn(envType, version, path, source);
+      if (result && !result.mutation.success && result.mutation.message) {
+        toast.warning(result.mutation.message);
+      }
+    },
+    [envType, setLocalVersionIn],
+  );
+
+  const sessionPin = useEnvironmentStore((s) => s.sessionPins[envType] ?? null);
+
+  const handleSetSessionVersion = useCallback(
+    async (version: string) => {
+      await setSessionVersion(envType, version, currentProviderId);
+    },
+    [currentProviderId, envType, setSessionVersion],
+  );
+
+  const handleClearSessionVersion = useCallback(async () => {
+    await clearSessionVersion(envType);
+  }, [clearSessionVersion, envType]);
+
+  // Reconcile the session-pin UI mirror with the backend store on mount.
+  useEffect(() => {
+    if (!isDesktop) return;
+    void refreshSessionPins();
+  }, [isDesktop, refreshSessionPins]);
+
+  // Pin-aware outdated report for THIS environment + upgrade orchestration
+  const outdatedReport = useEnvironmentStore(
+    (s) => s.outdatedReports[envType] ?? null,
+  );
+  const upgrade = useVersionUpgrade({
+    installVersion,
+    setGlobalVersion,
+    onCompleted: async () => {
+      await Promise.all([
+        fetchEnvironments(),
+        checkOutdated(projectPath || '.'),
+      ]);
+    },
+  });
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void checkOutdated(projectPath || '.');
+  }, [isDesktop, checkOutdated, projectPath]);
+
   const handleOpenVersionBrowser = useCallback(() => {
     openVersionBrowser(envType);
   }, [envType, openVersionBrowser]);
@@ -222,7 +280,12 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
 
     await terminalLaunchProfile(defaultProfileId, {
       envType,
-      envVersion: env?.current_version ?? detectedVersion?.version ?? undefined,
+      // Session pin wins for Cognia-launched terminals (session > project > global)
+      envVersion:
+        sessionPin?.version ??
+        env?.current_version ??
+        detectedVersion?.version ??
+        undefined,
       cwd: projectPath || undefined,
     });
     markProfileLaunched(defaultProfileId);
@@ -233,6 +296,7 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
     envType,
     markProfileLaunched,
     projectPath,
+    sessionPin?.version,
     t,
   ]);
 
@@ -320,6 +384,14 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
             onUninstall={handleUninstallVersion}
             onSetGlobal={handleSetGlobalVersion}
             onSetLocal={handleSetLocalVersion}
+            onSetLocalIn={handleSetLocalVersionIn}
+            sessionPin={sessionPin}
+            onSetSession={handleSetSessionVersion}
+            onClearSession={handleClearSessionVersion}
+            outdatedReport={outdatedReport}
+            onUpgradeReport={upgrade.startUpgrade}
+            onPreviewReport={upgrade.previewPin}
+            upgradeBusy={upgrade.busy}
             onOpenVersionBrowser={handleOpenVersionBrowser}
             availableProviders={envProviders()}
             selectedProviderId={currentProviderId}
@@ -362,6 +434,45 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
 
       {/* Dialogs */}
       <InstallationProgressDialog />
+
+      {/* Pin write-back diff preview (upgrade flow) */}
+      <PinWriteDiffDialog
+        open={upgrade.diffOpen}
+        onOpenChange={upgrade.closePreview}
+        diff={upgrade.pendingDiff}
+        onConfirm={upgrade.confirmPreview}
+        confirming={upgrade.busy}
+        t={t}
+      />
+
+      {/* Post-upgrade follow-ups: package migration + old version cleanup */}
+      {upgrade.current && upgrade.current.report.currentResolved && (
+        <MigratePackagesDialog
+          envType={upgrade.current.report.envType}
+          fromVersion={upgrade.current.report.currentResolved}
+          toVersion={upgrade.current.toVersion}
+          open={upgrade.migrateOpen}
+          onOpenChange={(open) => {
+            if (!open) upgrade.completeMigrate(true);
+          }}
+          t={t}
+        />
+      )}
+      {upgrade.current && env && (
+        <CleanupDialog
+          envType={upgrade.current.report.envType}
+          installedVersions={env.installed_versions}
+          currentVersion={upgrade.current.toVersion}
+          open={upgrade.cleanupOpen}
+          onOpenChange={(open) => {
+            if (!open) void upgrade.completeCleanup();
+          }}
+          onCleanup={(versions) =>
+            cleanupVersions(upgrade.current!.report.envType, versions)
+          }
+          t={t}
+        />
+      )}
 
       {/* Version Browser Panel */}
       {env && (

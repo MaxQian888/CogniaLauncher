@@ -98,15 +98,18 @@ pub use download::{
 };
 pub use environment::{
     env_available_versions, env_check_updates, env_check_updates_all, env_cleanup_versions,
-    env_current_version, env_detect, env_detect_all, env_get, env_get_eol_info,
-    env_get_version_eol, env_install, env_install_cancel, env_installed_versions, env_list,
-    env_list_global_packages, env_list_providers, env_load_settings, env_migrate_packages,
-    env_resolve_alias, env_save_settings, env_uninstall, env_use_global, env_use_local,
-    env_verify_install, go_cache_info, go_clean_cache, go_env_info, go_mod_download, go_mod_tidy,
-    rustup_add_component, rustup_add_target, rustup_get_profile, rustup_list_components,
-    rustup_list_targets, rustup_override_list, rustup_override_set, rustup_override_unset,
-    rustup_remove_component, rustup_remove_target, rustup_run, rustup_self_update,
-    rustup_set_profile, rustup_show, rustup_update_all, rustup_which,
+    env_current_version, env_detect, env_detect_all, env_ensure_all_installed,
+    env_ensure_installed, env_get, env_get_eol_info, env_get_version_eol, env_install,
+    env_install_cancel, env_installed_versions, env_list, env_list_global_packages,
+    env_list_providers, env_list_session_pins, env_load_settings, env_migrate_packages,
+    env_outdated, env_outdated_all, env_pin_preview, env_pin_writeback, env_resolve_alias,
+    env_resolve_version, env_save_settings, env_uninstall, env_unset_session, env_upgrade,
+    env_use_global, env_use_local, env_use_local_in, env_use_session, env_verify_install,
+    env_writable_pin_sources, go_cache_info, go_clean_cache, go_env_info, go_mod_download,
+    go_mod_tidy, rustup_add_component, rustup_add_target, rustup_get_profile,
+    rustup_list_components, rustup_list_targets, rustup_override_list, rustup_override_set,
+    rustup_override_unset, rustup_remove_component, rustup_remove_target, rustup_run,
+    rustup_self_update, rustup_set_profile, rustup_show, rustup_update_all, rustup_which,
 };
 pub use envvar::{
     envvar_add_path_entry, envvar_create_snapshot, envvar_deduplicate_path, envvar_delete_snapshot,

@@ -31,6 +31,7 @@ describe('useSettingsStore', () => {
     envvarDefaultScope: 'all',
     envvarAutoSnapshot: false,
     envvarMaskSensitive: true,
+    autoInstallMissing: false,
     sidebarItemOrder: [...DEFAULT_SIDEBAR_ITEM_ORDER],
   };
 
@@ -410,7 +411,24 @@ describe('useSettingsStore', () => {
       expect(migrated.appSettings.envvarDefaultScope).toBe('all');
       expect(migrated.appSettings.envvarAutoSnapshot).toBe(false);
       expect(migrated.appSettings.envvarMaskSensitive).toBe(true);
+      // v6 addition: defaults to false when missing from older payloads
+      expect(migrated.appSettings.autoInstallMissing).toBe(false);
       expect(migrated.appSettings.sidebarItemOrder).toEqual(DEFAULT_SIDEBAR_ITEM_ORDER);
+    });
+
+    it('should preserve an explicit autoInstallMissing across migration', () => {
+      const persistApi = (useSettingsStore as unknown as {
+        persist?: { getOptions: () => { migrate?: (state: unknown, version: number) => unknown } };
+      }).persist;
+      const migrate = persistApi?.getOptions().migrate;
+      expect(migrate).toBeDefined();
+
+      const migrated = migrate?.(
+        { appSettings: { autoInstallMissing: true } },
+        5,
+      ) as { appSettings: AppSettings };
+
+      expect(migrated.appSettings.autoInstallMissing).toBe(true);
     });
 
     it('should normalize invalid sidebarItemOrder entries during migration', () => {

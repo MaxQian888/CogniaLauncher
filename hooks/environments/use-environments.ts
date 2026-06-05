@@ -516,12 +516,17 @@ export function useEnvironments() {
     const providerInfo = availableProviders.find((item) => item.id === resolvedProviderId);
     const providerLabel = providerInfo?.display_name || env?.provider || resolvedProviderId;
     const aliasEnvType = providerInfo?.env_type || envType;
-    const aliasKey = version.trim().toLowerCase();
-    const shouldResolveAlias = ['latest', 'newest', 'current', 'lts', 'stable'].includes(aliasKey);
+    const trimmedSpec = version.trim();
+    // Resolve non-exact specs (aliases, named LTS, fuzzy prefixes, ranges)
+    // through the spec resolver so installs always target a concrete version.
+    const looksExact = /^v?\d+(\.\d+){2,}([-+].*)?$/i.test(trimmedSpec);
     let resolvedVersion = version;
 
-    if (shouldResolveAlias && tauri.isTauri()) {
-      resolvedVersion = await tauri.envResolveAlias(aliasEnvType, aliasKey);
+    if (!looksExact && tauri.isTauri()) {
+      const resolved = await tauri.envResolveVersion(aliasEnvType, trimmedSpec, resolvedProviderId);
+      if (resolved.satisfiable && resolved.version) {
+        resolvedVersion = resolved.version;
+      }
     }
 
     setWorkflowActionState(envType, 'install', 'running', {
@@ -1118,6 +1123,97 @@ export function useEnvironments() {
     }
   }, [setError]);
 
+  // Pin-aware outdated reports (mise `outdated` semantics)
+  const checkOutdated = useCallback(async (startPath?: string) => {
+    if (!tauri.isTauri()) return [];
+    try {
+      const reports = await tauri.envOutdatedAll(startPath ?? '.');
+      useEnvironmentStore.getState().setOutdatedReports(reports);
+      return reports;
+    } catch (err) {
+      setError(formatError(err));
+      return [];
+    }
+  }, [setError]);
+
+  // Session pin actions (backend store is the source of truth; the
+  // environment store keeps an ephemeral UI mirror)
+  const refreshSessionPins = useCallback(async () => {
+    if (!tauri.isTauri()) return [];
+    try {
+      const pins = await tauri.envListSessionPins();
+      useEnvironmentStore.getState().setSessionPins(pins);
+      return pins;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const setSessionVersion = useCallback(async (
+    envType: string,
+    version: string,
+    providerId?: string,
+  ) => {
+    if (!tauri.isTauri()) return null;
+    try {
+      const result = await tauri.envUseSession(envType, version, providerId);
+      await refreshSessionPins();
+      return result;
+    } catch (err) {
+      setError(formatError(err));
+      return null;
+    }
+  }, [refreshSessionPins, setError]);
+
+  const clearSessionVersion = useCallback(async (envType: string) => {
+    if (!tauri.isTauri()) return false;
+    try {
+      const removed = await tauri.envUnsetSession(envType);
+      useEnvironmentStore.getState().clearSessionPin(envType);
+      return removed;
+    } catch (err) {
+      setError(formatError(err));
+      return false;
+    }
+  }, [setError]);
+
+  // Tool-native project pin: write the chosen detection source file
+  const setLocalVersionIn = useCallback(async (
+    envType: string,
+    version: string,
+    projectPath: string,
+    source: string,
+  ) => {
+    if (!tauri.isTauri()) return null;
+    try {
+      const result = await tauri.envUseLocalIn(envType, version, projectPath, source);
+      emitInvalidations(
+        ['environment_data', 'provider_data'],
+        'environments:set-local-in',
+      );
+      return result;
+    } catch (err) {
+      setError(formatError(err));
+      return null;
+    }
+  }, [setError]);
+
+  // Resolve a spec and ensure the matching version is installed
+  const ensureInstalled = useCallback(async (
+    envType: string,
+    spec: string,
+    providerId?: string,
+    forceInstall?: boolean,
+  ) => {
+    if (!tauri.isTauri()) return null;
+    try {
+      return await tauri.envEnsureInstalled(envType, spec, providerId, forceInstall);
+    } catch (err) {
+      setError(formatError(err));
+      return null;
+    }
+  }, [setError]);
+
   // Select only the state values consumers commonly need.
   // For UI-only state (searchQuery, viewMode, filters, dialog/panel states),
   // consumers should subscribe directly via useEnvironmentStore((s) => s.xxx).
@@ -1156,9 +1252,15 @@ export function useEnvironments() {
     getCurrentVersion,
     checkEnvUpdates,
     checkAllEnvUpdates,
+    checkOutdated,
     cleanupVersions,
     listGlobalPackages,
     migratePackages,
+    refreshSessionPins,
+    setSessionVersion,
+    clearSessionVersion,
+    setLocalVersionIn,
+    ensureInstalled,
 
     // Store actions consumers may need
     openAddDialog: useEnvironmentStore((s) => s.openAddDialog),

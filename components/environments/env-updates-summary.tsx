@@ -12,7 +12,9 @@ import {
   RefreshCw,
   Download,
 } from "lucide-react";
-import type { EnvUpdateCheckResult } from "@/lib/tauri";
+import type { EnvUpdateCheckResult, OutdatedReport } from "@/lib/tauri";
+import type { UpgradeMode } from "@/types/environments";
+import { OutdatedRow } from "./outdated-row";
 import { cn } from "@/lib/utils";
 
 interface EnvUpdatesSummaryProps {
@@ -20,6 +22,13 @@ interface EnvUpdatesSummaryProps {
   loading: boolean;
   onCheckAll: () => Promise<unknown>;
   onUpgrade: (envType: string, version: string, providerId?: string) => void;
+  /** Pin-aware outdated reports; renders the upgrade table when provided. */
+  outdatedReports?: OutdatedReport[];
+  /** Runs a pin-aware upgrade for one report. */
+  onUpgradeReport?: (report: OutdatedReport, mode: UpgradeMode) => void;
+  /** Opens the pin write-back diff preview. */
+  onPreviewReport?: (report: OutdatedReport, mode: UpgradeMode) => void;
+  upgradeBusy?: boolean;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
 
@@ -28,12 +37,23 @@ export function EnvUpdatesSummary({
   loading,
   onCheckAll,
   onUpgrade,
+  outdatedReports,
+  onUpgradeReport,
+  onPreviewReport,
+  upgradeBusy,
   t,
 }: EnvUpdatesSummaryProps) {
   const [checking, setChecking] = useState(false);
 
   const outdated = Object.values(results).filter((r) => r.isOutdated);
   const hasResults = Object.keys(results).length > 0;
+
+  // Pin-aware table replaces the legacy rows for envs it covers.
+  const pinAware = (outdatedReports ?? []).filter(
+    (r) => r.isOutdatedMatching || r.isOutdatedBump,
+  );
+  const pinAwareTypes = new Set(pinAware.map((r) => r.envType));
+  const legacyOutdated = outdated.filter((r) => !pinAwareTypes.has(r.envType));
 
   const handleCheckAll = useCallback(async () => {
     setChecking(true);
@@ -46,9 +66,11 @@ export function EnvUpdatesSummary({
 
   const isLoading = loading || checking;
 
-  if (!hasResults && !isLoading) return null;
+  const totalOutdated = pinAware.length + legacyOutdated.length;
 
-  if (hasResults && outdated.length === 0) {
+  if (!hasResults && !isLoading && pinAware.length === 0) return null;
+
+  if (hasResults && totalOutdated === 0) {
     return (
       <Card className="border-green-200 dark:border-green-800 bg-green-50/30 dark:bg-green-950/20">
         <CardContent className="flex items-center gap-3 py-3">
@@ -75,7 +97,7 @@ export function EnvUpdatesSummary({
     );
   }
 
-  if (outdated.length === 0 && isLoading) {
+  if (totalOutdated === 0 && isLoading) {
     return (
       <Card>
         <CardContent className="flex items-center justify-center gap-2 py-3">
@@ -95,7 +117,7 @@ export function EnvUpdatesSummary({
           <div className="flex items-center gap-2">
             <ArrowUpCircle className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
             <span className="text-sm font-medium text-yellow-700 dark:text-yellow-300">
-              {t("environments.updates.outdatedCount", { count: outdated.length })}
+              {t("environments.updates.outdatedCount", { count: totalOutdated })}
             </span>
           </div>
           <Button
@@ -114,8 +136,23 @@ export function EnvUpdatesSummary({
           </Button>
         </div>
 
+        {pinAware.length > 0 && onUpgradeReport && (
+          <div className="space-y-1.5">
+            {pinAware.map((report) => (
+              <OutdatedRow
+                key={report.envType}
+                report={report}
+                onUpgrade={onUpgradeReport}
+                onPreview={onPreviewReport}
+                busy={upgradeBusy}
+                t={t}
+              />
+            ))}
+          </div>
+        )}
+
         <div className="space-y-1.5">
-          {outdated.map((r) => (
+          {legacyOutdated.map((r) => (
             <div
               key={r.envType}
               className="flex items-center justify-between p-2 rounded-md border bg-background/50"

@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -28,6 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { X, Check, RefreshCw, Globe } from "lucide-react";
 import { LANGUAGES, DEFAULT_PROVIDERS } from "@/lib/constants/environments";
+import { SmartVersionInput } from "@/components/environments/shared/smart-version-input";
 import type { AddEnvironmentOptions } from "@/types/environments";
 
 export type { AddEnvironmentOptions };
@@ -280,11 +280,14 @@ export function AddEnvironmentDialog({ onAdd }: AddEnvironmentDialogProps) {
                   {t("environments.addDialog.specific")}
                 </Button>
               </div>
-              {versionType === "specific" && (
-                <Input
+              {versionType === "specific" && selectedLanguage && (
+                <SmartVersionInput
+                  envType={selectedLanguage}
+                  providerId={selectedProvider || undefined}
                   placeholder={t("environments.versionPlaceholder")}
                   value={specificVersion}
-                  onChange={(e) => setSpecificVersion(e.target.value)}
+                  onChange={setSpecificVersion}
+                  t={t}
                 />
               )}
             </div>

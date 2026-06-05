@@ -80,6 +80,9 @@ jest.mock('@/hooks/environments/use-environments', () => ({
     fetchProviders: mockFetchProviders,
     openAddDialog: mockOpenAddDialog,
     checkAllEnvUpdates: mockCheckAllEnvUpdates,
+    checkOutdated: jest.fn().mockResolvedValue([]),
+    refreshSessionPins: jest.fn().mockResolvedValue([]),
+    cleanupVersions: jest.fn().mockResolvedValue(null),
   }),
 }));
 

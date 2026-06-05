@@ -4,6 +4,7 @@ import { VersionPinningSection } from "./version-pinning-section";
 
 jest.mock("@/lib/tauri", () => ({
   isTauri: jest.fn(() => false),
+  envWritablePinSources: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock("sonner", () => ({
@@ -47,6 +48,7 @@ describe("VersionPinningSection", () => {
   ];
 
   const defaultProps = {
+    envType: "node",
     installedVersions,
     currentVersion: "18.0.0",
     onSetGlobal: mockOnSetGlobal,
@@ -137,5 +139,53 @@ describe("VersionPinningSection", () => {
       />,
     );
     expect(screen.getByText("Global Version")).toBeInTheDocument();
+  });
+
+  it("hides the session block without onSetSession", () => {
+    render(<VersionPinningSection {...defaultProps} />);
+    expect(
+      screen.queryByText("environments.pin.sessionVersion"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders the session block and sets a session version", async () => {
+    const onSetSession = jest.fn().mockResolvedValue(undefined);
+    render(
+      <VersionPinningSection {...defaultProps} onSetSession={onSetSession} />,
+    );
+    expect(
+      screen.getByText("environments.pin.sessionVersion"),
+    ).toBeInTheDocument();
+
+    // Pick a version in the session select (last combobox on the page).
+    const selects = screen.getAllByRole("combobox");
+    await userEvent.click(selects[selects.length - 1]);
+    await userEvent.click(await screen.findByText("20.0.0"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "environments.pin.setSession" }),
+    );
+    expect(onSetSession).toHaveBeenCalledWith("20.0.0");
+  });
+
+  it("shows the active session pin and clears it", async () => {
+    const onClearSession = jest.fn().mockResolvedValue(undefined);
+    render(
+      <VersionPinningSection
+        {...defaultProps}
+        onSetSession={jest.fn()}
+        onClearSession={onClearSession}
+        sessionPin={{
+          envType: "node",
+          version: "20.0.0",
+          providerId: null,
+          setAt: 0,
+        }}
+      />,
+    );
+    expect(screen.getByText("20.0.0")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "environments.pin.clearSession" }),
+    );
+    expect(onClearSession).toHaveBeenCalled();
   });
 });

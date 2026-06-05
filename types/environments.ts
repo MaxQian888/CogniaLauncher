@@ -45,3 +45,30 @@ export interface AddEnvironmentOptions {
   autoSwitch: boolean;
   setAsDefault: boolean;
 }
+
+// ============================================================================
+// Version Pinning / Upgrade Types (UI-level)
+// ============================================================================
+
+/** Pin scope for setting a version. */
+export type PinScope = 'global' | 'project' | 'session';
+
+/** Upgrade mode: respect pin precision vs bump to absolute latest. */
+export type UpgradeMode = 'upgrade' | 'bump';
+
+/** Phase of the interactive upgrade orchestration. */
+export type UpgradePhase =
+  | 'idle'
+  | 'resolving'
+  | 'installing'
+  | 'pinning'
+  | 'migratePrompt'
+  | 'cleanupPrompt'
+  | 'done'
+  | 'error';
+
+/** Provider option shape shared by environment components. */
+export interface ProviderOption {
+  id: string;
+  name: string;
+}

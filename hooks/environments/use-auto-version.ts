@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEnvironmentStore } from '@/lib/stores/environment';
+import { useSettingsStore } from '@/lib/stores/settings';
 import { useEnvironments } from './use-environments';
 import * as tauri from '@/lib/tauri';
 import {
@@ -32,9 +33,10 @@ export function useAutoVersionSwitch({
   enabled = true,
   pollInterval = 30000,
 }: UseAutoVersionSwitchOptions) {
-  const { detectVersions, setLocalVersion } = useEnvironments();
+  const { detectVersions, setLocalVersion, ensureInstalled } = useEnvironments();
   const { getEnvSettings } = useEnvironmentStore();
   const lastDetectedRef = useRef<Record<string, string>>({});
+  const ensureAttemptedRef = useRef<Record<string, string>>({});
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const checkAndSwitch = useCallback(async () => {
@@ -90,12 +92,37 @@ export function useAutoVersionSwitch({
           } catch {
             // Silently fail - don't interrupt user workflow
           }
+        } else if (useSettingsStore.getState().appSettings.autoInstallMissing) {
+          // Silent auto-install: the pinned version is missing and the user
+          // opted in. Attempt at most once per (env, detected version) to
+          // avoid retry storms; the backend gate re-checks the setting.
+          const attemptKey = `${env.env_type}`;
+          if (ensureAttemptedRef.current[attemptKey] === detectedVersion) continue;
+          ensureAttemptedRef.current[attemptKey] = detectedVersion;
+          try {
+            const result = await ensureInstalled(
+              env.env_type,
+              detectedVersion,
+              env.provider_id,
+            );
+            if (result?.action === 'installed' && result.resolvedVersion) {
+              await setLocalVersion(
+                env.env_type,
+                result.resolvedVersion,
+                projectPath,
+                env.provider_id,
+              );
+              lastDetectedRef.current[env.env_type] = detectedVersion;
+            }
+          } catch {
+            // Silently fail - don't interrupt user workflow
+          }
         }
       }
     } catch {
       // Silently fail detection errors
     }
-  }, [projectPath, detectVersions, setLocalVersion, getEnvSettings]);
+  }, [projectPath, detectVersions, setLocalVersion, ensureInstalled, getEnvSettings]);
 
   useEffect(() => {
     if (!enabled || !projectPath) {

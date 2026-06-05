@@ -13,6 +13,8 @@ export * from './eol-badge';
 export * from './health-check-panel';
 export * from './installation-progress-dialog';
 export * from './migrate-packages-dialog';
+export * from './outdated-row';
+export * from './pin-write-diff-dialog';
 export * from './profile-manager';
 export * from './update-checker';
 export * from './version-browser-panel';
