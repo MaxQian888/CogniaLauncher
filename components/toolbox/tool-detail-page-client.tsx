@@ -3,6 +3,14 @@
 import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/layout/page-header';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useLocale } from '@/components/providers/locale-provider';
@@ -19,6 +27,7 @@ import {
 } from '@/lib/plugin-governance';
 import { ArrowLeft, Plug } from 'lucide-react';
 import Link from 'next/link';
+import { getCategoryMeta } from '@/lib/constants/toolbox';
 import { getPluginMarketplaceHref } from '@/lib/plugin-source';
 import { resolveToolDetailRuntimeContext } from '@/lib/toolbox/tool-detail-runtime';
 import { isTauri } from '@/lib/tauri';
@@ -131,9 +140,35 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
     ? installedPlugins.find((plugin) => plugin.id === tool.pluginTool?.pluginId)
     : null;
   const marketplaceHref = pluginInfo?.source ? getPluginMarketplaceHref(pluginInfo.source) : null;
+  const categoryMeta = getCategoryMeta(tool.category as import('@/types/toolbox').ToolCategory);
+  const categoryLabel = categoryMeta
+    ? t(categoryMeta.nameKey)
+    : tool.category || t('toolbox.breadcrumb.categoryFallback');
 
   return (
     <div className="p-4 md:p-6 space-y-6">
+      <Breadcrumb data-testid="tool-detail-breadcrumb">
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link href="/toolbox">{t('toolbox.breadcrumb.root')}</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link href={`/toolbox?category=${encodeURIComponent(tool.category)}`}>
+                {categoryLabel}
+              </Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>{tool.name}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+
       <PageHeader
         title={
           <span className="flex items-center gap-2">

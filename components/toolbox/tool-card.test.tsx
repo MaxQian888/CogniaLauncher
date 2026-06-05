@@ -114,18 +114,77 @@ describe('ToolCard', () => {
     expect(screen.getByTestId('icon-Braces')).toBeInTheDocument();
   });
 
-  it('shows useCount badge when useCount > 0 in grid mode', () => {
+  it('shows useCount pill when useCount > 0 in grid mode', () => {
     render(<ToolCard {...defaultProps} useCount={5} />);
-    expect(screen.getByText('toolbox.categories.mostUsed: 5x')).toBeInTheDocument();
+    expect(screen.getByTestId('tool-card-use-count')).toHaveTextContent('5x');
   });
 
-  it('does not show useCount badge when useCount is 0', () => {
+  it('does not show useCount pill when useCount is 0', () => {
     render(<ToolCard {...defaultProps} useCount={0} />);
-    expect(screen.queryByText(/toolbox\.categories\.mostUsed/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tool-card-use-count')).not.toBeInTheDocument();
   });
 
-  it('does not show useCount badge by default', () => {
+  it('does not show useCount pill by default', () => {
     render(<ToolCard {...defaultProps} />);
-    expect(screen.queryByText(/toolbox\.categories\.mostUsed/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tool-card-use-count')).not.toBeInTheDocument();
+  });
+
+  it('shows useCount pill in list mode too', () => {
+    render(<ToolCard {...defaultProps} viewMode="list" useCount={2} />);
+    expect(screen.getByTestId('tool-card-use-count')).toHaveTextContent('2x');
+  });
+
+  describe('plugin health dot', () => {
+    it('renders a colored dot for plugin tools with health status', () => {
+      render(
+        <ToolCard
+          {...defaultProps}
+          tool={{ ...mockPluginTool, pluginHealthStatus: 'warning' }}
+          viewMode="list"
+        />,
+      );
+      const dot = screen.getByTestId('tool-card-health-dot');
+      expect(dot).toHaveAttribute('data-health', 'warning');
+      expect(dot.className).toContain('bg-amber-500');
+    });
+
+    it('does not render a dot without health status', () => {
+      render(<ToolCard {...defaultProps} viewMode="list" />);
+      expect(screen.queryByTestId('tool-card-health-dot')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('selection mode', () => {
+    it('renders a checkbox when selecting', () => {
+      render(
+        <ToolCard
+          {...defaultProps}
+          isSelecting
+          isSelected={false}
+          onToggleSelected={jest.fn()}
+        />,
+      );
+      expect(screen.getByTestId('tool-card-select-checkbox')).toBeInTheDocument();
+    });
+
+    it('does not render a checkbox outside selection mode', () => {
+      render(<ToolCard {...defaultProps} />);
+      expect(screen.queryByTestId('tool-card-select-checkbox')).not.toBeInTheDocument();
+    });
+
+    it('routes card click to onToggleSelected when selecting', () => {
+      const onToggleSelected = jest.fn();
+      render(
+        <ToolCard
+          {...defaultProps}
+          isSelecting
+          onToggleSelected={onToggleSelected}
+        />,
+      );
+      const card = screen.getByText('JSON Formatter').closest('[class*="cursor-pointer"]');
+      if (card) fireEvent.click(card);
+      expect(onToggleSelected).toHaveBeenCalledWith('builtin:json-formatter');
+      expect(defaultProps.onOpen).not.toHaveBeenCalled();
+    });
   });
 });

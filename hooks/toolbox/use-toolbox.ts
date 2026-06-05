@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import { useToolboxStore } from '@/lib/stores/toolbox';
+import {
+  useToolboxStore,
+  type RecentToolEntry,
+  type ToolboxChipFilter,
+} from '@/lib/stores/toolbox';
 import { usePluginStore } from '@/lib/stores/plugin';
 import { TOOL_REGISTRY, TOOL_CATEGORIES } from '@/lib/constants/toolbox';
 import {
@@ -14,6 +18,7 @@ import {
   type PluginHealthStatus,
 } from '@/lib/plugin-governance';
 import { useLocale } from '@/components/providers/locale-provider';
+import { useNowMinute } from '@/hooks/shared/use-now-minute';
 import { isTauri } from '@/lib/tauri';
 import type { ToolCompatibility, ToolContractMetadata } from '@/types/tool-contract';
 import type { ToolCategory, ToolCategoryMeta, ToolDefinitionWithMeta } from '@/types/toolbox';
@@ -96,11 +101,29 @@ function pluginToolToUnified(
   };
 }
 
+function passesChipFilter(tool: UnifiedTool, chip: ToolboxChipFilter): boolean {
+  switch (chip) {
+    case 'all':
+      return true;
+    case 'new':
+      return tool.isNew;
+    case 'beta':
+      return tool.isBeta;
+    case 'builtin':
+      return tool.isBuiltIn;
+    case 'plugin':
+      return !tool.isBuiltIn;
+    default:
+      return true;
+  }
+}
+
 export function useToolbox() {
   const store = useToolboxStore();
   const pluginStore = usePluginStore();
   const { t, locale } = useLocale();
   const isDesktop = isTauri();
+  const nowMinute = useNowMinute();
 
   // Merge built-in tools + plugin tools into unified list and capture exclusions.
   const { allTools, excludedTools } = useMemo(() => {
@@ -163,23 +186,42 @@ export function useToolbox() {
     pluginStore.pluginTools,
   ]);
 
+  // Backwards-compatible string[] view of recentTools (keeps existing consumers working).
+  const recentToolEntries = store.recentTools;
+  const recentTools = useMemo(
+    () => recentToolEntries.map((entry) => entry.id),
+    [recentToolEntries],
+  );
+  const recentTimestampMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of recentToolEntries) {
+      map.set(entry.id, entry.ts);
+    }
+    return map;
+  }, [recentToolEntries]);
+
   const filteredTools = useMemo(() => {
     let tools = allTools;
 
-    // Category filter
+    // Category filter (special: favorites/recent/most-used/all + concrete category id)
     if (store.selectedCategory === 'favorites') {
       tools = tools.filter((tool) => store.favorites.includes(tool.id));
     } else if (store.selectedCategory === 'recent') {
-      const recentSet = new Set(store.recentTools);
+      const recentIndex = new Map(recentTools.map((id, idx) => [id, idx]));
       tools = tools
-        .filter((tool) => recentSet.has(tool.id))
-        .sort((a, b) => store.recentTools.indexOf(a.id) - store.recentTools.indexOf(b.id));
+        .filter((tool) => recentIndex.has(tool.id))
+        .sort((a, b) => (recentIndex.get(a.id) ?? 0) - (recentIndex.get(b.id) ?? 0));
     } else if (store.selectedCategory === 'most-used') {
       tools = tools
         .filter((tool) => (store.toolUseCounts[tool.id] ?? 0) > 0)
         .sort((a, b) => (store.toolUseCounts[b.id] ?? 0) - (store.toolUseCounts[a.id] ?? 0));
     } else if (store.selectedCategory !== 'all') {
       tools = tools.filter((tool) => tool.category === store.selectedCategory);
+    }
+
+    // Chip filter (NEW / BETA / built-in / plugin) — AND with category
+    if (store.chipFilter !== 'all') {
+      tools = tools.filter((tool) => passesChipFilter(tool, store.chipFilter));
     }
 
     // Search filter (3-tier: name > keywords > description)
@@ -203,7 +245,15 @@ export function useToolbox() {
     }
 
     return tools;
-  }, [allTools, store.selectedCategory, store.searchQuery, store.favorites, store.recentTools, store.toolUseCounts]);
+  }, [
+    allTools,
+    store.selectedCategory,
+    store.chipFilter,
+    store.searchQuery,
+    store.favorites,
+    recentTools,
+    store.toolUseCounts,
+  ]);
 
   const knownCategoryIds = useMemo(() => new Set<string>(TOOL_CATEGORIES.map((c) => c.id)), []);
 
@@ -238,38 +288,75 @@ export function useToolbox() {
 
   const totalToolCount = allTools.length;
 
+  const newToolsCount = useMemo(
+    () => allTools.filter((tool) => tool.isNew).length,
+    [allTools],
+  );
+  const builtInCount = useMemo(
+    () => allTools.filter((tool) => tool.isBuiltIn).length,
+    [allTools],
+  );
+  const pluginCount = totalToolCount - builtInCount;
+
+  const recentSevenDayCount = useMemo(() => {
+    const cutoff = nowMinute - 7 * 24 * 60 * 60 * 1000;
+    return recentToolEntries.filter((entry) => entry.ts > 0 && entry.ts >= cutoff).length;
+  }, [recentToolEntries, nowMinute]);
+
   return {
     filteredTools,
     allTools,
     excludedTools,
     categoryToolCounts,
     totalToolCount,
+    newToolsCount,
+    builtInCount,
+    pluginCount,
+    recentSevenDayCount,
     dynamicCategories,
     isDesktop,
     favorites: store.favorites,
-    recentTools: store.recentTools,
+    recentTools,
+    recentToolEntries,
+    recentTimestampMap,
     toolUseCounts: store.toolUseCounts,
     mostUsedCount: Object.values(store.toolUseCounts).filter((c) => c > 0).length,
     viewMode: store.viewMode,
     selectedCategory: store.selectedCategory,
+    chipFilter: store.chipFilter,
     searchQuery: store.searchQuery,
     activeToolId: store.activeToolId,
+    hoveredToolId: store.hoveredToolId,
     toolLifecycles: store.toolLifecycles,
     assistancePanels: store.assistancePanels,
+    isSelecting: store.isSelecting,
+    selectedToolIds: store.selectedToolIds,
     toggleFavorite: store.toggleFavorite,
     addRecent: store.addRecent,
+    clearRecentTools: store.clearRecentTools,
+    clearFavorites: store.clearFavorites,
     setViewMode: store.setViewMode,
     setCategory: store.setCategory,
+    setChipFilter: store.setChipFilter,
     setSearchQuery: store.setSearchQuery,
     setActiveToolId: store.setActiveToolId,
+    setHoveredToolId: store.setHoveredToolId,
     setToolLifecycle: store.setToolLifecycle,
     clearToolLifecycle: store.clearToolLifecycle,
     setAssistancePanelCollapsed: store.setAssistancePanelCollapsed,
     hideAssistancePanel: store.hideAssistancePanel,
     restoreAssistancePanel: store.restoreAssistancePanel,
     restoreAllAssistancePanels: store.restoreAllAssistancePanels,
+    enterSelection: store.enterSelection,
+    exitSelection: store.exitSelection,
+    toggleSelected: store.toggleSelected,
+    selectAll: store.selectAll,
+    clearSelection: store.clearSelection,
+    bulkSetFavorites: store.bulkSetFavorites,
   };
 }
+
+export type { RecentToolEntry, ToolboxChipFilter };
 
 function dedupeDeprecationWarnings(
   warnings: PluginDeprecationNotice[],

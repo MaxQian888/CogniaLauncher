@@ -1,5 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ToolEmptyState } from './tool-empty-state';
+
+jest.mock('@/components/ui/dynamic-icon', () => ({
+  DynamicIcon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
+}));
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
@@ -41,5 +45,49 @@ describe('ToolEmptyState', () => {
     const wrapper = screen.getByTestId('tool-empty-state');
     expect(wrapper.className).toContain('min-h-full');
     expect(wrapper.className).toContain('justify-center');
+  });
+
+  describe('recommendations', () => {
+    const recommendations = [
+      {
+        id: 'builtin:json-formatter',
+        name: 'JSON Formatter',
+        description: 'Format JSON',
+        icon: 'Braces',
+        category: 'formatters',
+        keywords: [],
+        isBuiltIn: true,
+        isNew: false,
+        isBeta: false,
+      },
+    ];
+
+    it('renders recommended tools when provided', () => {
+      render(<ToolEmptyState type="no-results" recommendations={recommendations} />);
+      expect(screen.getByTestId('tool-empty-state-recommendations')).toBeInTheDocument();
+      expect(screen.getByText('JSON Formatter')).toBeInTheDocument();
+    });
+
+    it('invokes onOpenRecommendation on click', () => {
+      const onOpenRecommendation = jest.fn();
+      render(
+        <ToolEmptyState
+          type="no-results"
+          recommendations={recommendations}
+          onOpenRecommendation={onOpenRecommendation}
+        />,
+      );
+      fireEvent.click(
+        screen.getByTestId('tool-empty-recommendation-builtin:json-formatter'),
+      );
+      expect(onOpenRecommendation).toHaveBeenCalledWith('builtin:json-formatter');
+    });
+
+    it('omits the recommendation block when the list is empty', () => {
+      render(<ToolEmptyState type="no-results" recommendations={[]} />);
+      expect(
+        screen.queryByTestId('tool-empty-state-recommendations'),
+      ).not.toBeInTheDocument();
+    });
   });
 });

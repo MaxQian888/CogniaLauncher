@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ToolGrid } from './tool-grid';
 import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
 
@@ -85,7 +85,7 @@ describe('ToolGrid', () => {
   it('passes toolUseCounts to cards', () => {
     const useCounts = { 'builtin:json-formatter': 3 };
     render(<ToolGrid {...defaultProps} toolUseCounts={useCounts} />);
-    expect(screen.getByText('toolbox.categories.mostUsed: 3x')).toBeInTheDocument();
+    expect(screen.getByTestId('tool-card-use-count')).toHaveTextContent('3x');
   });
 
   it('marks favorites correctly', () => {
@@ -97,5 +97,59 @@ describe('ToolGrid', () => {
   it('exposes a stable root test id for scroll-boundary assertions', () => {
     render(<ToolGrid {...defaultProps} />);
     expect(screen.getByTestId('tool-grid-root')).toBeInTheDocument();
+  });
+
+  it('tags each card wrapper with data-tool-id for roving focus', () => {
+    const { container } = render(<ToolGrid {...defaultProps} />);
+    const wrappers = container.querySelectorAll('[data-tool-id]');
+    expect(wrappers).toHaveLength(2);
+    expect(wrappers[0]).toHaveAttribute('data-tool-id', 'builtin:json-formatter');
+  });
+
+  it('highlights the active tool with a ring', () => {
+    const { container } = render(
+      <ToolGrid {...defaultProps} activeToolId="builtin:uuid-generator" />,
+    );
+    const active = container.querySelector('[data-active="true"]');
+    expect(active).toHaveAttribute('data-tool-id', 'builtin:uuid-generator');
+    expect((active as HTMLElement).className).toContain('ring-2');
+  });
+
+  it('reports hover enter/leave through onHoverTool', () => {
+    const onHoverTool = jest.fn();
+    const { container } = render(
+      <ToolGrid {...defaultProps} onHoverTool={onHoverTool} />,
+    );
+    const wrapper = container.querySelector(
+      '[data-tool-id="builtin:json-formatter"]',
+    ) as HTMLElement;
+    fireEvent.mouseEnter(wrapper);
+    expect(onHoverTool).toHaveBeenCalledWith('builtin:json-formatter');
+    fireEvent.mouseLeave(wrapper);
+    expect(onHoverTool).toHaveBeenCalledWith(null);
+  });
+
+  it('opens the full page on double-click when provided', () => {
+    const onOpenFullPage = jest.fn();
+    const { container } = render(
+      <ToolGrid {...defaultProps} onOpenFullPage={onOpenFullPage} />,
+    );
+    const wrapper = container.querySelector(
+      '[data-tool-id="builtin:json-formatter"]',
+    ) as HTMLElement;
+    fireEvent.doubleClick(wrapper);
+    expect(onOpenFullPage).toHaveBeenCalledWith('builtin:json-formatter');
+  });
+
+  it('forwards selection state into cards', () => {
+    render(
+      <ToolGrid
+        {...defaultProps}
+        isSelecting
+        selectedToolIds={['builtin:json-formatter']}
+        onToggleSelected={jest.fn()}
+      />,
+    );
+    expect(screen.getAllByTestId('tool-card-select-checkbox')).toHaveLength(2);
   });
 });

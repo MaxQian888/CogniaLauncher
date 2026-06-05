@@ -17,8 +17,12 @@ describe('useToolboxStore', () => {
       toolLifecycles: {},
       continuationHint: null,
       selectedCategory: 'all',
+      chipFilter: 'all',
       searchQuery: '',
       activeToolId: null,
+      hoveredToolId: null,
+      isSelecting: false,
+      selectedToolIds: [],
     });
   });
 
@@ -27,8 +31,12 @@ describe('useToolboxStore', () => {
   it('should have correct default state', () => {
     const { result } = renderHook(() => useToolboxStore());
     expect(result.current.selectedCategory).toBe('all');
+    expect(result.current.chipFilter).toBe('all');
     expect(result.current.searchQuery).toBe('');
     expect(result.current.activeToolId).toBeNull();
+    expect(result.current.hoveredToolId).toBeNull();
+    expect(result.current.isSelecting).toBe(false);
+    expect(result.current.selectedToolIds).toEqual([]);
     expect(result.current.viewMode).toBe('grid');
     expect(result.current.assistancePanels.history).toEqual({ collapsed: false, hidden: false });
     expect(result.current.assistancePanels.featured).toEqual({ collapsed: false, hidden: false });
@@ -64,14 +72,46 @@ describe('useToolboxStore', () => {
     expect(result.current.favorites).toHaveLength(2);
   });
 
+  it('clears all favorites with clearFavorites', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.toggleFavorite('a');
+      result.current.toggleFavorite('b');
+    });
+    expect(result.current.favorites).toHaveLength(2);
+    act(() => {
+      result.current.clearFavorites();
+    });
+    expect(result.current.favorites).toEqual([]);
+  });
+
+  it('bulkSetFavorites adds and removes ids in batch', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.toggleFavorite('a');
+    });
+    act(() => {
+      result.current.bulkSetFavorites(['a', 'b', 'c'], true);
+    });
+    expect(result.current.favorites).toEqual(expect.arrayContaining(['a', 'b', 'c']));
+    expect(result.current.favorites).toHaveLength(3);
+
+    act(() => {
+      result.current.bulkSetFavorites(['a', 'c'], false);
+    });
+    expect(result.current.favorites).toEqual(['b']);
+  });
+
   // --- Recent tools ---
 
-  it('should add a tool to recent list', () => {
+  it('should add a tool to recent list (with timestamp)', () => {
     const { result } = renderHook(() => useToolboxStore());
+    const before = Date.now();
     act(() => {
       result.current.addRecent('builtin:json-formatter');
     });
-    expect(result.current.recentTools[0]).toBe('builtin:json-formatter');
+    expect(result.current.recentTools[0]?.id).toBe('builtin:json-formatter');
+    expect(result.current.recentTools[0]?.ts).toBeGreaterThanOrEqual(before);
   });
 
   it('should move duplicates to front of recent list', () => {
@@ -81,8 +121,8 @@ describe('useToolboxStore', () => {
       result.current.addRecent('tool-b');
       result.current.addRecent('tool-a');
     });
-    expect(result.current.recentTools[0]).toBe('tool-a');
-    expect(result.current.recentTools[1]).toBe('tool-b');
+    expect(result.current.recentTools[0]?.id).toBe('tool-a');
+    expect(result.current.recentTools[1]?.id).toBe('tool-b');
     expect(result.current.recentTools).toHaveLength(2);
   });
 
@@ -94,7 +134,20 @@ describe('useToolboxStore', () => {
       }
     });
     expect(result.current.recentTools).toHaveLength(10);
-    expect(result.current.recentTools[0]).toBe('tool-14');
+    expect(result.current.recentTools[0]?.id).toBe('tool-14');
+  });
+
+  it('clears all recent tools with clearRecentTools', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.addRecent('a');
+      result.current.addRecent('b');
+    });
+    expect(result.current.recentTools).toHaveLength(2);
+    act(() => {
+      result.current.clearRecentTools();
+    });
+    expect(result.current.recentTools).toEqual([]);
   });
 
   // --- Tool usage counts ---
@@ -162,6 +215,21 @@ describe('useToolboxStore', () => {
     expect(result.current.selectedCategory).toBe('recent');
   });
 
+  // --- Chip filter ---
+
+  it('cycles chip filter values', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    expect(result.current.chipFilter).toBe('all');
+    act(() => {
+      result.current.setChipFilter('new');
+    });
+    expect(result.current.chipFilter).toBe('new');
+    act(() => {
+      result.current.setChipFilter('plugin');
+    });
+    expect(result.current.chipFilter).toBe('plugin');
+  });
+
   // --- Search ---
 
   it('should set search query', () => {
@@ -172,7 +240,7 @@ describe('useToolboxStore', () => {
     expect(result.current.searchQuery).toBe('json');
   });
 
-  // --- Active tool ---
+  // --- Active / hovered tool ---
 
   it('should set active tool ID', () => {
     const { result } = renderHook(() => useToolboxStore());
@@ -191,6 +259,80 @@ describe('useToolboxStore', () => {
       result.current.setActiveToolId(null);
     });
     expect(result.current.activeToolId).toBeNull();
+  });
+
+  it('tracks hovered tool id for preview hover panel', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.setHoveredToolId('builtin:uuid-generator');
+    });
+    expect(result.current.hoveredToolId).toBe('builtin:uuid-generator');
+    act(() => {
+      result.current.setHoveredToolId(null);
+    });
+    expect(result.current.hoveredToolId).toBeNull();
+  });
+
+  // --- Selection actions ---
+
+  describe('selection mode', () => {
+    it('enterSelection clears prior selected ids and sets flag', () => {
+      const { result } = renderHook(() => useToolboxStore());
+      act(() => {
+        result.current.toggleSelected('a');
+        result.current.enterSelection();
+      });
+      expect(result.current.isSelecting).toBe(true);
+      expect(result.current.selectedToolIds).toEqual([]);
+    });
+
+    it('toggleSelected adds and removes ids', () => {
+      const { result } = renderHook(() => useToolboxStore());
+      act(() => {
+        result.current.toggleSelected('a');
+      });
+      expect(result.current.selectedToolIds).toEqual(['a']);
+      act(() => {
+        result.current.toggleSelected('b');
+      });
+      expect(result.current.selectedToolIds).toEqual(['a', 'b']);
+      act(() => {
+        result.current.toggleSelected('a');
+      });
+      expect(result.current.selectedToolIds).toEqual(['b']);
+    });
+
+    it('selectAll replaces ids and dedupes', () => {
+      const { result } = renderHook(() => useToolboxStore());
+      act(() => {
+        result.current.selectAll(['a', 'b', 'a', 'c']);
+      });
+      expect(result.current.selectedToolIds).toEqual(['a', 'b', 'c']);
+    });
+
+    it('clearSelection empties the list without exiting selection mode', () => {
+      const { result } = renderHook(() => useToolboxStore());
+      act(() => {
+        result.current.enterSelection();
+        result.current.selectAll(['a', 'b']);
+      });
+      act(() => {
+        result.current.clearSelection();
+      });
+      expect(result.current.isSelecting).toBe(true);
+      expect(result.current.selectedToolIds).toEqual([]);
+    });
+
+    it('exitSelection resets both flag and ids', () => {
+      const { result } = renderHook(() => useToolboxStore());
+      act(() => {
+        result.current.enterSelection();
+        result.current.selectAll(['a']);
+        result.current.exitSelection();
+      });
+      expect(result.current.isSelecting).toBe(false);
+      expect(result.current.selectedToolIds).toEqual([]);
+    });
   });
 
   describe('tool preferences', () => {
@@ -371,11 +513,15 @@ describe('useToolboxStore', () => {
           },
           viewMode: 'invalid',
         },
-        2,
+        5,
       ) as Record<string, unknown>;
 
       expect(migrated.favorites).toEqual(['a', 'b']);
-      expect(migrated.recentTools).toEqual(['x', 'y']);
+      // v5 → v6: legacy string[] becomes RecentToolEntry[] with ts: 0
+      expect(migrated.recentTools).toEqual([
+        { id: 'x', ts: 0 },
+        { id: 'y', ts: 0 },
+      ]);
       expect(migrated.toolUseCounts).toEqual({ ok: 2 });
       expect(migrated.viewMode).toBe('grid');
       expect(migrated.toolPreferences).toEqual({
@@ -386,6 +532,35 @@ describe('useToolboxStore', () => {
         history: { collapsed: true, hidden: false },
         featured: { collapsed: false, hidden: true },
       });
+    });
+
+    it('preserves v6 RecentToolEntry shape and clamps invalid ts', () => {
+      const migrated = getPersistConfig().migrate(
+        {
+          favorites: ['a'],
+          recentTools: [
+            { id: 'a', ts: 1700000000000 },
+            { id: 'b', ts: -1 },
+            { id: 'c' },
+            { id: 'a', ts: 999 }, // duplicate id dropped
+            'd', // legacy mixed entry still accepted
+          ],
+        },
+        6,
+      ) as Record<string, unknown>;
+
+      expect(migrated.recentTools).toEqual([
+        { id: 'a', ts: 1700000000000 },
+        { id: 'b', ts: 0 },
+        { id: 'c', ts: 0 },
+        { id: 'd', ts: 0 },
+      ]);
+    });
+
+    it('caps migrated recentTools to MAX_RECENT_TOOLS', () => {
+      const big = Array.from({ length: 25 }, (_, i) => ({ id: `t${i}`, ts: i }));
+      const migrated = getPersistConfig().migrate({ recentTools: big }, 6) as Record<string, unknown>;
+      expect((migrated.recentTools as unknown[]).length).toBe(10);
     });
   });
 });

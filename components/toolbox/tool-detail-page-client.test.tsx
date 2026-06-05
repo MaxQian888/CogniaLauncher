@@ -51,6 +51,13 @@ jest.mock('@/lib/constants/toolbox', () => ({
     return mockToolRegistry;
   },
   getToolById: (toolId: string) => mockToolRegistry.find((tool) => tool.id === toolId),
+  getCategoryMeta: (id: string) => ({
+    id,
+    nameKey: `toolbox.categories.${id}`,
+    descriptionKey: '',
+    icon: 'Code',
+    color: 'bg-blue-500/10',
+  }),
 }));
 
 jest.mock('@/hooks/toolbox/use-toolbox', () => ({
@@ -166,8 +173,33 @@ describe('ToolDetailPageClient', () => {
 
     render(<ToolDetailPageClient toolId="desktop-only-tool" />);
 
-    expect(screen.getByText('toolbox.tools.desktopOnly.name')).toBeInTheDocument();
+    // Tool name renders in both the breadcrumb and the page header.
+    expect(screen.getAllByText('toolbox.tools.desktopOnly.name').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('toolbox.runtime.desktopRequiredDescription')).toBeInTheDocument();
+  });
+
+  it('renders a breadcrumb with root, category and tool name', () => {
+    mockToolRegistry = [
+      {
+        id: 'json-formatter',
+        nameKey: 'toolbox.tools.jsonFormatter.name',
+        descriptionKey: 'toolbox.tools.jsonFormatter.desc',
+        icon: 'Braces',
+        category: 'formatters',
+        keywords: [],
+        isNew: false,
+        component: jest.fn().mockResolvedValue({ default: () => <div>tool-body</div> }),
+      },
+    ];
+
+    render(<ToolDetailPageClient toolId="json-formatter" />);
+
+    const breadcrumb = screen.getByTestId('tool-detail-breadcrumb');
+    expect(breadcrumb).toHaveTextContent('toolbox.breadcrumb.root');
+    expect(breadcrumb).toHaveTextContent('toolbox.categories.formatters');
+    expect(breadcrumb).toHaveTextContent('JSON Formatter');
+    const categoryLink = breadcrumb.querySelector('a[href="/toolbox?category=formatters"]');
+    expect(categoryLink).not.toBeNull();
   });
 
   it('shows governance summary for plugin tools in detail page', () => {
