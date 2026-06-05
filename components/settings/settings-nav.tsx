@@ -14,6 +14,7 @@ import {
 import { Settings2 } from "lucide-react";
 import {
   SETTINGS_SECTIONS,
+  SETTINGS_SECTION_GROUPS,
   SECTION_ICONS,
   type SettingsSection,
 } from "@/lib/constants/settings-registry";
@@ -58,9 +59,7 @@ export function SettingsNav({
     }
   }, [activeSection]);
 
-  const sortedSections = [...SETTINGS_SECTIONS].sort(
-    (a, b) => a.order - b.order,
-  );
+  const sectionById = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
 
   return (
     <nav
@@ -75,56 +74,72 @@ export function SettingsNav({
       </div>
       <ScrollArea className="h-[calc(100vh-12rem)]">
         <div className="flex flex-col gap-1 pr-2">
-          {sortedSections.map((section) => {
-            const Icon = SECTION_ICONS[section.icon] || Settings2;
-            const isActive = activeSection === section.id;
-            const isMatch = isSearching && matchingSections?.has(section.id);
-            const isCollapsed = collapsedSections?.has(section.id);
-            const hasChanges = sectionHasChanges?.(section.id);
-
-            // During search, dim non-matching sections
-            const isDimmed = isSearching && !isMatch;
-
-            return (
-              <Button
-                key={section.id}
-                type="button"
-                ref={isActive ? activeItemRef : undefined}
-                variant={isActive ? "secondary" : "ghost"}
-                size="sm"
+          {SETTINGS_SECTION_GROUPS.map((group, groupIdx) => (
+            <div key={group.id} className="flex flex-col gap-1">
+              <div
+                role="presentation"
                 className={cn(
-                  "w-full justify-start gap-2 text-left",
-                  isDimmed && "opacity-40",
-                  isMatch && "ring-2 ring-primary/20",
+                  "px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70",
+                  // First group gets no top margin to align with nav title; later groups separate
+                  groupIdx === 0 ? "mt-1 mb-1" : "mt-4 mb-1",
                 )}
-                onClick={() => onSectionClick(section.id)}
-                aria-current={isActive ? "true" : undefined}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate flex-1">{t(section.labelKey)}</span>
-                <div className="flex items-center gap-1">
-                  {hasChanges && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          className="h-2 w-2 rounded-full bg-amber-500"
-                          aria-label={t("settings.nav.hasChanges")}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent side="right">
-                        {t("settings.nav.hasChanges")}
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-                  {isCollapsed && (
-                    <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                      {t("settings.nav.collapsed")}
-                    </Badge>
-                  )}
-                </div>
-              </Button>
-            );
-          })}
+                {t(group.labelKey)}
+              </div>
+              {group.sections.map((sectionId) => {
+                const section = sectionById.get(sectionId);
+                if (!section) return null;
+                const Icon = SECTION_ICONS[section.icon] || Settings2;
+                const isActive = activeSection === section.id;
+                const isMatch = isSearching && matchingSections?.has(section.id);
+                const isCollapsed = collapsedSections?.has(section.id);
+                const hasChanges = sectionHasChanges?.(section.id);
+
+                // During search, dim non-matching sections
+                const isDimmed = isSearching && !isMatch;
+
+                return (
+                  <Button
+                    key={section.id}
+                    type="button"
+                    ref={isActive ? activeItemRef : undefined}
+                    variant={isActive ? "secondary" : "ghost"}
+                    size="sm"
+                    className={cn(
+                      "w-full justify-start gap-2 text-left",
+                      isDimmed && "opacity-40",
+                      isMatch && "ring-2 ring-primary/20",
+                    )}
+                    onClick={() => onSectionClick(section.id)}
+                    aria-current={isActive ? "true" : undefined}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate flex-1">{t(section.labelKey)}</span>
+                    <div className="flex items-center gap-1">
+                      {hasChanges && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              className="h-2 w-2 rounded-full bg-amber-500"
+                              aria-label={t("settings.nav.hasChanges")}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent side="right">
+                            {t("settings.nav.hasChanges")}
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                      {isCollapsed && (
+                        <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                          {t("settings.nav.collapsed")}
+                        </Badge>
+                      )}
+                    </div>
+                  </Button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </ScrollArea>
 

@@ -7,7 +7,7 @@ jest.mock('next-themes', () => ({
   useTheme: () => ({ setTheme: mockSetTheme, theme: 'light' }),
 }));
 
-// Mock appearance store
+// Mock appearance store (store snapshot: light/blue/default/0.625/comfortable/false/auto)
 const mockSetAccentColor = jest.fn();
 const mockSetChartColorTheme = jest.fn();
 const mockSetInterfaceRadius = jest.fn();
@@ -50,165 +50,142 @@ jest.mock('sonner', () => ({
   },
 }));
 
-const mockConfigSet = jest.fn();
+const mockConfigSet = jest.fn().mockResolvedValue(undefined);
 const mockIsTauri = jest.fn(() => false);
 jest.mock('@/lib/tauri', () => ({
   configSet: (...args: unknown[]) => mockConfigSet(...args),
   isTauri: () => mockIsTauri(),
 }));
 
-const mockParseAppearanceConfig = jest.fn((config: Record<string, string>) => ({
-  theme: config['appearance.theme'] || config.theme || 'system',
-  accentColor: config['appearance.accent_color'] || config.accentColor || 'blue',
-  chartColorTheme: config['appearance.chart_color_theme'] || config.chartColorTheme || 'default',
-  interfaceRadius: config['appearance.interface_radius'] ? parseFloat(config['appearance.interface_radius']) : 0.625,
-  interfaceDensity: config['appearance.interface_density'] || 'comfortable',
-  reducedMotion: config.reducedMotion === 'true',
-  windowEffect: config['appearance.window_effect'] || 'auto',
-  locale: config['appearance.language'] || 'en',
-  invalidKeys: [],
-}));
+import { toast } from 'sonner';
 
-// Mock parseAppearanceConfig
-jest.mock('@/lib/theme', () => ({
-  APPEARANCE_CONFIG_PATHS: {
-    theme: 'appearance.theme',
-    accentColor: 'appearance.accent_color',
-    chartColorTheme: 'appearance.chart_color_theme',
-    interfaceRadius: 'appearance.interface_radius',
-    interfaceDensity: 'appearance.interface_density',
-    reducedMotion: 'appearance.reduced_motion',
-    language: 'appearance.language',
-    windowEffect: 'appearance.window_effect',
-  },
-  parseAppearanceConfig: (config: Record<string, string>) => mockParseAppearanceConfig(config),
-}));
+/** A full backend appearance config matching the mocked store values. */
+const agreeingConfig: Record<string, string> = {
+  'appearance.theme': 'light',
+  'appearance.accent_color': 'blue',
+  'appearance.chart_color_theme': 'default',
+  'appearance.interface_radius': '0.625',
+  'appearance.interface_density': 'comfortable',
+  'appearance.reduced_motion': 'false',
+  'appearance.window_effect': 'auto',
+  'appearance.language': 'en',
+};
 
 describe('useAppearanceConfigSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsTauri.mockReturnValue(false);
-    mockParseAppearanceConfig.mockImplementation((config: Record<string, string>) => ({
-      theme: config['appearance.theme'] || config.theme || 'system',
-      accentColor: config['appearance.accent_color'] || config.accentColor || 'blue',
-      chartColorTheme: config['appearance.chart_color_theme'] || config.chartColorTheme || 'default',
-      interfaceRadius: config['appearance.interface_radius'] ? parseFloat(config['appearance.interface_radius']) : 0.625,
-      interfaceDensity: config['appearance.interface_density'] || 'comfortable',
-      reducedMotion: config.reducedMotion === 'true',
-      windowEffect: config['appearance.window_effect'] || 'auto',
-      locale: config['appearance.language'] || 'en',
-      invalidKeys: [],
-    }));
   });
 
-  it('should not update when config is empty', () => {
+  it('does nothing when config is empty', () => {
     renderHook(() => useAppearanceConfigSync({}));
 
     expect(mockSetTheme).not.toHaveBeenCalled();
     expect(mockSetAccentColor).not.toHaveBeenCalled();
+    expect(mockConfigSet).not.toHaveBeenCalled();
   });
 
-  it('should sync theme from config', () => {
-    const config = { theme: 'dark' };
-    renderHook(() => useAppearanceConfigSync(config));
+  it('adopts present backend values that differ from the store', () => {
+    renderHook(() =>
+      useAppearanceConfigSync({
+        ...agreeingConfig,
+        'appearance.theme': 'dark',
+        'appearance.accent_color': 'purple',
+        'appearance.chart_color_theme': 'ocean',
+        'appearance.interface_radius': '0.75',
+        'appearance.interface_density': 'compact',
+        'appearance.reduced_motion': 'true',
+        'appearance.window_effect': 'mica',
+        'appearance.language': 'zh',
+      }),
+    );
 
     expect(mockSetTheme).toHaveBeenCalledWith('dark');
-  });
-
-  it('should sync accent color from config', () => {
-    const config = { accentColor: 'purple' };
-    renderHook(() => useAppearanceConfigSync(config));
-
     expect(mockSetAccentColor).toHaveBeenCalledWith('purple');
-  });
-
-  it('should sync reduced motion from config', () => {
-    const config = { reducedMotion: 'true' };
-    renderHook(() => useAppearanceConfigSync(config));
-
-    expect(mockSetReducedMotion).toHaveBeenCalledWith(true);
-  });
-
-  it('should sync chart color theme from config', () => {
-    const config = { chartColorTheme: 'ocean' };
-    renderHook(() => useAppearanceConfigSync(config));
-
     expect(mockSetChartColorTheme).toHaveBeenCalledWith('ocean');
-  });
-
-  it('should sync interface radius from config', () => {
-    const config = { 'appearance.interface_radius': '0.75' };
-    renderHook(() => useAppearanceConfigSync(config));
-
     expect(mockSetInterfaceRadius).toHaveBeenCalledWith(0.75);
-  });
-
-  it('should sync interface density from config', () => {
-    const config = { 'appearance.interface_density': 'compact' };
-    renderHook(() => useAppearanceConfigSync(config));
-
     expect(mockSetInterfaceDensity).toHaveBeenCalledWith('compact');
-  });
-
-  it('should sync all appearance settings from config', () => {
-    const config = {
-      theme: 'dark',
-      accentColor: 'green',
-      chartColorTheme: 'vibrant',
-      'appearance.interface_radius': '0.5',
-      'appearance.interface_density': 'spacious',
-      reducedMotion: 'true',
-    };
-    renderHook(() => useAppearanceConfigSync(config));
-
-    expect(mockSetTheme).toHaveBeenCalledWith('dark');
-    expect(mockSetAccentColor).toHaveBeenCalledWith('green');
-    expect(mockSetChartColorTheme).toHaveBeenCalledWith('vibrant');
-    expect(mockSetInterfaceRadius).toHaveBeenCalledWith(0.5);
-    expect(mockSetInterfaceDensity).toHaveBeenCalledWith('spacious');
     expect(mockSetReducedMotion).toHaveBeenCalledWith(true);
-  });
-
-  it('should not re-sync when config values are the same as current state', () => {
-    // Theme is 'light' in mock, so setting 'light' should not trigger setTheme
-    const config = { theme: 'light' };
-    renderHook(() => useAppearanceConfigSync(config));
-
-    // Should not be called since theme is already 'light'
-    expect(mockSetTheme).not.toHaveBeenCalled();
-  });
-
-  it('should sync when config values differ from current state', () => {
-    const config = { theme: 'dark' }; // Different from mock default 'light'
-    renderHook(() => useAppearanceConfigSync(config));
-
-    expect(mockSetTheme).toHaveBeenCalledWith('dark');
-  });
-
-  it('should sync window effect from config', () => {
-    const config = { 'appearance.window_effect': 'mica' };
-    renderHook(() => useAppearanceConfigSync(config));
-
     expect(mockSetWindowEffect).toHaveBeenCalledWith('mica');
+    expect(mockSetLocale).toHaveBeenCalledWith('zh');
   });
 
-  it('writes canonical values back for invalid appearance config keys on desktop', async () => {
-    mockIsTauri.mockReturnValue(true);
-    mockParseAppearanceConfig.mockImplementation(() => ({
-      theme: 'system',
-      accentColor: 'blue',
-      chartColorTheme: 'default',
-      interfaceRadius: 0.625,
-      interfaceDensity: 'comfortable',
-      reducedMotion: false,
-      windowEffect: 'auto',
-      locale: 'en',
-      invalidKeys: ['theme'],
-    }));
+  it('does not touch the store when backend and store agree', () => {
+    renderHook(() => useAppearanceConfigSync(agreeingConfig));
 
-    renderHook(() => useAppearanceConfigSync({ 'appearance.theme': 'invalid' }));
+    expect(mockSetTheme).not.toHaveBeenCalled();
+    expect(mockSetAccentColor).not.toHaveBeenCalled();
+    expect(mockSetLocale).not.toHaveBeenCalled();
+    expect(mockConfigSet).not.toHaveBeenCalled();
+  });
+
+  it('seeds missing backend keys from the store on desktop instead of resetting the store', async () => {
+    mockIsTauri.mockReturnValue(true);
+
+    // Only theme present; the rest of the appearance keys are missing.
+    renderHook(() => useAppearanceConfigSync({ 'appearance.theme': 'light' }));
+
+    // Store values stay untouched…
+    expect(mockSetAccentColor).not.toHaveBeenCalled();
+    expect(mockSetInterfaceRadius).not.toHaveBeenCalled();
+    expect(mockSetLocale).not.toHaveBeenCalled();
+
+    // …and the backend is seeded from them.
+    await Promise.resolve();
+    expect(mockConfigSet).toHaveBeenCalledWith('appearance.accent_color', 'blue');
+    expect(mockConfigSet).toHaveBeenCalledWith('appearance.interface_radius', '0.625');
+    expect(mockConfigSet).toHaveBeenCalledWith('appearance.language', 'en');
+    expect(mockConfigSet).toHaveBeenCalledTimes(7);
+  });
+
+  it('writes nothing to the backend in web mode even when keys are missing', () => {
+    mockIsTauri.mockReturnValue(false);
+
+    renderHook(() => useAppearanceConfigSync({ 'appearance.theme': 'light' }));
+
+    expect(mockConfigSet).not.toHaveBeenCalled();
+    expect(mockSetAccentColor).not.toHaveBeenCalled();
+  });
+
+  it('canonicalizes invalid backend values on desktop and warns', async () => {
+    mockIsTauri.mockReturnValue(true);
+
+    renderHook(() =>
+      useAppearanceConfigSync({ ...agreeingConfig, 'appearance.theme': 'neon' }),
+    );
 
     await Promise.resolve();
+    // Invalid value normalizes to the default ('system') and is written back.
     expect(mockConfigSet).toHaveBeenCalledWith('appearance.theme', 'system');
+    expect(mockSetTheme).toHaveBeenCalledWith('system');
+    expect(toast.warning).toHaveBeenCalled();
+  });
+
+  it('warns about invalid values in web mode without writing back', () => {
+    mockIsTauri.mockReturnValue(false);
+
+    renderHook(() =>
+      useAppearanceConfigSync({ ...agreeingConfig, 'appearance.theme': 'neon' }),
+    );
+
+    expect(mockConfigSet).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalled();
+  });
+
+  it('skips re-processing when the appearance snapshot is unchanged', () => {
+    const { rerender } = renderHook(
+      ({ config }: { config: Record<string, string> }) =>
+        useAppearanceConfigSync(config),
+      {
+        initialProps: {
+          config: { ...agreeingConfig, 'appearance.theme': 'dark' },
+        },
+      },
+    );
+    expect(mockSetTheme).toHaveBeenCalledTimes(1);
+
+    // Same appearance values in a new object → dedupe ref short-circuits.
+    rerender({ config: { ...agreeingConfig, 'appearance.theme': 'dark' } });
+    expect(mockSetTheme).toHaveBeenCalledTimes(1);
   });
 });

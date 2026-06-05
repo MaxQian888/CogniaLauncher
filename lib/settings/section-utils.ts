@@ -14,6 +14,7 @@ export const SETTINGS_SECTION_IDS: SettingsSection[] = [
   "provider",
   "backup",
   "startup",
+  "onboarding",
   "system",
 ];
 
@@ -34,6 +35,7 @@ export const SETTINGS_SECTION_CONFIG_PREFIXES: Record<
   provider: ["provider_settings.", "providers."],
   backup: ["backup."],
   startup: ["startup."],
+  onboarding: [],
   system: [],
 };
 

@@ -231,7 +231,11 @@ export default function AboutPage() {
           className="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4 items-start"
           data-testid="about-diagnostics-grid"
         >
-          <section aria-label={t('about.systemInfo')}>
+          <section
+            id="system-info"
+            className="scroll-mt-20"
+            aria-label={t('about.systemInfo')}
+          >
             <SystemInfoCard
               systemInfo={systemInfo}
               systemLoading={systemLoading}

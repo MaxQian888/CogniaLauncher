@@ -66,12 +66,12 @@ export function SettingItem({
   return (
     <div
       className={cn(
-        "flex items-center justify-between rounded-md py-3 transition-colors",
-        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20 px-3 -mx-3",
+        "flex items-center justify-between gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/30",
+        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20",
       )}
     >
-      <Field data-invalid={!!error || undefined} className="mr-4 flex-1 gap-1">
-        <FieldLabel htmlFor={id} className="font-medium flex items-center gap-2">
+      <Field data-invalid={!!error || undefined} className="flex-1 gap-0.5">
+        <FieldLabel htmlFor={id} className="text-sm font-medium flex items-center gap-2">
           {label}
           {isModified && (
             <Tooltip>
@@ -85,7 +85,7 @@ export function SettingItem({
             </Tooltip>
           )}
         </FieldLabel>
-        <FieldDescription id={descId}>{description}</FieldDescription>
+        <FieldDescription id={descId} className="text-xs">{description}</FieldDescription>
         {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       </Field>
       <Input
@@ -100,7 +100,7 @@ export function SettingItem({
         placeholder={placeholder}
         disabled={disabled}
         className={cn(
-          "w-48",
+          "w-48 shrink-0",
           error && "border-destructive",
           isModified && "border-amber-500",
         )}
@@ -121,6 +121,8 @@ export interface SwitchSettingItemProps {
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
   highlightMatch?: boolean;
+  originalChecked?: boolean;
+  modifiedLabel?: string;
 }
 
 export function SwitchSettingItem({
@@ -131,22 +133,38 @@ export function SwitchSettingItem({
   onCheckedChange,
   disabled = false,
   highlightMatch = false,
+  originalChecked,
+  modifiedLabel = "Modified",
 }: SwitchSettingItemProps) {
   const descId = `${id}-desc`;
+  const isModified = originalChecked !== undefined && checked !== originalChecked;
 
   return (
     <div
       className={cn(
-        "flex items-center justify-between rounded-md py-2 transition-colors",
-        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20 px-3 -mx-3",
+        "flex items-center justify-between gap-3 rounded-md px-2 py-2 transition-colors hover:bg-muted/30",
+        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20",
       )}
     >
       <Field
         data-disabled={disabled || undefined}
-        className="mr-4 flex-1 gap-1"
+        className="flex-1 gap-0.5"
       >
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <FieldDescription id={descId}>{description}</FieldDescription>
+        <FieldLabel htmlFor={id} className="text-sm font-medium flex items-center gap-2">
+          {label}
+          {isModified && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className="h-2 w-2 rounded-full bg-amber-500"
+                  aria-label={modifiedLabel}
+                />
+              </TooltipTrigger>
+              <TooltipContent side="top">{modifiedLabel}</TooltipContent>
+            </Tooltip>
+          )}
+        </FieldLabel>
+        <FieldDescription id={descId} className="text-xs">{description}</FieldDescription>
       </Field>
       <Switch
         id={id}
@@ -154,6 +172,7 @@ export function SwitchSettingItem({
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
+        className="shrink-0"
       />
     </div>
   );
@@ -179,6 +198,8 @@ export interface SelectSettingItemProps {
   disabled?: boolean;
   triggerClassName?: string;
   highlightMatch?: boolean;
+  originalValue?: string;
+  modifiedLabel?: string;
 }
 
 export function SelectSettingItem({
@@ -192,27 +213,47 @@ export function SelectSettingItem({
   disabled = false,
   triggerClassName,
   highlightMatch = false,
+  originalValue,
+  modifiedLabel = "Modified",
 }: SelectSettingItemProps) {
   const descId = `${id}-desc`;
+  const isModified = originalValue !== undefined && value !== originalValue;
 
   return (
     <div
       className={cn(
-        "flex items-center justify-between rounded-md py-2 transition-colors",
-        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20 px-3 -mx-3",
+        "flex items-center justify-between gap-3 rounded-md px-2 py-2 transition-colors hover:bg-muted/30",
+        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20",
       )}
     >
       <Field
         data-disabled={disabled || undefined}
-        className="mr-4 flex-1 gap-1"
+        className="flex-1 gap-0.5"
       >
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <FieldDescription id={descId}>{description}</FieldDescription>
+        <FieldLabel htmlFor={id} className="text-sm font-medium flex items-center gap-2">
+          {label}
+          {isModified && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className="h-2 w-2 rounded-full bg-amber-500"
+                  aria-label={modifiedLabel}
+                />
+              </TooltipTrigger>
+              <TooltipContent side="top">{modifiedLabel}</TooltipContent>
+            </Tooltip>
+          )}
+        </FieldLabel>
+        <FieldDescription id={descId} className="text-xs">{description}</FieldDescription>
       </Field>
       <Select value={value} onValueChange={onValueChange} disabled={disabled}>
         <SelectTrigger
           id={id}
-          className={cn("w-48", triggerClassName)}
+          className={cn(
+            "w-48 shrink-0",
+            isModified && "border-amber-500",
+            triggerClassName,
+          )}
           aria-describedby={descId}
         >
           <SelectValue placeholder={placeholder || label} />
@@ -265,18 +306,18 @@ export function SliderSettingItem({
   return (
     <div
       className={cn(
-        "flex items-center justify-between rounded-md py-2 transition-colors",
-        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20 px-3 -mx-3",
+        "flex items-center justify-between gap-3 rounded-md px-2 py-2 transition-colors hover:bg-muted/30",
+        highlightMatch && "bg-yellow-50 dark:bg-yellow-900/20",
       )}
     >
       <Field
         data-disabled={disabled || undefined}
-        className="mr-4 flex-1 gap-1"
+        className="flex-1 gap-0.5"
       >
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <FieldDescription id={descId}>{description}</FieldDescription>
+        <FieldLabel htmlFor={id} className="text-sm font-medium">{label}</FieldLabel>
+        <FieldDescription id={descId} className="text-xs">{description}</FieldDescription>
       </Field>
-      <div className="flex items-center gap-3 w-48">
+      <div className="flex items-center gap-3 w-48 shrink-0">
         <Slider
           id={id}
           aria-describedby={descId}

@@ -18,6 +18,7 @@ import {
   Info,
   Zap,
   Keyboard,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,54 +38,33 @@ export const SECTION_ICONS: Record<string, LucideIcon> = {
   Info,
   Zap,
   Keyboard,
+  Sparkles,
 };
 
-export type SettingsSection =
-  | 'general'
-  | 'network'
-  | 'security'
-  | 'mirrors'
-  | 'appearance'
-  | 'updates'
-  | 'tray'
-  | 'envvar'
-  | 'paths'
-  | 'provider'
-  | 'backup'
-  | 'shortcuts'
-  | 'startup'
-  | 'system';
+// Canonical definitions live in types/settings.ts; re-exported here so the
+// many existing `from "@/lib/constants/settings-registry"` imports keep working.
+export type {
+  SettingsSection,
+  SettingsGroup,
+  SettingType,
+  SettingDefinition,
+  SectionDefinition,
+  SettingOption,
+  SettingTag,
+  SettingValidation,
+} from "@/types/settings";
 
-export type SettingType = 'input' | 'switch' | 'select';
-
-export interface SettingDefinition {
-  /** Unique key matching the config key, e.g., 'general.parallel_downloads' */
-  key: string;
-  /** Optional DOM id used for focusing from search navigation */
-  focusId?: string;
-  /** Section this setting belongs to */
-  section: SettingsSection;
-  /** i18n key for the label */
-  labelKey: string;
-  /** i18n key for the description */
-  descKey: string;
-  /** Type of input control */
-  type: SettingType;
-  /** Additional search keywords (both English and Chinese) */
-  keywords?: string[];
-  /** Whether this is an advanced setting */
-  advanced?: boolean;
-  /** Whether this setting requires Tauri (desktop only) */
-  tauriOnly?: boolean;
-}
-
-export interface SectionDefinition {
-  id: SettingsSection;
-  labelKey: string;
-  descKey: string;
-  icon: string;
-  order: number;
-}
+import type {
+  SectionDefinition,
+  SettingDefinition,
+  SettingsGroup,
+  SettingsSection,
+  SettingsSectionGroup,
+  SettingTag,
+  SettingValidation,
+} from "@/types/settings";
+import { getSettingValidation } from "./settings-validation";
+import { getDefaultValue } from "./settings-defaults";
 
 const SETTING_FOCUS_IDS: Record<string, string> = {
   // General
@@ -193,6 +173,7 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.generalDesc',
     icon: 'Settings2',
     order: 1,
+    group: 'core',
   },
   {
     id: 'network',
@@ -200,6 +181,7 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.networkDesc',
     icon: 'Network',
     order: 2,
+    group: 'core',
   },
   {
     id: 'security',
@@ -207,6 +189,7 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.securityDesc',
     icon: 'Shield',
     order: 3,
+    group: 'core',
   },
   {
     id: 'mirrors',
@@ -214,6 +197,7 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.mirrorsDesc',
     icon: 'Server',
     order: 4,
+    group: 'core',
   },
   {
     id: 'appearance',
@@ -221,34 +205,39 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.appearanceDesc',
     icon: 'Palette',
     order: 5,
-  },
-  {
-    id: 'updates',
-    labelKey: 'settings.updates',
-    descKey: 'settings.updatesDesc',
-    icon: 'RefreshCw',
-    order: 6,
-  },
-  {
-    id: 'tray',
-    labelKey: 'settings.tray',
-    descKey: 'settings.trayDesc',
-    icon: 'Monitor',
-    order: 7,
-  },
-  {
-    id: 'envvar',
-    labelKey: 'settings.envvar',
-    descKey: 'settings.envvarDesc',
-    icon: 'Variable',
-    order: 8,
+    group: 'interface',
   },
   {
     id: 'shortcuts',
     labelKey: 'settings.shortcuts',
     descKey: 'settings.shortcutsDesc',
     icon: 'Keyboard',
+    order: 6,
+    group: 'interface',
+  },
+  {
+    id: 'updates',
+    labelKey: 'settings.updates',
+    descKey: 'settings.updatesDesc',
+    icon: 'RefreshCw',
+    order: 7,
+    group: 'platform',
+  },
+  {
+    id: 'tray',
+    labelKey: 'settings.tray',
+    descKey: 'settings.trayDesc',
+    icon: 'Monitor',
+    order: 8,
+    group: 'platform',
+  },
+  {
+    id: 'envvar',
+    labelKey: 'settings.envvar',
+    descKey: 'settings.envvarDesc',
+    icon: 'Variable',
     order: 9,
+    group: 'platform',
   },
   {
     id: 'paths',
@@ -256,34 +245,47 @@ export const SETTINGS_SECTIONS: SectionDefinition[] = [
     descKey: 'settings.pathsDesc',
     icon: 'FolderOpen',
     order: 10,
-  },
-  {
-    id: 'provider',
-    labelKey: 'settings.providerSettings',
-    descKey: 'settings.providerSettingsDesc',
-    icon: 'Package',
-    order: 11,
-  },
-  {
-    id: 'backup',
-    labelKey: 'backup.title',
-    descKey: 'backup.description',
-    icon: 'Archive',
-    order: 12,
+    group: 'platform',
   },
   {
     id: 'startup',
     labelKey: 'settings.startup',
     descKey: 'settings.startupDesc',
     icon: 'Zap',
+    order: 11,
+    group: 'platform',
+  },
+  {
+    id: 'provider',
+    labelKey: 'settings.providerSettings',
+    descKey: 'settings.providerSettingsDesc',
+    icon: 'Package',
+    order: 12,
+    group: 'advanced',
+  },
+  {
+    id: 'backup',
+    labelKey: 'backup.title',
+    descKey: 'backup.description',
+    icon: 'Archive',
     order: 13,
+    group: 'advanced',
+  },
+  {
+    id: 'onboarding',
+    labelKey: 'settings.onboardingTitle',
+    descKey: 'settings.onboardingDesc',
+    icon: 'Sparkles',
+    order: 14,
+    group: 'advanced',
   },
   {
     id: 'system',
     labelKey: 'settings.systemInfo',
     descKey: 'settings.systemInfoDesc',
     icon: 'Info',
-    order: 14,
+    order: 15,
+    group: 'advanced',
   },
 ];
 
@@ -331,6 +333,12 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.resolveStrategy',
     descKey: 'settings.resolveStrategyDesc',
     type: 'select',
+    options: [
+      { value: 'latest', labelKey: 'settings.resolveLatest' },
+      { value: 'minimal', labelKey: 'settings.resolveMinimal' },
+      { value: 'locked', labelKey: 'settings.resolveLocked' },
+      { value: 'prefer-locked', labelKey: 'settings.resolvePreferLocked' },
+    ],
     keywords: ['resolve', 'version', 'strategy', '解析', '版本', '策略'],
     advanced: true,
   },
@@ -438,6 +446,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.proxy',
     descKey: 'settings.proxyDesc',
     type: 'input',
+    placeholder: 'http://proxy.example.com:8080',
     keywords: ['proxy', 'http', 'https', 'socks', '代理', '网络'],
   },
   {
@@ -446,6 +455,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.noProxyGlobal',
     descKey: 'settings.noProxyGlobalDesc',
     type: 'input',
+    placeholder: 'localhost,127.0.0.1,.internal.com',
     keywords: ['proxy', 'bypass', 'no_proxy', 'exclude', '代理', '绕过', '排除'],
   },
 
@@ -483,6 +493,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.npmRegistry',
     descKey: 'settings.npmRegistryDesc',
     type: 'input',
+    placeholder: 'https://registry.npmjs.org',
     keywords: ['npm', 'registry', 'node', 'javascript', 'pnpm', 'yarn', '镜像', '源'],
   },
   {
@@ -491,6 +502,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.pypiIndex',
     descKey: 'settings.pypiIndexDesc',
     type: 'input',
+    placeholder: 'https://pypi.org/simple',
     keywords: ['pypi', 'pip', 'python', 'uv', '镜像', '源'],
   },
   {
@@ -499,6 +511,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.cratesRegistry',
     descKey: 'settings.cratesRegistryDesc',
     type: 'input',
+    placeholder: 'https://crates.io',
     keywords: ['crates', 'cargo', 'rust', '镜像', '源'],
   },
   {
@@ -507,6 +520,7 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     labelKey: 'settings.goProxy',
     descKey: 'settings.goProxyDesc',
     type: 'input',
+    placeholder: 'https://proxy.golang.org',
     keywords: ['go', 'golang', 'goproxy', 'module', '镜像', '源'],
   },
 
@@ -895,10 +909,69 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
   },
 ];
 
-export const SETTINGS_REGISTRY: SettingDefinition[] = SETTINGS_REGISTRY_BASE.map((setting) => ({
-  ...setting,
-  focusId: SETTING_FOCUS_IDS[setting.key] ?? setting.focusId,
-}));
+/**
+ * Sections whose rows are NOT owned by the generic registry renderer:
+ * paths (browse button + async validation), appearance (store-driven pickers),
+ * updates/tray/envvar (appSettings-backed with runtime side effects).
+ */
+const RENDER_CUSTOM_KEY_PREFIXES = [
+  "paths.",
+  "appearance.",
+  "updates.",
+  "tray.",
+  "envvar.",
+  "provider_settings.",
+] as const;
+
+/** Individual rows needing bespoke UX (shortcut key recorders). */
+const RENDER_CUSTOM_KEYS = new Set<string>([
+  "shortcuts.toggle_window",
+  "shortcuts.command_palette",
+  "shortcuts.quick_search",
+]);
+
+function deriveTags(setting: SettingDefinition): SettingTag[] | undefined {
+  const tags = new Set<SettingTag>(setting.tags ?? []);
+  if (setting.advanced) tags.add("advanced");
+  if (setting.tauriOnly) tags.add("desktop");
+  return tags.size > 0 ? [...tags] : undefined;
+}
+
+function deriveRender(setting: SettingDefinition): SettingDefinition["render"] {
+  if (setting.render) return setting.render;
+  if (RENDER_CUSTOM_KEYS.has(setting.key)) return "custom";
+  if (RENDER_CUSTOM_KEY_PREFIXES.some((prefix) => setting.key.startsWith(prefix))) {
+    return "custom";
+  }
+  return undefined;
+}
+
+function deriveInputType(
+  setting: SettingDefinition,
+  validation: SettingValidation | undefined,
+): SettingDefinition["inputType"] {
+  if (setting.type !== "input") return undefined;
+  if (setting.inputType) return setting.inputType;
+  const isNumeric =
+    validation !== undefined &&
+    (validation.min !== undefined || validation.max !== undefined);
+  return isNumeric ? "number" : "text";
+}
+
+export const SETTINGS_REGISTRY: SettingDefinition[] = SETTINGS_REGISTRY_BASE.map(
+  (setting) => {
+    const validation = setting.validation ?? getSettingValidation(setting.key);
+    return {
+      ...setting,
+      focusId: SETTING_FOCUS_IDS[setting.key] ?? setting.focusId,
+      defaultValue: setting.defaultValue ?? getDefaultValue(setting.key),
+      validation,
+      inputType: deriveInputType(setting, validation),
+      tags: deriveTags(setting),
+      render: deriveRender(setting),
+    };
+  },
+);
 
 /**
  * Get settings by section
@@ -921,21 +994,37 @@ export function getOrderedSectionIds(): SettingsSection[] {
   return [...SETTINGS_SECTIONS].sort((a, b) => a.order - b.order).map((s) => s.id);
 }
 
-export type SettingsSectionGroupId = 'core' | 'interface' | 'platform' | 'advanced';
+// Canonical definitions live in types/settings.ts (see header note).
+export type { SettingsSectionGroup, SettingsSectionGroupId } from "@/types/settings";
 
-export interface SettingsSectionGroup {
-  id: SettingsSectionGroupId;
-  labelKey: string;
-  sections: SettingsSection[];
-}
+const SETTINGS_GROUP_LABEL_KEYS: Record<SettingsGroup, string> = {
+  core: 'settings.groupCore',
+  interface: 'settings.groupInterface',
+  platform: 'settings.groupPlatform',
+  advanced: 'settings.groupAdvanced',
+};
 
-export const SETTINGS_SECTION_GROUPS: SettingsSectionGroup[] = [
-  { id: 'core', labelKey: 'settings.groupCore', sections: ['general', 'network', 'security', 'mirrors'] },
-  { id: 'interface', labelKey: 'settings.groupInterface', sections: ['appearance', 'shortcuts'] },
-  { id: 'platform', labelKey: 'settings.groupPlatform', sections: ['updates', 'tray', 'envvar', 'paths', 'startup'] },
-  { id: 'advanced', labelKey: 'settings.groupAdvanced', sections: ['provider', 'backup', 'system'] },
-];
+const SETTINGS_GROUP_ORDER: readonly SettingsGroup[] = [
+  'core',
+  'interface',
+  'platform',
+  'advanced',
+] as const;
 
-export function getGroupForSection(sectionId: SettingsSection): SettingsSectionGroupId | undefined {
-  return SETTINGS_SECTION_GROUPS.find((g) => g.sections.includes(sectionId))?.id;
+/**
+ * Derived group → sections mapping. Built from SECTION_DEFINITION.group so adding
+ * a section auto-registers it in the correct group without touching this array.
+ */
+export const SETTINGS_SECTION_GROUPS: SettingsSectionGroup[] = SETTINGS_GROUP_ORDER.map(
+  (groupId) => ({
+    id: groupId,
+    labelKey: SETTINGS_GROUP_LABEL_KEYS[groupId],
+    sections: SETTINGS_SECTIONS.filter((section) => section.group === groupId)
+      .sort((a, b) => a.order - b.order)
+      .map((section) => section.id),
+  }),
+);
+
+export function getGroupForSection(sectionId: SettingsSection): SettingsGroup | undefined {
+  return SETTINGS_SECTIONS.find((s) => s.id === sectionId)?.group;
 }

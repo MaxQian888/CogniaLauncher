@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MirrorsSettings } from "./mirrors-settings";
 
 const mockT = (key: string) => {
@@ -187,6 +188,42 @@ describe("MirrorsSettings", () => {
       "mirrors.go",
       "https://goproxy.cn",
     );
+  });
+
+  it("changes per-mirror priority through the advanced options", () => {
+    const onValueChange = jest.fn();
+    render(<MirrorsSettings {...defaultProps} onValueChange={onValueChange} />);
+
+    const priorityInputs = screen.getAllByLabelText("Priority");
+    fireEvent.change(priorityInputs[0], { target: { value: "5" } });
+
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.npm.priority", "5");
+  });
+
+  it("toggles per-mirror SSL verification through the advanced options", () => {
+    const onValueChange = jest.fn();
+    render(<MirrorsSettings {...defaultProps} onValueChange={onValueChange} />);
+
+    const verifySwitches = screen.getAllByRole("switch", { name: "Verify SSL" });
+    fireEvent.click(verifySwitches[0]);
+
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.npm.verify_ssl", "false");
+  });
+
+  it("applies a preset to all four mirror URLs", async () => {
+    const onValueChange = jest.fn();
+    render(<MirrorsSettings {...defaultProps} onValueChange={onValueChange} />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /settings.mirrorPresets/i }),
+    );
+    const items = await screen.findAllByRole("menuitem");
+    await userEvent.click(items[0]);
+
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.npm", expect.any(String));
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.pypi", expect.any(String));
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.crates", expect.any(String));
+    expect(onValueChange).toHaveBeenCalledWith("mirrors.go", expect.any(String));
   });
 
   it("should use default URLs when config is empty", () => {

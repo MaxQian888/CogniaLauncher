@@ -3,7 +3,7 @@
  * Extracted from components/settings/setting-item.tsx
  */
 
-import type { ValidationRule } from "@/types/settings";
+import type { SettingValidation, ValidationRule } from "@/types/settings";
 
 export const VALIDATION_RULES: Record<string, ValidationRule> = {
   "general.parallel_downloads": { min: 1, max: 16 },
@@ -48,6 +48,15 @@ export const VALIDATION_RULES: Record<string, ValidationRule> = {
   "backup.max_backups": { min: 0, max: 1000 },
   "backup.retention_days": { min: 0, max: 3650 },
 };
+
+/**
+ * Look up the declared validation rule for a setting key. Used to link
+ * VALIDATION_RULES into registry definitions without copying the rules —
+ * validateField() remains the single validation authority.
+ */
+export function getSettingValidation(key: string): SettingValidation | undefined {
+  return VALIDATION_RULES[key];
+}
 
 export function validateField(
   key: string,

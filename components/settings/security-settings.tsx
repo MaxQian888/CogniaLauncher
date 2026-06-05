@@ -1,62 +1,55 @@
 "use client";
 
-import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
-import { SwitchSettingItem } from "./setting-item";
+import { RegistrySection } from "./registry-section";
+import type { SettingsDefaults } from "@/types/settings";
 
 interface SecuritySettingsProps {
   localConfig: Record<string, string>;
   onValueChange: (key: string, value: string) => void;
   t: (key: string) => string;
+  originalConfig?: Record<string, string>;
+  defaults?: SettingsDefaults;
+  onResetToDefault?: (key: string) => void;
+  onNavigateRelated?: (key: string) => void;
 }
 
+/**
+ * Registry-driven security rows; the destructive warning stays attached to
+ * the allow-HTTP row via the renderAfterRow escape hatch.
+ */
 export function SecuritySettings({
   localConfig,
   onValueChange,
   t,
+  originalConfig,
+  defaults,
+  onResetToDefault,
+  onNavigateRelated,
 }: SecuritySettingsProps) {
   const allowHttp = localConfig["security.allow_http"] === "true";
 
   return (
-    <div className="flex flex-col gap-3">
-        <SwitchSettingItem
-          id="allow-http"
-          label={t("settings.allowHttp")}
-          description={t("settings.allowHttpDesc")}
-          checked={allowHttp}
-          onCheckedChange={(checked) =>
-            onValueChange("security.allow_http", checked.toString())
-          }
-        />
-        {allowHttp && (
+    <RegistrySection
+      section="security"
+      className="flex flex-col gap-3"
+      localConfig={localConfig}
+      errors={{}}
+      onChange={onValueChange}
+      originalConfig={originalConfig}
+      defaults={defaults}
+      onResetToDefault={onResetToDefault}
+      onNavigateRelated={onNavigateRelated}
+      renderAfterRow={(key) =>
+        key === "security.allow_http" && allowHttp ? (
           <Alert variant="destructive">
             <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>
-              {t("settings.allowHttpWarning")}
-            </AlertDescription>
+            <AlertDescription>{t("settings.allowHttpWarning")}</AlertDescription>
           </Alert>
-        )}
-        <Separator />
-        <SwitchSettingItem
-          id="verify-certs"
-          label={t("settings.verifyCerts")}
-          description={t("settings.verifyCertsDesc")}
-          checked={localConfig["security.verify_certificates"] !== "false"}
-          onCheckedChange={(checked) =>
-            onValueChange("security.verify_certificates", checked.toString())
-          }
-        />
-        <Separator />
-        <SwitchSettingItem
-          id="allow-self-signed"
-          label={t("settings.allowSelfSigned")}
-          description={t("settings.allowSelfSignedDesc")}
-          checked={localConfig["security.allow_self_signed"] === "true"}
-          onCheckedChange={(checked) =>
-            onValueChange("security.allow_self_signed", checked.toString())
-          }
-        />
-    </div>
+        ) : null
+      }
+      t={t}
+    />
   );
 }

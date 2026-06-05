@@ -1,6 +1,5 @@
 "use client";
 
-import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,12 +12,18 @@ import {
 import { ChevronDown } from "lucide-react";
 import { SettingItem, SwitchSettingItem } from "./setting-item";
 import { MIRROR_PRESETS, type MirrorPresetKey } from "@/lib/constants/mirrors";
+import { RegistrySection } from "./registry-section";
+import type { SettingsDefaults } from "@/types/settings";
 
 interface MirrorsSettingsProps {
   localConfig: Record<string, string>;
   errors: Record<string, string | null>;
   onValueChange: (key: string, value: string) => void;
   t: (key: string) => string;
+  originalConfig?: Record<string, string>;
+  defaults?: SettingsDefaults;
+  onResetToDefault?: (key: string) => void;
+  onNavigateRelated?: (key: string) => void;
 }
 
 export function MirrorsSettings({
@@ -26,6 +31,10 @@ export function MirrorsSettings({
   errors,
   onValueChange,
   t,
+  originalConfig,
+  defaults,
+  onResetToDefault,
+  onNavigateRelated,
 }: MirrorsSettingsProps) {
   const applyPreset = (presetKey: MirrorPresetKey) => {
     const preset = MIRROR_PRESETS[presetKey];
@@ -98,49 +107,18 @@ export function MirrorsSettings({
             </DropdownMenuContent>
           </DropdownMenu>
       </div>
-        <SettingItem
-          id="mirrors-npm"
-          label={t("settings.npmRegistry")}
-          description={t("settings.npmRegistryDesc")}
-          value={localConfig["mirrors.npm"] || "https://registry.npmjs.org"}
-          onChange={(v) => onValueChange("mirrors.npm", v)}
-          placeholder="https://registry.npmjs.org"
-          error={errors["mirrors.npm"]}
-        />
-        {renderAdvancedOptions("mirrors.npm")}
-        <Separator />
-        <SettingItem
-          id="mirrors-pypi"
-          label={t("settings.pypiIndex")}
-          description={t("settings.pypiIndexDesc")}
-          value={localConfig["mirrors.pypi"] || "https://pypi.org/simple"}
-          onChange={(v) => onValueChange("mirrors.pypi", v)}
-          placeholder="https://pypi.org/simple"
-          error={errors["mirrors.pypi"]}
-        />
-        {renderAdvancedOptions("mirrors.pypi")}
-        <Separator />
-        <SettingItem
-          id="mirrors-crates"
-          label={t("settings.cratesRegistry")}
-          description={t("settings.cratesRegistryDesc")}
-          value={localConfig["mirrors.crates"] || "https://crates.io"}
-          onChange={(v) => onValueChange("mirrors.crates", v)}
-          placeholder="https://crates.io"
-          error={errors["mirrors.crates"]}
-        />
-        {renderAdvancedOptions("mirrors.crates")}
-        <Separator />
-        <SettingItem
-          id="mirrors-go"
-          label={t("settings.goProxy")}
-          description={t("settings.goProxyDesc")}
-          value={localConfig["mirrors.go"] || "https://proxy.golang.org"}
-          onChange={(v) => onValueChange("mirrors.go", v)}
-          placeholder="https://proxy.golang.org"
-          error={errors["mirrors.go"]}
-        />
-        {renderAdvancedOptions("mirrors.go")}
+      <RegistrySection
+        section="mirrors"
+        localConfig={localConfig}
+        errors={errors}
+        onChange={onValueChange}
+        originalConfig={originalConfig}
+        defaults={defaults}
+        onResetToDefault={onResetToDefault}
+        onNavigateRelated={onNavigateRelated}
+        renderAfterRow={renderAdvancedOptions}
+        t={t}
+      />
     </div>
   );
 }

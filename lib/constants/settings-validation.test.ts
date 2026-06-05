@@ -1,9 +1,22 @@
-import { VALIDATION_RULES, validateField } from './settings-validation';
+import { VALIDATION_RULES, getSettingValidation, validateField } from './settings-validation';
 
 const mockT = (key: string, params?: Record<string, string | number>) => {
   if (params) return `${key}:${JSON.stringify(params)}`;
   return key;
 };
+
+describe('getSettingValidation', () => {
+  it('returns the declared rule for a known key', () => {
+    expect(getSettingValidation('general.parallel_downloads')).toEqual(
+      VALIDATION_RULES['general.parallel_downloads'],
+    );
+  });
+
+  it('returns undefined for keys without rules', () => {
+    expect(getSettingValidation('general.auto_update_metadata')).toBeUndefined();
+    expect(getSettingValidation('nonexistent.key')).toBeUndefined();
+  });
+});
 
 describe('VALIDATION_RULES', () => {
   it('has rules for general.parallel_downloads', () => {

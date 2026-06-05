@@ -26,6 +26,7 @@ describe('Settings Registry', () => {
         'provider',
         'backup',
         'startup',
+        'onboarding',
         'system',
       ];
 
@@ -180,9 +181,10 @@ describe('Settings Registry', () => {
         'provider',
         'backup',
         'startup',
+        'onboarding',
         'system',
       ];
-      
+
       const allSettingsFromSections = allSections.flatMap((section) =>
         getSettingsBySection(section)
       );
@@ -239,12 +241,26 @@ describe('Settings Registry', () => {
 
     it('returns sections in correct order', () => {
       const orderedIds = getOrderedSectionIds();
-      
+
       // Check first section
       expect(orderedIds[0]).toBe('general');
-      
+
       // Check last section
       expect(orderedIds[orderedIds.length - 1]).toBe('system');
+    });
+
+    it('groups sections in CORE → INTERFACE → PLATFORM → ADVANCED order', () => {
+      const groupOf = SETTINGS_SECTIONS.reduce<Record<string, string>>((acc, section) => {
+        acc[section.id] = section.group;
+        return acc;
+      }, {});
+      const orderedIds = getOrderedSectionIds();
+      const groupOrder = ['core', 'interface', 'platform', 'advanced'];
+      const groupRanks = orderedIds.map((id) => groupOrder.indexOf(groupOf[id]));
+      // Ranks must be monotonically non-decreasing across the ordered list.
+      for (let i = 1; i < groupRanks.length; i++) {
+        expect(groupRanks[i]).toBeGreaterThanOrEqual(groupRanks[i - 1]);
+      }
     });
 
     it('returns array with unique values', () => {
@@ -302,10 +318,12 @@ describe('Settings Registry', () => {
         descKey: 'settings.generalDesc',
         icon: 'Settings2',
         order: 1,
+        group: 'core',
       };
 
       expect(section.id).toBe('general');
       expect(section.order).toBe(1);
+      expect(section.group).toBe('core');
     });
   });
 });
@@ -313,6 +331,112 @@ describe('Settings Registry', () => {
 function findSetting(key: string) {
   return SETTINGS_REGISTRY.find((setting) => setting.key === key);
 }
+
+describe('settings registry schema extensions', () => {
+  describe('derived tags', () => {
+    it('derives the advanced tag from the advanced flag', () => {
+      const advanced = SETTINGS_REGISTRY.filter((s) => s.advanced);
+      expect(advanced.length).toBeGreaterThan(0);
+      advanced.forEach((s) => {
+        expect(s.tags).toContain('advanced');
+      });
+    });
+
+    it('derives the desktop tag from the tauriOnly flag', () => {
+      const desktopOnly = SETTINGS_REGISTRY.filter((s) => s.tauriOnly);
+      expect(desktopOnly.length).toBeGreaterThan(0);
+      desktopOnly.forEach((s) => {
+        expect(s.tags).toContain('desktop');
+      });
+    });
+
+    it('leaves plain settings without derived tags', () => {
+      const plain = findSetting('general.parallel_downloads');
+      expect(plain?.tags ?? []).toEqual([]);
+    });
+  });
+
+  describe('validation linkage', () => {
+    it('links VALIDATION_RULES into registry definitions', () => {
+      expect(findSetting('general.parallel_downloads')?.validation).toEqual(
+        expect.objectContaining({ min: 1, max: 16 }),
+      );
+      expect(findSetting('network.proxy')?.validation?.pattern).toBeInstanceOf(RegExp);
+    });
+
+    it('leaves settings without rules unvalidated', () => {
+      expect(findSetting('general.auto_update_metadata')?.validation).toBeUndefined();
+    });
+  });
+
+  describe('input type derivation', () => {
+    it('marks numeric-range inputs as number inputs', () => {
+      expect(findSetting('general.parallel_downloads')?.inputType).toBe('number');
+      expect(findSetting('network.timeout')?.inputType).toBe('number');
+    });
+
+    it('keeps pattern-validated inputs as text', () => {
+      expect(findSetting('network.proxy')?.inputType).toBe('text');
+      expect(findSetting('mirrors.npm')?.inputType).toBe('text');
+    });
+
+    it('does not assign inputType to non-input controls', () => {
+      expect(findSetting('security.allow_http')?.inputType).toBeUndefined();
+    });
+  });
+
+  describe('custom render markers', () => {
+    it('marks path settings as custom-rendered (browse button + async validation)', () => {
+      getSettingsBySection('paths').forEach((s) => {
+        expect(s.render).toBe('custom');
+      });
+    });
+
+    it('marks appearance settings as custom-rendered (store-driven pickers)', () => {
+      getSettingsBySection('appearance').forEach((s) => {
+        expect(s.render).toBe('custom');
+      });
+    });
+
+    it('marks appSettings-backed sections as custom-rendered', () => {
+      (['updates', 'tray', 'envvar'] as const).forEach((section) => {
+        getSettingsBySection(section).forEach((s) => {
+          expect(s.render).toBe('custom');
+        });
+      });
+    });
+
+    it('marks the provider section as custom-rendered (dynamic provider list)', () => {
+      const providerSettings = getSettingsBySection('provider');
+      expect(providerSettings.length).toBeGreaterThan(0);
+      providerSettings.forEach((s) => {
+        expect(s.render).toBe('custom');
+      });
+    });
+
+    it('marks shortcut recorders custom but keeps the enabled switch auto', () => {
+      expect(findSetting('shortcuts.enabled')?.render).toBeUndefined();
+      expect(findSetting('shortcuts.toggle_window')?.render).toBe('custom');
+      expect(findSetting('shortcuts.command_palette')?.render).toBe('custom');
+      expect(findSetting('shortcuts.quick_search')?.render).toBe('custom');
+    });
+
+    it('keeps uniform config-backed rows auto-rendered', () => {
+      (['general', 'network', 'security', 'startup', 'backup'] as const).forEach(
+        (section) => {
+          getSettingsBySection(section).forEach((s) => {
+            expect(s.render).toBeUndefined();
+          });
+        },
+      );
+      (['mirrors.npm', 'mirrors.pypi', 'mirrors.crates', 'mirrors.go'] as const).forEach(
+        (key) => {
+          expect(findSetting(key)?.render).toBeUndefined();
+        },
+      );
+    });
+  });
+});
 
 describe('settings registry focus mappings', () => {
   it('maps tray menu customization to actionable tray menu control', () => {

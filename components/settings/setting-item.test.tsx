@@ -346,6 +346,72 @@ describe("SwitchSettingItem", () => {
     const wrapper = container.firstChild as HTMLElement;
     expect(wrapper.className).toContain("bg-yellow");
   });
+
+  it("shows the modified indicator when checked differs from originalChecked", () => {
+    render(
+      <SwitchSettingItem
+        {...defaultProps}
+        checked={true}
+        originalChecked={false}
+        modifiedLabel="Changed"
+      />,
+    );
+
+    expect(screen.getByLabelText("Changed")).toBeInTheDocument();
+  });
+
+  it("hides the modified indicator when state matches the baseline or baseline is unknown", () => {
+    const { rerender } = render(
+      <SwitchSettingItem
+        {...defaultProps}
+        checked={true}
+        originalChecked={true}
+        modifiedLabel="Changed"
+      />,
+    );
+    expect(screen.queryByLabelText("Changed")).not.toBeInTheDocument();
+
+    rerender(
+      <SwitchSettingItem {...defaultProps} checked={true} modifiedLabel="Changed" />,
+    );
+    expect(screen.queryByLabelText("Changed")).not.toBeInTheDocument();
+  });
+});
+
+describe("SelectSettingItem modified indicator", () => {
+  const selectProps = {
+    id: "test-select",
+    label: "Mode",
+    description: "Pick a mode",
+    value: "b",
+    onValueChange: jest.fn(),
+    options: [
+      { value: "a", label: "Mode A" },
+      { value: "b", label: "Mode B" },
+    ],
+  };
+
+  it("shows the modified indicator when value differs from originalValue", () => {
+    render(
+      <SelectSettingItem
+        {...selectProps}
+        originalValue="a"
+        modifiedLabel="Changed"
+      />,
+    );
+    expect(screen.getByLabelText("Changed")).toBeInTheDocument();
+  });
+
+  it("hides the modified indicator when value matches originalValue", () => {
+    render(
+      <SelectSettingItem
+        {...selectProps}
+        originalValue="b"
+        modifiedLabel="Changed"
+      />,
+    );
+    expect(screen.queryByLabelText("Changed")).not.toBeInTheDocument();
+  });
 });
 
 describe("SelectSettingItem", () => {
@@ -461,6 +527,17 @@ describe("SliderSettingItem", () => {
     const slider = screen.getByRole("slider");
     // Radix Slider sets data-disabled on the root and aria-disabled on the thumb
     expect(slider).toHaveAttribute("data-disabled");
+  });
+
+  it("forwards keyboard value changes through onValueChange", () => {
+    const onValueChange = jest.fn();
+    render(
+      <SliderSettingItem {...defaultProps} onValueChange={onValueChange} />,
+    );
+
+    fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" });
+
+    expect(onValueChange).toHaveBeenCalledWith(51);
   });
 
   it("should have proper id attribute", () => {

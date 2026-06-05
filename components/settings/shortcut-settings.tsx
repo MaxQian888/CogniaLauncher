@@ -7,29 +7,30 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
-import { SwitchSettingItem } from "./setting-item";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { isTauri } from "@/lib/platform";
 import { RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getDefaultValue } from "@/lib/constants/settings-defaults";
+import { RegistrySection } from "./registry-section";
+import type { SettingsDefaults } from "@/types/settings";
 
 interface ShortcutSettingsProps {
   localConfig: Record<string, string>;
   errors: Record<string, string | null>;
   onValueChange: (key: string, value: string) => void;
   t: (key: string) => string;
+  originalConfig?: Record<string, string>;
+  defaults?: SettingsDefaults;
+  onResetToDefault?: (key: string) => void;
+  onNavigateRelated?: (key: string) => void;
 }
 
-const DEFAULT_SHORTCUTS: Record<string, string> = {
-  "shortcuts.toggle_window": "CmdOrCtrl+Shift+Space",
-  "shortcuts.command_palette": "CmdOrCtrl+Shift+K",
-  "shortcuts.quick_search": "CmdOrCtrl+Shift+F",
-};
-
 export function getDefaultShortcut(configKey: string): string {
-  return DEFAULT_SHORTCUTS[configKey] || "";
+  if (!configKey.startsWith("shortcuts.")) return "";
+  return getDefaultValue(configKey) ?? "";
 }
 
 export function buildShortcutString(e: KeyboardEvent): string | null {
@@ -180,6 +181,10 @@ export function ShortcutSettings({
   localConfig,
   onValueChange,
   t,
+  originalConfig,
+  defaults,
+  onResetToDefault,
+  onNavigateRelated,
 }: ShortcutSettingsProps) {
   if (!isTauri()) {
     return (
@@ -191,14 +196,17 @@ export function ShortcutSettings({
 
   return (
     <div className="flex flex-col gap-1">
-      <SwitchSettingItem
-        id="shortcuts-enabled"
-        label={t("settings.shortcutsEnabled")}
-        description={t("settings.shortcutsEnabledDesc")}
-        checked={localConfig["shortcuts.enabled"] !== "false"}
-        onCheckedChange={(checked) =>
-          onValueChange("shortcuts.enabled", checked.toString())
-        }
+      {/* shortcuts.enabled is the section's only auto row; recorders are custom. */}
+      <RegistrySection
+        section="shortcuts"
+        localConfig={localConfig}
+        errors={{}}
+        onChange={onValueChange}
+        originalConfig={originalConfig}
+        defaults={defaults}
+        onResetToDefault={onResetToDefault}
+        onNavigateRelated={onNavigateRelated}
+        t={t}
       />
       <Separator />
       <ShortcutItem

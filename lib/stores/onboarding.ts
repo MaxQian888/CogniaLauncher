@@ -148,6 +148,12 @@ export interface OnboardingState {
   sessionSummary: OnboardingSessionSummary;
   dismissedHints: string[];
   hintsEnabled: boolean;
+  /**
+   * Epoch ms when the user dismissed the settings-page progress banner.
+   * Null means the banner has never been dismissed and should still show
+   * while onboarding remains incomplete.
+   */
+  bannerDismissedAt: number | null;
   setWizardOpen: (open: boolean) => void;
   selectMode: (mode: OnboardingMode) => void;
   goToStep: (step: number) => void;
@@ -169,6 +175,8 @@ export interface OnboardingState {
   dismissAllHints: (allHintIds?: string[]) => void;
   resetHints: () => void;
   setHintsEnabled: (enabled: boolean) => void;
+  /** Marks the settings-page progress banner dismissed for the current session. */
+  dismissBanner: () => void;
 }
 
 export const useOnboardingStore = create<OnboardingState>()(
@@ -191,6 +199,7 @@ export const useOnboardingStore = create<OnboardingState>()(
       sessionSummary: buildDefaultSessionSummary(null),
       dismissedHints: [],
       hintsEnabled: true,
+      bannerDismissedAt: null,
 
       setWizardOpen: (wizardOpen) =>
         set((state) => ({
@@ -421,6 +430,8 @@ export const useOnboardingStore = create<OnboardingState>()(
           lastActiveStepId: 'mode-selection',
           lastActiveAt: Date.now(),
           sessionSummary: buildDefaultSessionSummary(null),
+          // Resetting onboarding should re-show the settings progress banner.
+          bannerDismissedAt: null,
         }),
 
       startTour: () =>
@@ -473,6 +484,9 @@ export const useOnboardingStore = create<OnboardingState>()(
 
       setHintsEnabled: (hintsEnabled) =>
         set({ hintsEnabled }),
+
+      dismissBanner: () =>
+        set({ bannerDismissedAt: Date.now() }),
     }),
     {
       name: 'cognia-onboarding',

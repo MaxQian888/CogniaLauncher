@@ -11,6 +11,7 @@ interface UseSettingsShortcutsOptions {
   onFocusSearch?: () => void;
   onNavigateSection?: (direction: 'prev' | 'next') => void;
   onJumpToSection?: (position: 'first' | 'last') => void;
+  onShowHelp?: () => void;
   enabled?: boolean;
   hasChanges?: boolean;
   isLoading?: boolean;
@@ -24,6 +25,7 @@ interface UseSettingsShortcutsOptions {
  * - /: Focus search bar (outside inputs)
  * - ↑/↓: Navigate between sections (outside inputs)
  * - Home/End: Jump to first/last section (outside inputs)
+ * - ?: Show shortcuts overlay (outside inputs)
  */
 export function useSettingsShortcuts({
   onSave,
@@ -32,6 +34,7 @@ export function useSettingsShortcuts({
   onFocusSearch,
   onNavigateSection,
   onJumpToSection,
+  onShowHelp,
   enabled = true,
   hasChanges = false,
   isLoading = false,
@@ -77,6 +80,18 @@ export function useSettingsShortcuts({
         return;
       }
 
+      // '?' (Shift+/) to show the shortcuts help overlay (only outside inputs).
+      // event.key === '?' already factors in Shift, so we don't need to check it
+      // explicitly — this lets the binding work the same way on layouts where
+      // '?' requires a different modifier.
+      if (event.key === '?' && !isInputFocused()) {
+        event.preventDefault();
+        if (onShowHelp) {
+          onShowHelp();
+        }
+        return;
+      }
+
       // Arrow keys for section navigation (only outside inputs)
       if (!isInputFocused() && onNavigateSection) {
         if (event.key === 'ArrowUp') {
@@ -105,7 +120,7 @@ export function useSettingsShortcuts({
         }
       }
     },
-    [enabled, hasChanges, isLoading, onSave, onReset, onEscape, onFocusSearch, onNavigateSection, onJumpToSection]
+    [enabled, hasChanges, isLoading, onSave, onReset, onEscape, onFocusSearch, onNavigateSection, onJumpToSection, onShowHelp]
   );
 
   useEffect(() => {

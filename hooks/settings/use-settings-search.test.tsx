@@ -236,6 +236,115 @@ describe('useSettingsSearch', () => {
     const themeResult = result.current.results.find(r => r.setting.key === 'theme');
     expect(themeResult).toBeDefined();
   });
+
+  describe('filter tokens', () => {
+    it('@modified returns only settings whose key is in modifiedKeys', () => {
+      const { result } = renderHook(() =>
+        useSettingsSearch({ t: mockT, modifiedKeys: new Set(['language']) }),
+      );
+
+      act(() => {
+        result.current.setQuery('@modified');
+      });
+
+      expect(result.current.results.map((r) => r.setting.key)).toEqual(['language']);
+      expect(result.current.isSearching).toBe(true);
+    });
+
+    it('@modified returns nothing when no modifiedKeys provided', () => {
+      const { result } = renderHook(() => useSettingsSearch({ t: mockT }));
+
+      act(() => {
+        result.current.setQuery('@modified');
+      });
+
+      expect(result.current.results).toEqual([]);
+    });
+
+    it('@modified combines with residual text scoring', () => {
+      const { result } = renderHook(() =>
+        useSettingsSearch({
+          t: mockT,
+          modifiedKeys: new Set(['language', 'theme']),
+        }),
+      );
+
+      act(() => {
+        result.current.setQuery('@modified language');
+      });
+
+      expect(result.current.results.map((r) => r.setting.key)).toEqual(['language']);
+    });
+
+    it('@advanced filters to advanced settings (legacy flag derivation)', () => {
+      const { result } = renderHook(() => useSettingsSearch({ t: mockT }));
+
+      act(() => {
+        result.current.setQuery('@advanced');
+      });
+
+      expect(result.current.results.map((r) => r.setting.key)).toEqual(['advancedMode']);
+    });
+
+    it('@tag:desktop filters to tauriOnly settings', () => {
+      const { result } = renderHook(() => useSettingsSearch({ t: mockT }));
+
+      act(() => {
+        result.current.setQuery('@tag:desktop');
+      });
+
+      expect(result.current.results.map((r) => r.setting.key)).toEqual(['tauriFeature']);
+    });
+
+    it('@section restricts results to the section', () => {
+      const { result } = renderHook(() => useSettingsSearch({ t: mockT }));
+
+      act(() => {
+        result.current.setQuery('@section:general');
+      });
+
+      const keys = result.current.results.map((r) => r.setting.key);
+      expect(keys).toEqual(expect.arrayContaining(['language', 'advancedMode']));
+      expect(keys).not.toContain('theme');
+    });
+
+    it('filter-only results carry the filter match marker', () => {
+      const { result } = renderHook(() => useSettingsSearch({ t: mockT }));
+
+      act(() => {
+        result.current.setQuery('@section:general');
+      });
+
+      result.current.results.forEach((r) => {
+        expect(r.matchedIn).toEqual(['filter']);
+      });
+    });
+
+    it('filters still respect showAdvanced/showTauriOnly visibility', () => {
+      const { result } = renderHook(() =>
+        useSettingsSearch({ t: mockT, showAdvanced: false }),
+      );
+
+      act(() => {
+        result.current.setQuery('@section:general');
+      });
+
+      expect(result.current.results.map((r) => r.setting.key)).toEqual(['language']);
+    });
+
+    it('highlightText highlights the residual text, not the raw token query', () => {
+      const { result } = renderHook(() =>
+        useSettingsSearch({ t: mockT, modifiedKeys: new Set(['theme']) }),
+      );
+
+      act(() => {
+        result.current.setQuery('@modified The');
+      });
+
+      const highlighted = result.current.highlightText('Theme Settings');
+      expect(highlighted[0]).toEqual({ text: 'The', highlighted: true });
+    });
+  });
 });
 
 describe('useActiveSection', () => {

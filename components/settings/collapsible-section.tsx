@@ -2,13 +2,6 @@
 
 import { useState, useCallback } from "react";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -46,6 +39,12 @@ interface CollapsibleSectionProps {
   className?: string;
 }
 
+/**
+ * macOS Sequoia-style flat section. The previous Card-bound chrome was replaced
+ * with a thin top divider + plain header so a long settings page reads as a
+ * scannable list rather than a stack of boxes. The collapse affordance and
+ * reset menu are retained but visually de-emphasized (icon-only).
+ */
 export function CollapsibleSection({
   id,
   title,
@@ -91,62 +90,66 @@ export function CollapsibleSection({
       onOpenChange={handleOpenChange}
       className={className}
     >
-      <Card id={sectionCardId}>
+      <section
+        id={sectionCardId}
+        className="scroll-mt-20 border-t border-border/60 pt-4 first:border-t-0 first:pt-0"
+      >
         <CollapsibleTrigger asChild>
-          <CardHeader
-            className="cursor-pointer select-none transition-colors hover:bg-muted/50"
+          <button
+            type="button"
+            className="group flex w-full cursor-pointer select-none items-start justify-between gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/40"
             aria-controls={sectionContentId}
             aria-expanded={resolvedOpen}
           >
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                {title}
+            <div className="flex flex-1 flex-col gap-1">
+              <div className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span>{title}</span>
                 {hasChanges && (
-                  <Badge variant="secondary" className="ml-2 text-xs">
+                  <Badge variant="secondary" className="text-xs">
                     {t("settings.section.modified")}
                   </Badge>
                 )}
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                {onResetSection && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={t("settings.section.moreActions")}
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={handleResetClick}>
-                        <RotateCcw className="mr-2 h-4 w-4" />
-                        {t("settings.section.resetToDefaults")}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                <ChevronDown
-                  className={cn(
-                    "h-5 w-5 text-muted-foreground transition-transform duration-200",
-                    resolvedOpen && "rotate-180",
-                  )}
-                  aria-hidden="true"
-                />
               </div>
+              <p className="text-xs text-muted-foreground">{description}</p>
             </div>
-            <CardDescription>{description}</CardDescription>
-          </CardHeader>
+            <div className="flex items-center gap-1 shrink-0">
+              {onResetSection && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 opacity-60 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={t("settings.section.moreActions")}
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={handleResetClick}>
+                      <RotateCcw className="mr-2 h-4 w-4" />
+                      {t("settings.section.resetToDefaults")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 text-muted-foreground transition-transform duration-200",
+                  resolvedOpen && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
         </CollapsibleTrigger>
         <CollapsibleContent id={sectionContentId}>
-          <CardContent className="pt-0 flex flex-col gap-4">{children}</CardContent>
+          <div className="flex flex-col gap-1 px-2 pt-2 pb-1">{children}</div>
         </CollapsibleContent>
-      </Card>
+      </section>
     </Collapsible>
   );
 }

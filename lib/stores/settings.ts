@@ -4,37 +4,17 @@ import type {
   CacheInfo,
   CacheSettings,
   CacheVerificationResult,
-  EnvVarScope,
   PlatformInfo,
-  TrayClickBehavior,
-  TrayNotificationLevel,
 } from '../tauri';
 import {
   DEFAULT_SIDEBAR_ITEM_ORDER,
   normalizeSidebarItemOrder,
-  type SidebarItemId,
 } from '@/lib/sidebar/order';
+import type { AppSettings, UpdateSourceMode } from '@/types/settings';
 
-export type UpdateSourceMode = 'official' | 'mirror' | 'custom';
-
-export interface AppSettings {
-  checkUpdatesOnStart: boolean;
-  autoInstallUpdates: boolean;
-  notifyOnUpdates: boolean;
-  updateSourceMode: UpdateSourceMode;
-  updateCustomEndpoints: string[];
-  updateFallbackToOfficial: boolean;
-  minimizeToTray: boolean;
-  startMinimized: boolean;
-  autostart: boolean;
-  trayClickBehavior: TrayClickBehavior;
-  showNotifications: boolean;
-  trayNotificationLevel: TrayNotificationLevel;
-  envvarDefaultScope: EnvVarScope | 'all';
-  envvarAutoSnapshot: boolean;
-  envvarMaskSensitive: boolean;
-  sidebarItemOrder: SidebarItemId[];
-}
+// Canonical definitions live in types/settings.ts; re-exported here so the
+// many existing `from "@/lib/stores/settings"` imports keep working.
+export type { AppSettings, UpdateSourceMode } from '@/types/settings';
 
 interface SettingsState {
   config: Record<string, string>;

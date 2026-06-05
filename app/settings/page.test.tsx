@@ -121,6 +121,7 @@ jest.mock('@/lib/tauri', () => ({
   isTauri: jest.fn().mockReturnValue(false),
   configExport: (...args: unknown[]) => mockConfigExport(...args),
   configImport: (...args: unknown[]) => mockConfigImport(...args),
+  configListDefaults: jest.fn().mockResolvedValue([]),
   windowEffectApply: (...args: unknown[]) => mockWindowEffectApply(...args),
   windowEffectGetSupported: (...args: unknown[]) => mockWindowEffectGetSupported(...args),
   trayIsAutostartEnabled: (...args: unknown[]) => mockTrayIsAutostartEnabled(...args),
@@ -164,6 +165,7 @@ const mockMessages = {
     common: {
       reset: 'Reset',
       cancel: 'Cancel',
+      close: 'Close',
       unknown: 'Unknown',
     },
     validation: {
@@ -208,6 +210,20 @@ const mockMessages = {
       importConfirmApply: 'Apply Import',
       pendingSaveItems: '{count} item(s) in pending save snapshot',
       refreshConflictDetected: 'Detected baseline refresh while you had local drafts',
+      conflictDialogTitle: 'Resolve configuration conflicts',
+      conflictDialogDesc: 'The configuration changed on disk while you had {count} unsaved change(s). Choose which value to keep for each setting.',
+      conflictColumnYours: 'Your draft',
+      conflictColumnTheirs: 'New on disk',
+      conflictKeepMine: 'Keep mine',
+      conflictTakeTheirs: 'Take theirs',
+      conflictKeepAllMine: 'Keep all mine',
+      conflictTakeAllTheirs: 'Take all theirs',
+      conflictResolveButton: 'Resolve {count} conflict(s)',
+      conflictDetected: 'Configuration changed on disk — {count} setting(s) conflict with your draft',
+      conflictResolveAction: 'Resolve',
+      conflictEmptyValue: '(empty)',
+      importPreviewBackendSkipped: 'This export includes a desktop backend config that cannot be applied in the browser — only the flat settings will be imported.',
+      importSkippedBackend: 'Backend config was skipped (desktop-only); flat settings were applied instead',
       saveRetryHint: '{count} setting key(s) failed to save',
       retryFailedOnly: 'Retry Failed Items',
       general: 'General',
@@ -480,12 +496,17 @@ function renderWithProviders(ui: React.ReactElement) {
   return render(ui, { wrapper: TestWrapper });
 }
 
+// Group identifiers retained for tests that target group headers in the nav.
 const INTERFACE_TAB_PATTERN = /settings\.groupInterface|Interface/i;
 const PLATFORM_TAB_PATTERN = /settings\.groupPlatform|Platform/i;
 const ADVANCED_TAB_PATTERN = /settings\.groupAdvanced|Advanced/i;
 
-async function openSettingsTab(name: RegExp) {
-  await userEvent.click(await screen.findByRole('tab', { name }));
+// Phase 2 of the settings layout refactor removed the Tabs wrapper — all sections
+// render flat now. This helper is kept as a no-op for callers that previously
+// needed to switch tabs before asserting on a section's contents.
+async function openSettingsTab(_name: RegExp) {
+  // Sections are eagerly mounted; nothing to click.
+  await Promise.resolve();
 }
 
 function getMetricCard(label: string): HTMLElement {
@@ -974,6 +995,142 @@ describe('SettingsPage', () => {
     expect(parallelCalls.length).toBe(1);
   });
 
+  it('surfaces baseline conflicts and resolves take-theirs through the dialog', async () => {
+    const { rerender } = renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Parallel Downloads')).toBeInTheDocument();
+    });
+
+    // Draft a change, then simulate the backend baseline changing externally
+    // to a third value for the same key.
+    fireEvent.change(screen.getByLabelText('Parallel Downloads'), {
+      target: { value: '6' },
+    });
+    setupMocks({
+      config: { ...baseConfig, 'general.parallel_downloads': '12' },
+    });
+    rerender(<SettingsPage />);
+
+    // Conflict surfaced via actionable toast + metrics affordance.
+    await waitFor(() => {
+      expect(toast.warning).toHaveBeenCalledWith(
+        expect.stringContaining('conflict'),
+        expect.objectContaining({ action: expect.anything() }),
+      );
+    });
+    const resolveButton = await screen.findByRole('button', {
+      name: /resolve 1 conflict/i,
+    });
+
+    await userEvent.click(resolveButton);
+    await waitFor(() => {
+      expect(
+        screen.getByText('Resolve configuration conflicts'),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('6')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+
+    // Take theirs: the new on-disk value replaces the draft and the dialog
+    // auto-closes once no conflicts remain.
+    await userEvent.click(screen.getByRole('button', { name: 'Take theirs' }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resolve configuration conflicts'),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Parallel Downloads')).toHaveValue(12);
+    expect(
+      screen.queryByRole('button', { name: /resolve 1 conflict/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keep-mine preserves the draft value when resolving a conflict', async () => {
+    const { rerender } = renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Parallel Downloads')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Parallel Downloads'), {
+      target: { value: '6' },
+    });
+    setupMocks({
+      config: { ...baseConfig, 'general.parallel_downloads': '12' },
+    });
+    rerender(<SettingsPage />);
+
+    const resolveButton = await screen.findByRole('button', {
+      name: /resolve 1 conflict/i,
+    });
+    await userEvent.click(resolveButton);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resolve configuration conflicts'),
+      ).not.toBeInTheDocument();
+    });
+    // Draft value survives and remains pending for Save.
+    expect(screen.getByLabelText('Parallel Downloads')).toHaveValue(6);
+  });
+
+  it('opens the shortcuts help dialog via the ? shortcut', async () => {
+    renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Parallel Downloads')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: '?' });
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+  });
+
+  it('scrolls to a section from the desktop sidebar navigation', async () => {
+    renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Parallel Downloads')).toBeInTheDocument();
+    });
+
+    const navButtons = screen.getAllByRole('button', { name: /network/i });
+    fireEvent.click(navButtons[0]);
+
+    // The nav handler defers scrolling; just ensure no crash and the section
+    // anchor exists for the scroll target.
+    await waitFor(() => {
+      expect(document.getElementById('section-network')).not.toBeNull();
+    });
+  });
+
+  it('renders the error metric when config loading failed', async () => {
+    const { useSettings } = jest.requireMock('@/hooks/settings/use-settings') as {
+      useSettings: jest.Mock;
+    };
+    useSettings.mockReturnValue({
+      config: baseConfig,
+      loading: false,
+      error: 'backend unavailable',
+      fetchConfig: mockFetchConfig.mockResolvedValue(baseConfig),
+      updateConfigValue: mockUpdateConfigValue.mockResolvedValue(undefined),
+      resetConfig: mockResetConfig.mockResolvedValue(undefined),
+      platformInfo: { os: 'Windows', arch: 'x64' },
+      fetchPlatformInfo: mockFetchPlatformInfo.mockResolvedValue({ os: 'Windows', arch: 'x64' }),
+    });
+
+    renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('backend unavailable')).toBeInTheDocument();
+    });
+  });
+
   it('exports settings payload', async () => {
     renderWithProviders(<SettingsPage />);
 
@@ -1108,6 +1265,135 @@ describe('SettingsPage', () => {
       expect(mockConfigImport).toHaveBeenCalledWith('[general]\nparallel_downloads = 8');
     });
     expect(mockSetAppSettings).toHaveBeenCalledWith({ checkUpdatesOnStart: false });
+  });
+
+  it('exports a v3 envelope with flat settings and no backendConfig on web', async () => {
+    const clipboardMock = jest.requireMock('@/lib/clipboard');
+    renderWithProviders(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /settings/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /export/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Copy to Clipboard')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText('Copy to Clipboard'));
+
+    await waitFor(() => {
+      expect(clipboardMock.writeClipboard).toHaveBeenCalled();
+    });
+    const exported = JSON.parse(
+      clipboardMock.writeClipboard.mock.calls.at(-1)[0] as string,
+    );
+    expect(exported.version).toBe('3.0');
+    expect(exported.settings).toMatchObject({
+      'general.parallel_downloads': expect.any(String),
+    });
+    expect(exported.backendConfig).toBeUndefined();
+  });
+
+  it('exports a v3 envelope including the backend TOML on desktop', async () => {
+    const tauriMock = jest.requireMock('@/lib/tauri') as { isTauri: jest.Mock };
+    const clipboardMock = jest.requireMock('@/lib/clipboard');
+    tauriMock.isTauri.mockReturnValue(true);
+    mockConfigExport.mockResolvedValue('[general]\nparallel_downloads = 4');
+
+    renderWithProviders(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /settings/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /export/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Copy to Clipboard')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText('Copy to Clipboard'));
+
+    await waitFor(() => {
+      expect(clipboardMock.writeClipboard).toHaveBeenCalled();
+    });
+    const exported = JSON.parse(
+      clipboardMock.writeClipboard.mock.calls.at(-1)[0] as string,
+    );
+    expect(exported.version).toBe('3.0');
+    expect(exported.backendConfig).toBe('[general]\nparallel_downloads = 4');
+    expect(exported.settings).toBeDefined();
+  });
+
+  it('imports a v3 payload through the backend on desktop', async () => {
+    const tauriMock = jest.requireMock('@/lib/tauri') as { isTauri: jest.Mock };
+    const clipboardMock = jest.requireMock('@/lib/clipboard');
+    tauriMock.isTauri.mockReturnValue(true);
+    clipboardMock.readClipboard.mockResolvedValueOnce(
+      JSON.stringify({
+        version: '3.0',
+        settings: { 'network.timeout': '20' },
+        backendConfig: '[network]\ntimeout = 20',
+      }),
+    );
+
+    renderWithProviders(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /settings/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /import/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Import from Clipboard')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText('Import from Clipboard'));
+    await waitFor(() => {
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole('button', { name: /apply import/i }));
+
+    await waitFor(() => {
+      expect(mockConfigImport).toHaveBeenCalledWith('[network]\ntimeout = 20');
+    });
+  });
+
+  it('degrades a v3 desktop export gracefully when imported on web', async () => {
+    const clipboardMock = jest.requireMock('@/lib/clipboard');
+    clipboardMock.readClipboard.mockResolvedValueOnce(
+      JSON.stringify({
+        version: '3.0',
+        settings: { 'network.timeout': '20' },
+        backendConfig: '[network]\ntimeout = 20',
+      }),
+    );
+
+    renderWithProviders(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /settings/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /import/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Import from Clipboard')).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText('Import from Clipboard'));
+
+    // Preview shows the skipped-backend warning before applying.
+    await waitFor(() => {
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/cannot be applied in the browser/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /apply import/i }));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith('Settings imported successfully');
+    });
+    // The flat settings applied; the TOML did not.
+    expect(mockConfigImport).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(
+      'Backend config was skipped (desktop-only); flat settings were applied instead',
+    );
+    expect(screen.getByLabelText('Timeout')).toHaveValue(20);
   });
 
   it('imports settings from clipboard and allows preview cancellation', async () => {
@@ -1449,6 +1735,8 @@ describe('SettingsPage', () => {
       completed: false,
       skipped: false,
       tourCompleted: false,
+      // Dismiss the page-level banner so the test only sees the section button.
+      bannerDismissedAt: Date.now(),
     });
 
     renderWithProviders(<SettingsPage />);
@@ -1466,6 +1754,9 @@ describe('SettingsPage', () => {
       completed: false,
       skipped: false,
       tourCompleted: false,
+      // Dismiss the page-level banner so only the in-section Resume button is
+      // visible, avoiding ambiguity between the two "Continue Setup" buttons.
+      bannerDismissedAt: Date.now(),
     });
 
     renderWithProviders(<SettingsPage />);
