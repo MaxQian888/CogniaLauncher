@@ -13,6 +13,7 @@ import { PackageVersionList } from '@/components/packages/detail/package-version
 import { PackageDependencyView } from '@/components/packages/detail/package-dependency-view';
 import { PackageHistoryList } from '@/components/packages/detail/package-history-list';
 import { PreFlightDialog } from '@/components/packages/shared/pre-flight-dialog';
+import { InstallOptionsDialog } from '@/components/packages/install-options';
 import { usePackages } from '@/hooks/packages/use-packages';
 import { usePackageStore } from '@/lib/stores/packages';
 import { useLocale } from '@/components/providers/locale-provider';
@@ -69,6 +70,7 @@ export function PackageDetailPage({ packageName, providerId }: PackageDetailPage
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
+  const [installOptionsOpen, setInstallOptionsOpen] = useState(false);
 
   // Dependency resolution state
   const [resolution, setResolution] = useState<ResolutionResult | null>(null);
@@ -89,6 +91,10 @@ export function PackageDetailPage({ packageName, providerId }: PackageDetailPage
   );
 
   const isInstalled = !!installedPkg;
+  // Install options need a concrete provider: explicit prop, installed
+  // provider, or the package-info provider.
+  const effectiveProviderForOptions =
+    providerId ?? installedPkg?.provider ?? packageInfo?.provider ?? null;
   const isPinned = isPackagePinned(pinnedPackages, packageName, providerId);
   const isBookmarked = isPackageBookmarked(bookmarkedPackages, packageName, providerId);
   const isInstalling = installing.includes(
@@ -380,6 +386,11 @@ export function PackageDetailPage({ packageName, providerId }: PackageDetailPage
             onUnpin={handleUnpin}
             onBookmark={handleBookmark}
             onRollback={handleRollback}
+            onOpenInstallOptions={
+              effectiveProviderForOptions
+                ? () => setInstallOptionsOpen(true)
+                : undefined
+            }
           />
         </TabsContent>
 
@@ -426,6 +437,15 @@ export function PackageDetailPage({ packageName, providerId }: PackageDetailPage
           }
         }}
       />
+
+      {effectiveProviderForOptions ? (
+        <InstallOptionsDialog
+          open={installOptionsOpen}
+          onOpenChange={setInstallOptionsOpen}
+          provider={effectiveProviderForOptions}
+          packageName={packageName}
+        />
+      ) : null}
     </div>
   );
 }

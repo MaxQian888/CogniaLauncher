@@ -21,6 +21,8 @@ export interface InstalledTabProps {
   onPin: (name: string, version?: string, provider?: string) => void;
   onUnpin: (name: string, provider?: string) => void;
   onBookmark: (name: string, provider?: string) => void;
+  /** Opens the per-package install options dialog (row context menu). */
+  onOpenInstallOptions?: (name: string, provider?: string) => void;
 }
 
 export function InstalledTab({
@@ -36,6 +38,7 @@ export function InstalledTab({
   onPin,
   onUnpin,
   onBookmark,
+  onOpenInstallOptions,
 }: InstalledTabProps) {
   const { filter, setFilter, filteredPackages } = useInstalledFilter(packages);
   const viewMode = usePackageStore((s) => s.viewMode);
@@ -90,6 +93,7 @@ export function InstalledTab({
           onPin={onPin}
           onUnpin={onUnpin}
           onBookmark={onBookmark}
+          onOpenInstallOptions={onOpenInstallOptions}
         />
       )}
     </>

@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchBar } from "@/components/packages/search-bar";
 import { PackageList } from "@/components/packages/package-list";
 import { UpdateManager } from "@/components/packages/update-manager";
+import { PinDialog } from "@/components/packages/pin";
+import { InstallOptionsDialog } from "@/components/packages/install-options";
 import {
   InstalledFilterBar,
   useInstalledFilter,
 } from "@/components/packages/installed-filter-bar";
 import { useLocale } from "@/components/providers/locale-provider";
+import { usePackagePins } from "@/hooks/packages/use-package-pins";
 import {
   resolvePackageOperationFeatures,
   usePackageOperationContext,
@@ -19,6 +22,7 @@ import {
 import type {
   PackageOperationFeatures,
   PackageOperationMode,
+  SetPinInput,
 } from "@/types/packages";
 import { PreFlightDialog } from "./pre-flight-dialog";
 
@@ -50,6 +54,64 @@ export function PackageOperationPanel({
     setFilter: setInstalledFilter,
     filteredPackages: filteredInstalledPackages,
   } = useInstalledFilter(context.installedPackages);
+
+  // Tiered pin dialog: pin actions across tabs open the dialog instead of
+  // immediately writing a soft pin. Submit/remove mutate the pin store and
+  // notify the caller via context.onPinChanged.
+  const { findPin, setPin, removePin, refreshPins } = usePackagePins();
+  const [pinDialogTarget, setPinDialogTarget] = useState<{
+    name: string;
+    provider?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (resolvedFeatures.pinning) {
+      void refreshPins();
+    }
+  }, [resolvedFeatures.pinning, refreshPins]);
+
+  const openPinDialog = useCallback(
+    (name: string, provider?: string) => {
+      setPinDialogTarget({ name, provider });
+    },
+    [],
+  );
+
+  const handlePinSubmit = useCallback(
+    async (input: SetPinInput) => {
+      const pin = await setPin(input);
+      if (pin) {
+        await context.onPinChanged?.();
+      }
+    },
+    [setPin, context],
+  );
+
+  const handlePinRemove = useCallback(async () => {
+    if (!pinDialogTarget) return;
+    const scoped = pinDialogTarget.provider
+      ? `${pinDialogTarget.provider}:${pinDialogTarget.name}`
+      : pinDialogTarget.name;
+    const removed = await removePin(scoped);
+    if (removed) {
+      await context.onPinChanged?.();
+    }
+  }, [pinDialogTarget, removePin, context]);
+
+  const existingPin = pinDialogTarget
+    ? findPin(pinDialogTarget.name, pinDialogTarget.provider)
+    : undefined;
+
+  // Per-package install options dialog (row context menu entry).
+  const [installOptionsTarget, setInstallOptionsTarget] = useState<{
+    name: string;
+    provider: string;
+  } | null>(null);
+
+  const openInstallOptions = useCallback((name: string, provider?: string) => {
+    if (!provider) return;
+    setInstallOptionsTarget({ name, provider });
+  }, []);
 
   const updateManagerItems = useMemo(
     () =>
@@ -155,10 +217,15 @@ export function PackageOperationPanel({
                   onUninstall={context.onUninstall}
                   onSelect={context.onSelect}
                   onResolveDependencies={context.onResolveDependencies}
-                  onPin={context.onPin}
+                  onPin={
+                    resolvedFeatures.pinning
+                      ? (name, _version, provider) => openPinDialog(name, provider)
+                      : context.onPin
+                  }
                   onUnpin={context.onUnpin}
                   onRollback={context.onRollback}
                   onBookmark={context.onBookmark}
+                  onOpenInstallOptions={openInstallOptions}
                   selectable={resolvedFeatures.batch}
                 />
               </>
@@ -336,13 +403,17 @@ export function PackageOperationPanel({
                   skipped: [],
                   total_time_ms: 0,
                 }))}
-                onPinPackage={async (packageId, options) =>
-                  context.onPin?.(
-                    packageId.split(":").slice(1).join(":") || packageId,
-                    options?.version,
-                    options?.provider ?? packageId.split(":")[0],
-                  )
-                }
+                onPinPackage={async (packageId, options) => {
+                  const name =
+                    packageId.split(":").slice(1).join(":") || packageId;
+                  const provider =
+                    options?.provider ?? packageId.split(":")[0];
+                  if (resolvedFeatures.pinning) {
+                    openPinDialog(name, provider);
+                    return;
+                  }
+                  await context.onPin?.(name, options?.version, provider);
+                }}
                 onUnpinPackage={async (packageId) =>
                   context.onUnpin?.(
                     packageId.split(":").slice(1).join(":") || packageId,
@@ -394,6 +465,33 @@ export function PackageOperationPanel({
           }
         }}
       />
+
+      {pinDialogTarget ? (
+        <PinDialog
+          open={Boolean(pinDialogTarget)}
+          onOpenChange={(open) => {
+            if (!open) setPinDialogTarget(null);
+          }}
+          packageName={pinDialogTarget.name}
+          provider={pinDialogTarget.provider}
+          initialKind={existingPin?.kind}
+          initialPattern={existingPin?.gated_version_pattern ?? undefined}
+          initialNote={existingPin?.note ?? undefined}
+          onSubmit={handlePinSubmit}
+          onRemove={existingPin ? handlePinRemove : undefined}
+        />
+      ) : null}
+
+      {installOptionsTarget ? (
+        <InstallOptionsDialog
+          open={Boolean(installOptionsTarget)}
+          onOpenChange={(open) => {
+            if (!open) setInstallOptionsTarget(null);
+          }}
+          provider={installOptionsTarget.provider}
+          packageName={installOptionsTarget.name}
+        />
+      ) : null}
     </div>
   );
 }

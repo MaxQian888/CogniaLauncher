@@ -1648,13 +1648,71 @@ export async function listenUpdateCheckProgress(
   });
 }
 
-// Package pinning
+// Package pinning (legacy shims — prefer pinSet/pinRemove/pinList)
 export const packagePin = (name: string, version?: string) =>
   invoke<void>("package_pin", { name, version });
 export const packageUnpin = (name: string) =>
   invoke<void>("package_unpin", { name });
 export const getPinnedPackages = () =>
   invoke<[string, string | null][]>("get_pinned_packages");
+
+// Three-tier package pins + ignored updates
+export type {
+  PinKind,
+  PackagePin,
+  IgnoredUpdate,
+  UpdatePinnedEntry,
+  UpdateIgnoredEntry,
+} from "@/types/tauri";
+
+export const pinSet = (
+  name: string,
+  kind: import("@/types/tauri").PinKind,
+  gatedVersionPattern?: string,
+  note?: string,
+) =>
+  invoke<import("@/types/tauri").PackagePin>("pin_set", {
+    name,
+    kind,
+    gatedVersionPattern,
+    note,
+  });
+export const pinRemove = (name: string) =>
+  invoke<boolean>("pin_remove", { name });
+export const pinList = () =>
+  invoke<import("@/types/tauri").PackagePin[]>("pin_list");
+export const ignoredUpdateAdd = (name: string, ignoredVersion: string) =>
+  invoke<void>("ignored_update_add", { name, ignoredVersion });
+export const ignoredUpdateRemove = (name: string, ignoredVersion?: string) =>
+  invoke<boolean>("ignored_update_remove", { name, ignoredVersion });
+export const ignoredUpdateList = () =>
+  invoke<import("@/types/tauri").IgnoredUpdate[]>("ignored_update_list");
+
+// Per-package install options
+export type { PackageInstallOptions, InstallOptionsView } from "@/types/tauri";
+
+export const installOptionsGet = (provider?: string, packageName?: string) =>
+  invoke<import("@/types/tauri").InstallOptionsView>("install_options_get", {
+    provider,
+    package: packageName,
+  });
+export const installOptionsSet = (
+  options: import("@/types/tauri").PackageInstallOptions,
+  provider?: string,
+  packageName?: string,
+) =>
+  invoke<void>("install_options_set", {
+    provider,
+    package: packageName,
+    options,
+  });
+export const installOptionsReset = (provider?: string, packageName?: string) =>
+  invoke<boolean>("install_options_reset", {
+    provider,
+    package: packageName,
+  });
+export const installOptionsListOverrides = () =>
+  invoke<string[]>("install_options_list_overrides");
 
 // Package rollback
 export const packageRollback = (name: string, toVersion: string) =>

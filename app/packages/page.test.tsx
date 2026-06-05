@@ -197,6 +197,23 @@ jest.mock('@/hooks/shared/use-keyboard-shortcuts', () => ({
 
 jest.mock('@/lib/tauri', () => ({
   isTauri: () => mockIsTauri(),
+  pinSet: jest.fn().mockResolvedValue({}),
+  pinRemove: jest.fn().mockResolvedValue(true),
+  pinList: jest.fn().mockResolvedValue([]),
+  ignoredUpdateAdd: jest.fn().mockResolvedValue(undefined),
+  ignoredUpdateRemove: jest.fn().mockResolvedValue(true),
+  ignoredUpdateList: jest.fn().mockResolvedValue([]),
+  installOptionsGet: jest.fn().mockResolvedValue({
+    provider: 'npm',
+    package: null,
+    provider_defaults: null,
+    package_override: null,
+    effective: {},
+    has_custom_options: false,
+  }),
+  installOptionsSet: jest.fn().mockResolvedValue(undefined),
+  installOptionsReset: jest.fn().mockResolvedValue(false),
+  installOptionsListOverrides: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock('next/navigation', () => ({
@@ -771,7 +788,7 @@ describe('PackagesPage', () => {
     });
   });
 
-  it('passes selected version through pin action from package detail sheet', async () => {
+  it('opens the tiered pin dialog from the package detail sheet pin action', async () => {
     render(<PackagesPage />);
 
     expect(mockPackageDetailsDialogProps).toBeTruthy();
@@ -780,11 +797,16 @@ describe('PackagesPage', () => {
       | undefined;
     expect(onPin).toBeDefined();
 
-    // The detail sheet always supplies the provider when pinning; the page is
-    // expected to forward it into the scoped package key.
-    await onPin?.('typescript', '4.9.0', 'npm');
+    // Pin actions open the tiered pin dialog (kind / gating pattern / note)
+    // instead of writing a soft pin directly.
+    await act(async () => {
+      await onPin?.('typescript', '4.9.0', 'npm');
+    });
 
-    expect(mockPinPackage).toHaveBeenCalledWith('npm:typescript', '4.9.0');
+    await waitFor(() => {
+      expect(screen.getByTestId('pin-dialog')).toBeInTheDocument();
+    });
+    expect(mockPinPackage).not.toHaveBeenCalled();
   });
 
   it('forwards install action through detail sheet with provider context', async () => {

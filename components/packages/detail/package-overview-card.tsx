@@ -36,6 +36,7 @@ import {
   Calendar,
   FolderOpen,
   Server,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-provider';
 import { toast } from 'sonner';
@@ -55,6 +56,7 @@ export function PackageOverviewCard({
   onPin,
   onUnpin,
   onBookmark,
+  onOpenInstallOptions,
 }: PackageOverviewCardProps) {
   const { t } = useLocale();
 
@@ -309,6 +311,19 @@ export function PackageOverviewCard({
                 {isBookmarked ? t('packages.removeBookmark') : t('packages.addBookmark')}
               </TooltipContent>
             </Tooltip>
+
+            {/* Install options */}
+            {onOpenInstallOptions && (
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={onOpenInstallOptions}
+                data-testid="open-install-options"
+              >
+                <SlidersHorizontal className="h-4 w-4 mr-2" />
+                {t('packages.installOptions')}
+              </Button>
+            )}
 
             {/* Copy name */}
             <Button variant="ghost" className="w-full" onClick={handleCopyName}>

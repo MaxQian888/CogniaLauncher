@@ -32,6 +32,7 @@ import {
   Star,
   Copy,
   ExternalLink,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   ContextMenu,
@@ -70,6 +71,7 @@ export function PackageList({
   onUnpin,
   onRollback,
   onBookmark,
+  onOpenInstallOptions,
   selectable = true,
   showSelectAll = true,
 }: PackageListProps) {
@@ -510,6 +512,14 @@ export function PackageList({
                       {t("packages.rollback")}
                     </ContextMenuItem>
                   ) : null}
+                  {onOpenInstallOptions && (
+                    <ContextMenuItem
+                      onClick={() => onOpenInstallOptions(pkg.name, pkg.provider)}
+                    >
+                      <SlidersHorizontal className="h-4 w-4" />
+                      {t("packages.installOptions")}
+                    </ContextMenuItem>
+                  )}
                   {onBookmark && (
                     <ContextMenuItem
                       onClick={() => onBookmark(pkg.name, pkg.provider)}

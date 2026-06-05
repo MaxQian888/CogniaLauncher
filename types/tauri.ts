@@ -878,6 +878,84 @@ export interface UpdateInfo {
   latest_version: string;
   provider: string;
   update_type?: string;
+  /** For gated packages: the highest in-range version the pin allows. */
+  effective_version?: string | null;
+  /** Pin kind that shaped this entry (currently only "gating"). */
+  pin_kind?: PinKind | null;
+}
+
+// ============================================================================
+// Package Pin Types (three-tier pins + ignored updates)
+// ============================================================================
+
+/** Pin severity tier: soft / hard / version-range gate. */
+export type PinKind = 'pinning' | 'blocking' | 'gating';
+
+export interface PackagePin {
+  /** Provider id; empty string means "any provider". */
+  provider: string;
+  package: string;
+  kind: PinKind;
+  gated_version_pattern?: string | null;
+  created_at: string;
+  note?: string | null;
+}
+
+export interface IgnoredUpdate {
+  /** Provider id; empty string means "any provider". */
+  provider: string;
+  package: string;
+  /** A specific version, or "*" for the whole package. */
+  ignored_version: string;
+  created_at: string;
+}
+
+/** An update suppressed by a pin — reported by check_updates. */
+export interface UpdatePinnedEntry {
+  name: string;
+  current_version: string;
+  latest_version: string;
+  provider: string;
+  pin_kind: PinKind;
+  gated_version_pattern?: string | null;
+  note?: string | null;
+}
+
+/** An update suppressed by the ignored-updates list. */
+export interface UpdateIgnoredEntry {
+  name: string;
+  current_version: string;
+  latest_version: string;
+  provider: string;
+  ignored_version: string;
+}
+
+// ============================================================================
+// Per-package Install Options Types
+// ============================================================================
+
+export interface PackageInstallOptions {
+  version_preference?: string | null;
+  prerelease?: boolean | null;
+  scope?: string | null;
+  architecture?: string | null;
+  custom_location?: string | null;
+  custom_args_install?: string[];
+  custom_args_update?: string[];
+  custom_args_uninstall?: string[];
+  skip_integrity?: boolean | null;
+  interactive?: boolean | null;
+  run_elevated?: boolean | null;
+  overrides_provider_defaults?: boolean;
+}
+
+export interface InstallOptionsView {
+  provider: string;
+  package: string | null;
+  provider_defaults: PackageInstallOptions | null;
+  package_override: PackageInstallOptions | null;
+  effective: PackageInstallOptions;
+  has_custom_options: boolean;
 }
 
 export interface UpdateCheckProgress {
@@ -920,6 +998,10 @@ export interface UpdateCheckSummary {
   errors: UpdateCheckError[];
   provider_outcomes: UpdateCheckProviderOutcome[];
   coverage: UpdateCheckCoverage;
+  /** Updates excluded by pins (with kind/pattern so the UI can explain why). */
+  pinned?: UpdatePinnedEntry[];
+  /** Updates excluded by the ignored-updates list. */
+  ignored?: UpdateIgnoredEntry[];
 }
 
 export interface SelfUpdateInfo {

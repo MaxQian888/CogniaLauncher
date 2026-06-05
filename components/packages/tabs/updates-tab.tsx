@@ -9,14 +9,25 @@ import { Progress } from '@/components/ui/progress';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { useLocale } from '@/components/providers/locale-provider';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { PinKindBadge } from '@/components/packages/pin/pin-kind-badge';
+import { IgnoredUpdatesSection } from '@/components/packages/pin/ignored-updates-section';
+import {
   AlertCircle,
   RefreshCw,
   ArrowUp,
+  EyeOff,
   Pin,
   ChevronRight,
   CheckCircle,
 } from 'lucide-react';
 import type {
+  IgnoredUpdate,
+  PackagePin,
   UpdateInfo,
   UpdateCheckProgress,
   UpdateCheckError,
@@ -40,6 +51,30 @@ export interface UpdatesTabProps {
   onUpdateAll: () => void;
   onPinPackage: (name: string, version?: string, provider?: string) => void;
   onUnpinPackage: (name: string, provider?: string) => void;
+  /** Tiered pins for kind badges in the pinned section. */
+  pins?: PackagePin[];
+  /** Ignored-updates entries for the managed list. */
+  ignoredUpdates?: IgnoredUpdate[];
+  /** Ignore one version ("x.y.z") or the whole package ("*"). */
+  onIgnoreUpdate?: (name: string, ignoredVersion: string, provider?: string) => void;
+  onUnignoreUpdate?: (name: string, ignoredVersion?: string) => void;
+}
+
+function findPinFor(
+  pins: PackagePin[] | undefined,
+  name: string,
+  provider?: string,
+): PackagePin | undefined {
+  if (!pins?.length) return undefined;
+  const normalizedName = name.trim().toLowerCase();
+  const normalizedProvider = provider?.trim().toLowerCase() ?? '';
+  let anyProviderMatch: PackagePin | undefined;
+  for (const pin of pins) {
+    if (pin.package !== normalizedName) continue;
+    if (pin.provider && pin.provider === normalizedProvider) return pin;
+    if (!pin.provider) anyProviderMatch = pin;
+  }
+  return anyProviderMatch;
 }
 
 export function UpdatesTab({
@@ -58,6 +93,10 @@ export function UpdatesTab({
   onUpdateAll,
   onPinPackage,
   onUnpinPackage,
+  pins,
+  ignoredUpdates,
+  onIgnoreUpdate,
+  onUnignoreUpdate,
 }: UpdatesTabProps) {
   const { t } = useLocale();
 
@@ -208,45 +247,91 @@ export function UpdatesTab({
           {/* Available Updates */}
           {availableUpdates.length > 0 && (
             <div className="space-y-2">
-              {availableUpdates.map((update) => (
-                <Card key={`${update.provider}:${update.name}`}>
-                  <CardHeader className="py-3">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <div className="min-w-0">
-                          <CardTitle className="text-base break-all sm:truncate" title={update.name}>
-                            {update.name}
-                          </CardTitle>
-                          <CardDescription className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs break-all">{update.current_version}</span>
-                            <ChevronRight className="h-3 w-3" />
-                            <span className="font-mono text-xs text-green-600 font-medium break-all">{update.latest_version}</span>
-                            <Badge className="bg-muted text-muted-foreground text-xs shrink-0">{update.provider}</Badge>
-                          </CardDescription>
+              {availableUpdates.map((update) => {
+                const targetVersion = update.effective_version ?? update.latest_version;
+                const isGated = update.pin_kind === 'gating';
+                return (
+                  <Card key={`${update.provider}:${update.name}`}>
+                    <CardHeader className="py-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <div className="min-w-0">
+                            <CardTitle className="text-base break-all sm:truncate" title={update.name}>
+                              {update.name}
+                            </CardTitle>
+                            <CardDescription className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs break-all">{update.current_version}</span>
+                              <ChevronRight className="h-3 w-3" />
+                              <span className="font-mono text-xs text-green-600 font-medium break-all">{targetVersion}</span>
+                              <Badge className="bg-muted text-muted-foreground text-xs shrink-0">{update.provider}</Badge>
+                              {isGated && (
+                                <PinKindBadge
+                                  kind="gating"
+                                  gatedVersionPattern={
+                                    findPinFor(pins, update.name, update.provider)?.gated_version_pattern
+                                  }
+                                />
+                              )}
+                            </CardDescription>
+                            {isGated && update.effective_version && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {t('packages.gatedUpdateAvailable', { version: update.effective_version })}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+                          {onIgnoreUpdate && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8"
+                                  title={t('packages.ignoredUpdates')}
+                                  data-testid={`ignore-menu-${update.name}`}
+                                >
+                                  <EyeOff className="h-4 w-4 text-muted-foreground" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    onIgnoreUpdate(update.name, update.latest_version, update.provider)
+                                  }
+                                >
+                                  {t('packages.ignoreThisVersion')}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => onIgnoreUpdate(update.name, '*', update.provider)}
+                                >
+                                  {t('packages.ignorePackage')}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            onClick={() => onPinPackage(update.name, update.current_version, update.provider)}
+                            title={t('packages.pinVersion')}
+                          >
+                            <Pin className="h-4 w-4 text-muted-foreground" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => onUpdatePackage(update.name, targetVersion, update.provider)}
+                          >
+                            <ArrowUp className="h-4 w-4 mr-1" />
+                            {t('common.update')}
+                          </Button>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          onClick={() => onPinPackage(update.name, update.current_version, update.provider)}
-                          title={t('packages.pinVersion')}
-                        >
-                          <Pin className="h-4 w-4 text-muted-foreground" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => onUpdatePackage(update.name, update.latest_version, update.provider)}
-                        >
-                          <ArrowUp className="h-4 w-4 mr-1" />
-                          {t('common.update')}
-                        </Button>
-                      </div>
-                    </div>
-                  </CardHeader>
-                </Card>
-              ))}
+                    </CardHeader>
+                  </Card>
+                );
+              })}
             </div>
           )}
 
@@ -259,39 +344,58 @@ export function UpdatesTab({
                 <Badge variant="secondary">{pinnedUpdates.length}</Badge>
               </div>
               <div className="space-y-2">
-                {pinnedUpdates.map((update) => (
-                  <Card key={update.name} className="bg-muted/30">
-                    <CardHeader className="py-3">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <CardTitle className="text-base flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="min-w-0 break-all sm:truncate" title={update.name}>
-                              {update.name}
-                            </span>
-                            <Badge variant="secondary" className="text-xs shrink-0">
-                              {t('packages.pinnedAt', { version: update.current_version })}
-                            </Badge>
-                          </CardTitle>
-                          <CardDescription className="break-all">
-                            {t('packages.availableVersion')}: {update.latest_version}
-                          </CardDescription>
+                {pinnedUpdates.map((update) => {
+                  const pin = findPinFor(pins, update.name, update.provider);
+                  return (
+                    <Card key={update.name} className="bg-muted/30">
+                      <CardHeader className="py-3">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0">
+                            <CardTitle className="text-base flex min-w-0 flex-wrap items-center gap-2">
+                              <span className="min-w-0 break-all sm:truncate" title={update.name}>
+                                {update.name}
+                              </span>
+                              {pin ? (
+                                <PinKindBadge
+                                  kind={pin.kind}
+                                  gatedVersionPattern={pin.gated_version_pattern}
+                                />
+                              ) : (
+                                <Badge variant="secondary" className="text-xs shrink-0">
+                                  {t('packages.pinnedAt', { version: update.current_version })}
+                                </Badge>
+                              )}
+                            </CardTitle>
+                            <CardDescription className="break-all">
+                              {t('packages.availableVersion')}: {update.latest_version}
+                              {pin?.note ? ` · ${pin.note}` : ''}
+                            </CardDescription>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0 self-start sm:self-center"
+                            onClick={() => onUnpinPackage(update.name, update.provider)}
+                          >
+                            {t('packages.unpin')}
+                          </Button>
                         </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="shrink-0 self-start sm:self-center"
-                          onClick={() => onUnpinPackage(update.name, update.provider)}
-                        >
-                          {t('packages.unpin')}
-                        </Button>
-                      </div>
-                    </CardHeader>
-                  </Card>
-                ))}
+                      </CardHeader>
+                    </Card>
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
+      )}
+
+      {/* Ignored updates management */}
+      {onUnignoreUpdate && (ignoredUpdates?.length ?? 0) > 0 && (
+        <IgnoredUpdatesSection
+          ignoredUpdates={ignoredUpdates ?? []}
+          onUnignore={onUnignoreUpdate}
+        />
       )}
     </div>
   );

@@ -16,6 +16,9 @@ import type {
   ResolutionResult,
   VersionInfo,
   InstallHistoryEntry,
+  IgnoredUpdate,
+  PackageInstallOptions,
+  PinKind,
 } from './tauri';
 
 // ============================================================================
@@ -104,6 +107,62 @@ export interface ImportPreviewSummary {
   installable: ImportPreviewEntry[];
   skipped: ImportPreviewEntry[];
   invalid: ImportPreviewEntry[];
+}
+
+// ============================================================================
+// Three-tier Pin UI contracts
+// ============================================================================
+
+/** Input for creating/replacing a pin via usePackagePins().setPin. */
+export interface SetPinInput {
+  /** "provider:package" or a bare package name (any provider). */
+  name: string;
+  kind: PinKind;
+  /** Required when kind === "gating" (e.g. "1.2.*"). */
+  gatedVersionPattern?: string;
+  note?: string;
+}
+
+export interface PinDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  packageName: string;
+  provider?: string | null;
+  /** Existing pin values to prefill when editing. */
+  initialKind?: PinKind;
+  initialPattern?: string;
+  initialNote?: string;
+  onSubmit: (input: SetPinInput) => Promise<void> | void;
+  onRemove?: () => Promise<void> | void;
+}
+
+export interface PinKindBadgeProps {
+  kind: PinKind;
+  gatedVersionPattern?: string | null;
+  className?: string;
+}
+
+export interface IgnoredUpdatesSectionProps {
+  ignoredUpdates: IgnoredUpdate[];
+  onUnignore: (name: string, ignoredVersion?: string) => Promise<void> | void;
+}
+
+// ============================================================================
+// Install Options UI contracts
+// ============================================================================
+
+export interface InstallOptionsDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  provider: string;
+  packageName?: string;
+}
+
+export interface InstallOptionsFieldsProps {
+  value: PackageInstallOptions;
+  onChange: (value: PackageInstallOptions) => void;
+  /** Whether to show the "overrides provider defaults" switch (package layer only). */
+  showOverridesSwitch?: boolean;
 }
 
 // ============================================================================
@@ -219,6 +278,9 @@ export interface PackageOperationContextValue {
   ) => void;
   onPin?: (name: string, version?: string, provider?: string) => void | Promise<void>;
   onUnpin?: (name: string, provider?: string) => void | Promise<void>;
+  /** Invoked after the tiered pin dialog mutates the pin store so callers
+   * can refresh pinned lists / update views. */
+  onPinChanged?: () => void | Promise<void>;
   onRollback?: (name: string, version?: string, provider?: string) => void | Promise<void>;
   onBookmark?: (name: string, provider?: string) => void;
   onUpdateSelected?: (packageIds: string[]) => Promise<BatchResult>;
@@ -388,6 +450,8 @@ export interface PackageListProps {
   onUnpin?: (name: string, provider?: string) => void;
   onRollback?: (name: string, version?: string, provider?: string) => void;
   onBookmark?: (name: string, provider?: string) => void;
+  /** Opens the per-package install options dialog (row context menu). */
+  onOpenInstallOptions?: (name: string, provider?: string) => void;
   selectable?: boolean;
   showSelectAll?: boolean;
 }
@@ -507,6 +571,8 @@ export interface PackageOverviewCardProps {
   onUnpin: () => Promise<void>;
   onBookmark: () => void;
   onRollback: (version: string) => Promise<void>;
+  /** Opens the per-package install options dialog. */
+  onOpenInstallOptions?: () => void;
 }
 
 // ============================================================================

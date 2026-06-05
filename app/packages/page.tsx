@@ -26,6 +26,9 @@ import {
 } from '@/components/packages/header';
 import { PackageDetailSheet } from '@/components/packages/detail/package-detail-sheet';
 import { usePackages } from '@/hooks/packages/use-packages';
+import { usePackagePins } from '@/hooks/packages/use-package-pins';
+import { PinDialog } from '@/components/packages/pin';
+import { InstallOptionsDialog } from '@/components/packages/install-options';
 import { usePackageStore } from '@/lib/stores/packages';
 import { usePackagesShortcuts } from '@/hooks/packages/use-packages-shortcuts';
 import { useKeyboardShortcuts } from '@/hooks/shared/use-keyboard-shortcuts';
@@ -96,7 +99,6 @@ function PackagesDesktopPage() {
     resolveDependencies,
     resolveConflicts,
     comparePackages,
-    pinPackage,
     unpinPackage,
     rollbackPackage,
     fetchPinnedPackages,
@@ -146,11 +148,40 @@ function PackagesDesktopPage() {
   // ---------------------------------------------------------------------------
   // Initial data fetch
   // ---------------------------------------------------------------------------
+  // Tiered pin store (pinning/blocking/gating) + ignored updates
+  const {
+    pins,
+    ignoredUpdates,
+    refresh: refreshPinStore,
+    findPin,
+    setPin,
+    removePin,
+    ignoreUpdate,
+    unignoreUpdate,
+  } = usePackagePins();
+  const [pinDialogTarget, setPinDialogTarget] = useState<{
+    name: string;
+    provider?: string;
+  } | null>(null);
+  const [installOptionsTarget, setInstallOptionsTarget] = useState<{
+    name: string;
+    provider: string;
+  } | null>(null);
+
+  const handleOpenInstallOptions = useCallback(
+    (name: string, provider?: string) => {
+      if (!provider) return;
+      setInstallOptionsTarget({ name, provider });
+    },
+    [],
+  );
+
   useEffect(() => {
     fetchProviders();
     fetchInstalledPackages();
     fetchPinnedPackages();
-  }, [fetchPinnedPackages, fetchProviders, fetchInstalledPackages]);
+    refreshPinStore();
+  }, [fetchPinnedPackages, fetchProviders, fetchInstalledPackages, refreshPinStore]);
 
   // ---------------------------------------------------------------------------
   // Derived data
@@ -322,16 +353,59 @@ function PackagesDesktopPage() {
     );
   }, [installPackages, handleCheckUpdates, t, withToast]);
 
-  const handlePinPackage = useCallback(async (name: string, version?: string, provider?: string) => {
-    const fallbackVersion = installedPackages.find(
-      (pkg) => pkg.name === name && (!provider || pkg.provider === provider),
-    )?.version;
-    await withToast(
-      () => pinPackage(getPackageKeyFromParts(name, provider), version ?? fallbackVersion),
-      t('packages.pinned', { name }),
-      (err) => t('packages.pinFailed', { name, error: String(err) }),
-    );
-  }, [installedPackages, pinPackage, t, withToast]);
+  // Pin actions open the tiered pin dialog (kind / gating pattern / note)
+  // instead of writing a soft pin directly.
+  const handlePinPackage = useCallback(
+    async (name: string, _version?: string, provider?: string) => {
+      setPinDialogTarget({ name, provider });
+    },
+    [],
+  );
+
+  const handlePinDialogSubmit = useCallback(
+    async (input: Parameters<typeof setPin>[0]) => {
+      const pin = await setPin(input);
+      if (pin) {
+        toast.success(t('packages.pinned', { name: input.name }));
+        await fetchPinnedPackages();
+      }
+    },
+    [setPin, fetchPinnedPackages, t],
+  );
+
+  const handlePinDialogRemove = useCallback(async () => {
+    if (!pinDialogTarget) return;
+    const scoped = getPackageKeyFromParts(pinDialogTarget.name, pinDialogTarget.provider);
+    const removed = await removePin(scoped);
+    if (removed) {
+      toast.success(t('packages.unpinned', { name: pinDialogTarget.name }));
+      await fetchPinnedPackages();
+    }
+  }, [pinDialogTarget, removePin, fetchPinnedPackages, t]);
+
+  const handleIgnoreUpdate = useCallback(
+    async (name: string, ignoredVersion: string, provider?: string) => {
+      const ok = await ignoreUpdate(
+        getPackageKeyFromParts(name, provider),
+        ignoredVersion,
+      );
+      if (ok) {
+        toast.success(t('packages.updateIgnored', { name }));
+        await checkForUpdates();
+      }
+    },
+    [ignoreUpdate, checkForUpdates, t],
+  );
+
+  const handleUnignoreUpdate = useCallback(
+    async (name: string, ignoredVersion?: string) => {
+      const removed = await unignoreUpdate(name, ignoredVersion);
+      if (removed) {
+        await checkForUpdates();
+      }
+    },
+    [unignoreUpdate, checkForUpdates],
+  );
 
   const handleUnpinPackage = useCallback(async (name: string, provider?: string) => {
     await withToast(
@@ -684,6 +758,7 @@ function PackagesDesktopPage() {
           onPin={handlePinPackage}
           onUnpin={handleUnpinPackage}
           onBookmark={handleBookmarkToggle}
+          onOpenInstallOptions={handleOpenInstallOptions}
         />
       ),
       updates: (
@@ -703,6 +778,10 @@ function PackagesDesktopPage() {
           onUpdateAll={handleUpdateAll}
           onPinPackage={handlePinPackage}
           onUnpinPackage={handleUnpinPackage}
+          pins={pins}
+          ignoredUpdates={ignoredUpdates}
+          onIgnoreUpdate={handleIgnoreUpdate}
+          onUnignoreUpdate={handleUnignoreUpdate}
         />
       ),
       search: (
@@ -757,6 +836,9 @@ function PackagesDesktopPage() {
     onResolveDependencies: handleResolveFromPackageList,
     onPin: handlePinPackage,
     onUnpin: handleUnpinPackage,
+    onPinChanged: async () => {
+      await Promise.all([fetchPinnedPackages(), refreshPinStore()]);
+    },
     onRollback: async (name, version, provider) => {
       if (!version) return;
       await rollbackPackage(getPackageKeyFromParts(name, provider), version);
@@ -849,6 +931,42 @@ function PackagesDesktopPage() {
         open={keyboardHelpOpen}
         onOpenChange={setKeyboardHelpOpen}
       />
+
+      {pinDialogTarget ? (
+        <PinDialog
+          open={Boolean(pinDialogTarget)}
+          onOpenChange={(open) => {
+            if (!open) setPinDialogTarget(null);
+          }}
+          packageName={pinDialogTarget.name}
+          provider={pinDialogTarget.provider}
+          initialKind={findPin(pinDialogTarget.name, pinDialogTarget.provider)?.kind}
+          initialPattern={
+            findPin(pinDialogTarget.name, pinDialogTarget.provider)?.gated_version_pattern ??
+            undefined
+          }
+          initialNote={
+            findPin(pinDialogTarget.name, pinDialogTarget.provider)?.note ?? undefined
+          }
+          onSubmit={handlePinDialogSubmit}
+          onRemove={
+            findPin(pinDialogTarget.name, pinDialogTarget.provider) || isPinnedKey(pinDialogTarget.name, pinDialogTarget.provider)
+              ? handlePinDialogRemove
+              : undefined
+          }
+        />
+      ) : null}
+
+      {installOptionsTarget ? (
+        <InstallOptionsDialog
+          open={Boolean(installOptionsTarget)}
+          onOpenChange={(open) => {
+            if (!open) setInstallOptionsTarget(null);
+          }}
+          provider={installOptionsTarget.provider}
+          packageName={installOptionsTarget.name}
+        />
+      ) : null}
     </div>
   );
 }
