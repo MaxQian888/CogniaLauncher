@@ -35,11 +35,15 @@ function makeProfile(partial: Partial<TerminalProfile>): TerminalProfile {
 
 function getDropdownTriggers() {
   // The dropdown triggers are the small icon buttons in each row,
-  // excluding launch buttons and action bar buttons
+  // excluding launch buttons, the inline Star (set-default) buttons,
+  // and action bar buttons. Dropdown triggers carry no visible text and
+  // no aria-label (the inline Star button has aria-label='terminal.setDefault').
   return screen.getAllByRole('button').filter((btn) => {
     const text = btn.textContent?.trim() ?? '';
-    // Dropdown triggers have no visible text (just an icon)
-    return text === '' && btn.closest('td');
+    if (text !== '') return false;
+    if (!btn.closest('td')) return false;
+    if (btn.getAttribute('aria-label')) return false;
+    return true;
   });
 }
 

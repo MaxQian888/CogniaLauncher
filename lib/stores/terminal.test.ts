@@ -215,5 +215,46 @@ describe('useTerminalStore', () => {
       expect(result.current.recentlyLaunchedIds).toHaveLength(3);
       expect(result.current.recentlyLaunchedIds[0]).toBe('d');
     });
+
+    it('records ISO launch timestamp in lastLaunchAtById', () => {
+      const { result } = renderHook(() => useTerminalStore());
+      act(() => {
+        result.current.markProfileLaunched('a');
+      });
+      const ts = result.current.lastLaunchAtById['a'];
+      expect(typeof ts).toBe('string');
+      expect(Number.isNaN(Date.parse(ts))).toBe(false);
+    });
+
+    it('updates lastLaunchAtById on each launch', async () => {
+      const { result } = renderHook(() => useTerminalStore());
+      act(() => {
+        result.current.markProfileLaunched('a');
+      });
+      const first = result.current.lastLaunchAtById['a'];
+      // Wait a millisecond so the next timestamp differs.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      act(() => {
+        result.current.markProfileLaunched('a');
+      });
+      expect(result.current.lastLaunchAtById['a']).not.toBe(first);
+    });
+  });
+
+  describe('lastLaunchAtById cleanup', () => {
+    it('clears lastLaunchAtById entry when profile is removed', () => {
+      const { result } = renderHook(() => useTerminalStore());
+      useTerminalStore.setState({ profiles: [makeProfile('a'), makeProfile('b')] });
+      act(() => {
+        result.current.markProfileLaunched('a');
+        result.current.markProfileLaunched('b');
+      });
+      expect(result.current.lastLaunchAtById['a']).toBeDefined();
+      act(() => {
+        result.current.removeProfile('a');
+      });
+      expect(result.current.lastLaunchAtById['a']).toBeUndefined();
+      expect(result.current.lastLaunchAtById['b']).toBeDefined();
+    });
   });
 });

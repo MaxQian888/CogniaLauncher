@@ -10,6 +10,7 @@ type TerminalStoreState = {
   shells: ShellInfo[];
   defaultProfileId: string | null;
   recentlyLaunchedIds: string[];
+  lastLaunchAtById: Record<string, string>;
   loading: boolean;
   error: string | null;
   hydrate: () => Promise<void>;
@@ -50,6 +51,7 @@ export const useTerminalStore = create<TerminalStoreState>((set) => ({
   shells: [],
   defaultProfileId: null,
   recentlyLaunchedIds: [],
+  lastLaunchAtById: {},
   loading: false,
   error: null,
 
@@ -130,15 +132,21 @@ export const useTerminalStore = create<TerminalStoreState>((set) => ({
   removeProfile: (profileId) =>
     set((state) => {
       const profiles = state.profiles.filter((profile) => profile.id !== profileId);
+      // When the default profile itself is removed, promote the next available profile
+      // so the launcher never ends up without a default.
       const defaultProfileId =
         state.defaultProfileId === profileId
-          ? resolveDefaultProfileId(profiles, null)
+          ? resolveDefaultProfileId(profiles, null) ?? profiles[0]?.id ?? null
           : resolveDefaultProfileId(profiles, state.defaultProfileId);
+
+      const { [profileId]: _removed, ...remainingLaunchAt } = state.lastLaunchAtById;
+      void _removed;
 
       return {
         profiles: syncDefaultProfile(profiles, defaultProfileId),
         defaultProfileId,
         recentlyLaunchedIds: state.recentlyLaunchedIds.filter((id) => id !== profileId),
+        lastLaunchAtById: remainingLaunchAt,
       };
     }),
 
@@ -148,5 +156,9 @@ export const useTerminalStore = create<TerminalStoreState>((set) => ({
         profileId,
         ...state.recentlyLaunchedIds.filter((id) => id !== profileId),
       ].slice(0, 3),
+      lastLaunchAtById: {
+        ...state.lastLaunchAtById,
+        [profileId]: new Date().toISOString(),
+      },
     })),
 }));

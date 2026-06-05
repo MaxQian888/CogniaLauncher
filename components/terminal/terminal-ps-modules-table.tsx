@@ -16,6 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -91,6 +92,9 @@ export function TerminalPsModulesTable({
     title: string;
     description: string;
   } | null>(null);
+  const [selectedModuleNames, setSelectedModuleNames] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState<null | 'update' | 'uninstall'>(null);
+  const [bulkUninstallConfirmOpen, setBulkUninstallConfirmOpen] = useState(false);
 
   const filteredModules = modules.filter((m) =>
     m.name.toLowerCase().includes(search.toLowerCase())
@@ -131,6 +135,82 @@ export function TerminalPsModulesTable({
     return true;
   };
 
+  const toggleModuleSelection = (name: string) => {
+    setSelectedModuleNames((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleAllFilteredModules = (filteredNames: string[]) => {
+    setSelectedModuleNames((prev) => {
+      const allSelected = filteredNames.every((name) => prev.has(name));
+      const next = new Set(prev);
+      if (allSelected) {
+        filteredNames.forEach((name) => next.delete(name));
+      } else {
+        filteredNames.forEach((name) => next.add(name));
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedModuleNames(new Set());
+
+  const runBulk = async (
+    action: 'update' | 'uninstall',
+    execute: (name: string) => Promise<boolean | void>,
+    successKey: string,
+    errorKey: string,
+  ) => {
+    if (selectedModuleNames.size === 0) return;
+    setBulkBusy(action);
+    const names = Array.from(selectedModuleNames);
+    let success = 0;
+    let failure = 0;
+    for (const name of names) {
+      const result = await execute(name);
+      if (result === false) failure += 1;
+      else success += 1;
+    }
+    setActionFeedback({
+      status: failure === 0 ? 'success' : 'error',
+      title: failure === 0
+        ? t('terminal.moduleActionSuccessTitle')
+        : t('terminal.moduleActionErrorTitle'),
+      description: t(failure === 0 ? successKey : errorKey, {
+        success: String(success),
+        failure: String(failure),
+        total: String(names.length),
+      }),
+    });
+    setBulkBusy(null);
+    clearSelection();
+  };
+
+  const handleBulkUpdate = async () => {
+    if (!onUpdateModule) return;
+    await runBulk(
+      'update',
+      (name) => onUpdateModule(name),
+      'terminal.bulkUpdateSuccess',
+      'terminal.bulkUpdateFailure',
+    );
+  };
+
+  const handleBulkUninstall = async () => {
+    if (!onUninstallModule) return;
+    setBulkUninstallConfirmOpen(false);
+    await runBulk(
+      'uninstall',
+      (name) => onUninstallModule(name),
+      'terminal.bulkUninstallSuccess',
+      'terminal.bulkUninstallFailure',
+    );
+  };
+
   if (loading) {
     return (
       <Card>
@@ -152,7 +232,48 @@ export function TerminalPsModulesTable({
         <CardHeader>
           <CardTitle className="text-base">{t('terminal.psModulesScripts')}</CardTitle>
           <CardDescription>{t('terminal.psModulesScriptsDesc')}</CardDescription>
-          <CardAction className="flex items-center gap-2">
+          <CardAction className="flex flex-wrap items-center gap-2">
+            {selectedModuleNames.size > 0 && (
+              <>
+                <Badge variant="secondary" className="h-7 px-2 text-xs">
+                  {t('terminal.bulkSelectedCount', { count: selectedModuleNames.size })}
+                </Badge>
+                {onUpdateModule && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkBusy !== null}
+                    onClick={() => void handleBulkUpdate()}
+                  >
+                    {bulkBusy === 'update' ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <ArrowUpCircle className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    {t('terminal.bulkUpdate')}
+                  </Button>
+                )}
+                {onUninstallModule && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkBusy !== null}
+                    className="text-destructive"
+                    onClick={() => setBulkUninstallConfirmOpen(true)}
+                  >
+                    {bulkBusy === 'uninstall' ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    {t('terminal.bulkUninstall')}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={clearSelection} disabled={bulkBusy !== null}>
+                  {t('terminal.bulkClear')}
+                </Button>
+              </>
+            )}
             {onSearchModules && (
               <Button size="sm" variant="outline" onClick={() => setGalleryDialogOpen(true)}>
                 <Search className="h-3.5 w-3.5 mr-1" />
@@ -224,6 +345,20 @@ export function TerminalPsModulesTable({
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          {(onUpdateModule || onUninstallModule) && (
+                            <TableHead className="w-[36px]">
+                              <Checkbox
+                                aria-label={t('terminal.bulkSelectAll')}
+                                checked={
+                                  filteredModules.length > 0 &&
+                                  filteredModules.every((m) => selectedModuleNames.has(m.name))
+                                }
+                                onCheckedChange={() =>
+                                  toggleAllFilteredModules(filteredModules.map((m) => m.name))
+                                }
+                              />
+                            </TableHead>
+                          )}
                           <TableHead>{t('terminal.name')}</TableHead>
                           <TableHead className="w-[100px]">{t('terminal.version')}</TableHead>
                           <TableHead className="w-[100px]">{t('terminal.moduleType')}</TableHead>
@@ -245,6 +380,15 @@ export function TerminalPsModulesTable({
                               }
                             }}
                           >
+                            {(onUpdateModule || onUninstallModule) && (
+                              <TableCell onClick={(e) => e.stopPropagation()}>
+                                <Checkbox
+                                  aria-label={`${t('terminal.bulkSelect')} ${mod.name}`}
+                                  checked={selectedModuleNames.has(mod.name)}
+                                  onCheckedChange={() => toggleModuleSelection(mod.name)}
+                                />
+                              </TableCell>
+                            )}
                             <TableCell>
                               <div className="flex items-center gap-2 min-w-0">
                                 <Package className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -592,6 +736,27 @@ export function TerminalPsModulesTable({
           </ScrollArea>
         </DialogContent>
       </Dialog>
+
+      {/* Bulk Uninstall Confirmation */}
+      <AlertDialog open={bulkUninstallConfirmOpen} onOpenChange={setBulkUninstallConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('terminal.bulkUninstall')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('terminal.bulkUninstallConfirm', { count: selectedModuleNames.size })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('terminal.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void handleBulkUninstall()}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {t('terminal.bulkUninstall')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Uninstall Confirmation */}
       <AlertDialog open={!!uninstallTarget} onOpenChange={(open) => !open && setUninstallTarget(null)}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -33,14 +33,19 @@ export function ImportPreviewDialog({
     () => [...(preview?.toAdd ?? []), ...(preview?.toUpdate ?? [])],
     [preview],
   );
-  const conflicts = preview?.conflicts ?? [];
+  const conflicts = useMemo(() => preview?.conflicts ?? [], [preview]);
 
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  // Default-select all add/update entries when a new preview arrives.
-  useEffect(() => {
+  // Default-select all add/update entries, re-deriving when a new preview
+  // arrives. Adjust-during-render (guarded by the previous value) instead of
+  // a synchronous setState inside an effect.
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(addable.map(entryKey)),
+  );
+  const [lastAddable, setLastAddable] = useState(addable);
+  if (addable !== lastAddable) {
+    setLastAddable(addable);
     setSelected(new Set(addable.map(entryKey)));
-  }, [addable]);
+  }
 
   const toggle = (key: string) => {
     setSelected((prev) => {
