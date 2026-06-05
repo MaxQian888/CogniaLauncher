@@ -5,32 +5,11 @@ import { writeClipboard, readClipboard } from '@/lib/clipboard';
 import { usePackageStore } from '@/lib/stores/packages';
 import { toast } from 'sonner';
 import { getPackageKeyFromParts, normalizeBookmarkedPackages } from '@/lib/packages';
-
-export interface ExportedPackageList {
-  version: string;
-  exportedAt: string;
-  packages: {
-    name: string;
-    version?: string;
-    provider?: string;
-  }[];
-  bookmarks: string[];
-}
-
-export interface ImportPreviewEntry {
-  id: string;
-  name: string;
-  version?: string;
-  provider?: string;
-  status: 'installable' | 'skipped' | 'invalid';
-  reason?: string;
-}
-
-export interface ImportPreviewSummary {
-  installable: ImportPreviewEntry[];
-  skipped: ImportPreviewEntry[];
-  invalid: ImportPreviewEntry[];
-}
+import type {
+  ExportedPackageList,
+  ImportPreviewEntry,
+  ImportPreviewSummary,
+} from '@/types/packages';
 
 export function usePackageExport() {
   const { installedPackages, bookmarkedPackages } = usePackageStore();

@@ -12,10 +12,7 @@ import { PackageComparisonDialog } from '@/components/packages/package-compariso
 import { ExportImportDialog } from '@/components/packages/export-import-dialog';
 import { ProviderStatusBadge } from '@/components/packages/provider-status-badge';
 import { PackageOperationPanel } from '@/components/packages/shared/package-operation-panel';
-import {
-  PackageOperationProvider,
-  type PackageOperationContextValue,
-} from '@/components/packages/shared/package-operation-context';
+import { PackageOperationProvider } from '@/components/packages/shared/package-operation-context';
 import { InstalledTab } from '@/components/packages/tabs/installed-tab';
 import { UpdatesTab } from '@/components/packages/tabs/updates-tab';
 import { SearchResultsTab } from '@/components/packages/tabs/search-results-tab';
@@ -41,8 +38,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { PackageSummary, InstalledPackage, ResolutionResult, BatchResult } from '@/lib/tauri';
-import type { ExportedPackageList } from '@/hooks/packages/use-package-export';
-import type { DependencyLookupContext, DependencyResolveRequest } from '@/types/packages';
+import type {
+  DependencyLookupContext,
+  DependencyResolveRequest,
+  ExportedPackageList,
+  PackageOperationContextValue,
+  PackageSearchRequest,
+} from '@/types/packages';
 import { getPackageKeyFromParts, isPackageBookmarked } from '@/lib/packages';
 
 export default function PackagesPage() {
@@ -138,20 +140,7 @@ function PackagesDesktopPage() {
     useState<DependencyResolveRequest | null>(null);
   const [dependencyError, setDependencyError] = useState<string | null>(null);
   const [resolvingDependencyKey, setResolvingDependencyKey] = useState<string | null>(null);
-  const [searchRequest, setSearchRequest] = useState<{
-    query: string;
-    providers?: string[];
-    installedOnly?: boolean;
-    notInstalled?: boolean;
-    hasUpdates?: boolean;
-    license?: string[];
-    minVersion?: string;
-    maxVersion?: string;
-    sortBy?: string;
-    sortOrder?: 'asc' | 'desc';
-    limit?: number;
-    offset?: number;
-  } | null>(null);
+  const [searchRequest, setSearchRequest] = useState<PackageSearchRequest | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // ---------------------------------------------------------------------------

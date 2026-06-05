@@ -15,9 +15,11 @@ import { useLocale } from "@/components/providers/locale-provider";
 import {
   resolvePackageOperationFeatures,
   usePackageOperationContext,
-  type PackageOperationFeatures,
-  type PackageOperationMode,
 } from "./package-operation-context";
+import type {
+  PackageOperationFeatures,
+  PackageOperationMode,
+} from "@/types/packages";
 import { PreFlightDialog } from "./pre-flight-dialog";
 
 export interface PackageOperationPanelProps {

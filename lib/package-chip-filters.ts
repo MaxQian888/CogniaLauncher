@@ -4,7 +4,7 @@ import {
   isPackageBookmarked,
   isPackagePinned,
 } from '@/lib/packages';
-import type { PackagesActiveChips } from '@/lib/stores/packages';
+import type { PackagesActiveChips } from '@/types/packages';
 
 const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

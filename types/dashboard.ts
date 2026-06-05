@@ -36,3 +36,13 @@ export interface QuickAction {
 // ============================================================================
 
 export type EnvironmentFilterType = "all" | "available" | "unavailable";
+
+// ============================================================================
+// Widget Settings (package-related)
+// ============================================================================
+
+export interface PackageConflictsSettings {
+  hideWhenEmpty: boolean;
+  itemLimit: 3 | 4 | 6;
+  groupByProvider: boolean;
+}

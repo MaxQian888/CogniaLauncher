@@ -15,42 +15,16 @@ import type {
   UpdateCheckError,
   UpdateCheckProviderOutcome,
   UpdateCheckCoverage,
-  SearchFacets,
 } from '../tauri';
-
-interface SearchMeta {
-  total: number;
-  page: number;
-  pageSize: number;
-  facets: SearchFacets;
-}
-
-export type PackagesViewMode = 'card' | 'table';
-export type PackagesDensity = 'compact' | 'comfortable' | 'detailed';
-
-export type ChipStatusKey =
-  | 'installed'
-  | 'not-installed'
-  | 'has-updates'
-  | 'deprecated'
-  | 'yanked';
-
-export type ChipCollectionKey = 'pinned' | 'bookmarked' | 'recently-installed';
-
-export interface PackagesActiveChips {
-  status: ChipStatusKey[];
-  providers: string[];
-  collections: ChipCollectionKey[];
-  licenses: string[];
-}
-
-export interface PackagesDetailSheetState {
-  open: boolean;
-  packageName: string | null;
-  provider: string | null;
-  initialTab: 'overview' | 'versions' | 'dependencies' | 'history';
-  widthPx: number;
-}
+import type {
+  ChipCollectionKey,
+  ChipStatusKey,
+  PackageSearchMeta,
+  PackagesActiveChips,
+  PackagesDensity,
+  PackagesDetailSheetState,
+  PackagesViewMode,
+} from '@/types/packages';
 
 interface PackageState {
   // === Data State ===
@@ -66,7 +40,7 @@ interface PackageState {
   availableUpdates: UpdateInfo[];
   pinnedPackages: string[];
   selectedPackages: string[];
-  searchMeta: SearchMeta | null;
+  searchMeta: PackageSearchMeta | null;
   bookmarkedPackages: string[];
   updateCheckProgress: UpdateCheckProgress | null;
   updateCheckErrors: UpdateCheckError[];
@@ -103,7 +77,7 @@ interface PackageState {
   togglePackageSelection: (name: string) => void;
   clearPackageSelection: () => void;
   selectAllPackages: (names: string[]) => void;
-  setSearchMeta: (meta: SearchMeta | null) => void;
+  setSearchMeta: (meta: PackageSearchMeta | null) => void;
   toggleBookmark: (name: string, provider?: string | null) => void;
   restoreBookmarks: (
     bookmarks: string[],

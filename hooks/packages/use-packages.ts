@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePackageStore } from '@/lib/stores/packages';
 import * as tauri from '@/lib/tauri';
 import { formatError } from '@/lib/errors';
-import { usePackageUpdates, type CheckPackageUpdatesOptions } from '@/hooks/packages/use-package-updates';
+import { usePackageUpdates } from '@/hooks/packages/use-package-updates';
+import type { CheckPackageUpdatesOptions } from '@/types/packages';
 import {
   type CacheInvalidationEvent,
   emitInvalidations,

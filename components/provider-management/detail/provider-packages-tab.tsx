@@ -23,10 +23,8 @@ import { BatchOperations } from "@/components/packages/batch-operations";
 import {
   PackageOperationPanel,
 } from "@/components/packages/shared/package-operation-panel";
-import {
-  PackageOperationProvider,
-  type PackageOperationContextValue,
-} from "@/components/packages/shared/package-operation-context";
+import { PackageOperationProvider } from "@/components/packages/shared/package-operation-context";
+import type { PackageOperationContextValue } from "@/types/packages";
 import { parsePackageSpec } from "@/lib/packages";
 import { usePackageStore } from "@/lib/stores/packages";
 

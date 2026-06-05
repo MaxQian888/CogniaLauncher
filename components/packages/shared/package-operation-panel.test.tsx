@@ -2,10 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { PackageOperationPanel } from "./package-operation-panel";
-import {
-  PackageOperationProvider,
-  type PackageOperationContextValue,
-} from "./package-operation-context";
+import { PackageOperationProvider } from "./package-operation-context";
+import type { PackageOperationContextValue } from "@/types/packages";
 
 jest.mock("@/components/providers/locale-provider", () => ({
   useLocale: () => ({

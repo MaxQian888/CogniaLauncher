@@ -12,11 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/components/providers/locale-provider";
-import {
-  usePackageStore,
-  type ChipStatusKey,
-  type ChipCollectionKey,
-} from "@/lib/stores/packages";
+import { usePackageStore } from "@/lib/stores/packages";
+import type { ChipStatusKey, ChipCollectionKey } from "@/types/packages";
 import type { InstalledPackage, ProviderInfo } from "@/lib/tauri";
 import { isPackageSurfaceProvider } from "@/lib/constants/providers";
 

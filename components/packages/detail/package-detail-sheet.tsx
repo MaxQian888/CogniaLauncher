@@ -43,7 +43,8 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/components/providers/locale-provider";
-import { usePackageStore, type PackagesDetailSheetState } from "@/lib/stores/packages";
+import { usePackageStore } from "@/lib/stores/packages";
+import type { PackagesDetailSheetState } from "@/types/packages";
 import { usePackageInfoQuery } from "@/hooks/packages/queries";
 import { isPackagePinned } from "@/lib/packages";
 import type { InstallHistoryQuery, InstallHistoryEntry } from "@/lib/tauri";

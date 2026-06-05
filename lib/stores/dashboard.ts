@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import type { PackageConflictsSettings } from '@/types/dashboard';
 
 export type WidgetSize = 'sm' | 'md' | 'lg' | 'full';
 
@@ -101,12 +102,6 @@ export interface LogAlertsSettings {
   itemLimit: 5 | 10;
   minLevel: LogAlertsMinLevel;
   maskPaths: boolean;
-}
-
-export interface PackageConflictsSettings {
-  hideWhenEmpty: boolean;
-  itemLimit: 3 | 4 | 6;
-  groupByProvider: boolean;
 }
 
 export interface SystemMonitorSettings {

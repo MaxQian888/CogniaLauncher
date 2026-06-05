@@ -10,36 +10,12 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { usePackageStore } from '@/lib/stores/packages';
 import { applyChipFilters } from '@/lib/package-chip-filters';
 import type { PackageSummary, InstalledPackage } from '@/lib/tauri';
-
-export interface SearchRequest {
-  query: string;
-  providers?: string[];
-  installedOnly?: boolean;
-  notInstalled?: boolean;
-  hasUpdates?: boolean;
-  license?: string[];
-  minVersion?: string;
-  maxVersion?: string;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-  limit?: number;
-  offset?: number;
-}
-
-export interface SearchMeta {
-  total: number;
-  page: number;
-  pageSize: number;
-  facets: {
-    providers: Record<string, number>;
-    licenses: Record<string, number>;
-  };
-}
+import type { PackageSearchMeta, PackageSearchRequest } from '@/types/packages';
 
 export interface SearchResultsTabProps {
   searchResults: PackageSummary[];
-  searchMeta: SearchMeta | null;
-  searchRequest: SearchRequest | null;
+  searchMeta: PackageSearchMeta | null;
+  searchRequest: PackageSearchRequest | null;
   activeFilterCount: number;
   loading: boolean;
   installing: string[];

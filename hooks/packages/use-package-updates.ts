@@ -3,14 +3,8 @@
 import { useCallback } from 'react';
 import { usePackageStore } from '@/lib/stores/packages';
 import * as tauri from '@/lib/tauri';
-import type { UpdateCheckProgress, UpdateCheckSummary } from '@/types/tauri';
-
-export interface CheckPackageUpdatesOptions {
-  packages?: string[];
-  providerId?: string;
-  syncStore?: boolean;
-  onProgress?: (progress: UpdateCheckProgress) => void;
-}
+import type { UpdateCheckSummary } from '@/types/tauri';
+import type { CheckPackageUpdatesOptions } from '@/types/packages';
 
 const EMPTY_SUMMARY: UpdateCheckSummary = {
   updates: [],

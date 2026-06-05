@@ -5,16 +5,243 @@ import type {
   ConflictResolutionStrategy,
   PackageComparison,
   PackageInfo,
+  PackagePreflightSummary,
   PackageSummary,
   InstalledPackage,
   ProviderInfo,
+  UpdateCheckProgress,
   UpdateInfo,
+  SearchFacets,
   SearchSuggestion,
   ResolutionResult,
   VersionInfo,
   InstallHistoryEntry,
 } from './tauri';
-import type { ExportedPackageList } from '@/hooks/packages/use-package-export';
+
+// ============================================================================
+// Search Meta / Request (single source of truth — previously duplicated in
+// lib/stores/packages.ts, package-operation-context.tsx and search-results-tab.tsx)
+// ============================================================================
+
+export interface PackageSearchMeta {
+  total: number;
+  page: number;
+  pageSize: number;
+  facets: SearchFacets;
+}
+
+export interface PackageSearchRequest {
+  query: string;
+  providers?: string[];
+  installedOnly?: boolean;
+  notInstalled?: boolean;
+  hasUpdates?: boolean;
+  license?: string[];
+  minVersion?: string;
+  maxVersion?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+// ============================================================================
+// Packages Page UI State (view mode / density / chips / detail sheet)
+// ============================================================================
+
+export type PackagesViewMode = 'card' | 'table';
+export type PackagesDensity = 'compact' | 'comfortable' | 'detailed';
+
+export type ChipStatusKey =
+  | 'installed'
+  | 'not-installed'
+  | 'has-updates'
+  | 'deprecated'
+  | 'yanked';
+
+export type ChipCollectionKey = 'pinned' | 'bookmarked' | 'recently-installed';
+
+export interface PackagesActiveChips {
+  status: ChipStatusKey[];
+  providers: string[];
+  collections: ChipCollectionKey[];
+  licenses: string[];
+}
+
+export interface PackagesDetailSheetState {
+  open: boolean;
+  packageName: string | null;
+  provider: string | null;
+  initialTab: 'overview' | 'versions' | 'dependencies' | 'history';
+  widthPx: number;
+}
+
+// ============================================================================
+// Export / Import data contracts (previously defined in use-package-export.ts)
+// ============================================================================
+
+export interface ExportedPackageList {
+  version: string;
+  exportedAt: string;
+  packages: {
+    name: string;
+    version?: string;
+    provider?: string;
+  }[];
+  bookmarks: string[];
+}
+
+export interface ImportPreviewEntry {
+  id: string;
+  name: string;
+  version?: string;
+  provider?: string;
+  status: 'installable' | 'skipped' | 'invalid';
+  reason?: string;
+}
+
+export interface ImportPreviewSummary {
+  installable: ImportPreviewEntry[];
+  skipped: ImportPreviewEntry[];
+  invalid: ImportPreviewEntry[];
+}
+
+// ============================================================================
+// Hook option contracts
+// ============================================================================
+
+export interface CheckPackageUpdatesOptions {
+  packages?: string[];
+  providerId?: string;
+  syncStore?: boolean;
+  onProgress?: (progress: UpdateCheckProgress) => void;
+}
+
+export interface UsePackageSearchOptions {
+  query: string;
+  provider?: string;
+  enabled?: boolean;
+}
+
+export interface UsePackageSuggestionsOptions {
+  query: string;
+  limit?: number;
+  enabled?: boolean;
+}
+
+// ============================================================================
+// Package Operation Panel (shared full/environment/provider modes)
+// ============================================================================
+
+export type PackageOperationMode = 'full' | 'environment' | 'provider';
+
+export interface PackageOperationTabDefinition {
+  id: string;
+  label: string;
+  content: React.ReactNode;
+}
+
+export type PackageOperationDefaultTab =
+  | 'installed'
+  | 'search'
+  | 'updates'
+  | 'dependencies'
+  | 'history';
+
+export interface PackageOperationFeatures {
+  installed?: boolean;
+  search?: boolean;
+  updates?: boolean;
+  dependencies?: boolean;
+  history?: boolean;
+  batch?: boolean;
+  stats?: boolean;
+  providerStatus?: boolean;
+  exportImport?: boolean;
+  bookmarks?: boolean;
+  pinning?: boolean;
+  installedFilter?: boolean;
+}
+
+export interface PackageOperationContextValue {
+  mode: PackageOperationMode;
+  features?: PackageOperationFeatures;
+  providers: ProviderInfo[];
+  installedPackages: InstalledPackage[];
+  searchResults: PackageSummary[];
+  availableUpdates?: UpdateInfo[];
+  selectedPackages?: string[];
+  installing?: string[];
+  pinnedPackages?: string[];
+  bookmarkedPackages?: string[];
+  loading?: boolean;
+  error?: string | null;
+  searchMeta?: PackageSearchMeta | null;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  activeSearchRequest?: {
+    query: string;
+    providers?: string[];
+    filterCount?: number;
+    sortBy?: string;
+  } | null;
+  headerActions?: React.ReactNode;
+  topContent?: React.ReactNode;
+  bottomContent?: React.ReactNode;
+  extraTabs?: PackageOperationTabDefinition[];
+  tabContentOverrides?: Partial<Record<PackageOperationDefaultTab, React.ReactNode>>;
+  preflightSummary?: PackagePreflightSummary | null;
+  preflightPackages?: string[];
+  isPreflightOpen?: boolean;
+  onSearch: (
+    query: string,
+    options: {
+      providers?: string[];
+      installedOnly?: boolean;
+      notInstalled?: boolean;
+      hasUpdates?: boolean;
+      license?: string[];
+      minVersion?: string;
+      maxVersion?: string;
+      sortBy?: string;
+      sortOrder?: 'asc' | 'desc';
+      limit?: number;
+      offset?: number;
+    },
+  ) => void | Promise<void>;
+  onSearchPageChange?: (page: number) => void | Promise<void>;
+  onGetSuggestions: (query: string) => Promise<SearchSuggestion[]>;
+  onInstall?: (name: string) => void | Promise<void>;
+  onUninstall?: (name: string) => void | Promise<void>;
+  onSelect?: (pkg: PackageSummary | InstalledPackage) => void;
+  onResolveDependencies?: (
+    pkg: PackageSummary | InstalledPackage,
+    source: 'search' | 'installed',
+  ) => void;
+  onPin?: (name: string, version?: string, provider?: string) => void | Promise<void>;
+  onUnpin?: (name: string, provider?: string) => void | Promise<void>;
+  onRollback?: (name: string, version?: string, provider?: string) => void | Promise<void>;
+  onBookmark?: (name: string, provider?: string) => void;
+  onUpdateSelected?: (packageIds: string[]) => Promise<BatchResult>;
+  onUpdateAll?: () => Promise<BatchResult>;
+  onCheckUpdates?: () => Promise<void>;
+  onBatchInstall?: (
+    packages: string[],
+    options?: {
+      dryRun?: boolean;
+      force?: boolean;
+      parallel?: boolean;
+      global?: boolean;
+    },
+  ) => Promise<BatchResult>;
+  onBatchUninstall?: (
+    packages: string[],
+    force?: boolean,
+  ) => Promise<BatchResult>;
+  onBatchUpdate?: (packages?: string[]) => Promise<BatchResult>;
+  onClearSelection?: () => void;
+  onConfirmPreflight?: () => void;
+  onDismissPreflight?: () => void;
+}
 
 // ============================================================================
 // Batch Operations
