@@ -2421,7 +2421,8 @@ pub async fn discover_all_caches_full_with_custom(
     excluded: &[String],
     custom_entries: &[crate::config::settings::CustomCacheEntry],
 ) -> CogniaResult<Vec<ExternalCacheInfo>> {
-    discover_all_caches_full_with_scan_config(excluded, custom_entries, &ScanConfig::default()).await
+    discover_all_caches_full_with_scan_config(excluded, custom_entries, &ScanConfig::default())
+        .await
 }
 
 /// Full discovery with scan config for tunable timeouts and concurrency.

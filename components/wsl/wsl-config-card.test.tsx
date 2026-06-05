@@ -155,7 +155,7 @@ describe('WslConfigCard', () => {
   });
 
   it('renders loading skeleton when loading with no config', () => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+     
     const { loading: _loading, ...propsWithoutLoading } = defaultProps;
     render(<WslConfigCard config={null} loading={true} {...propsWithoutLoading} />);
 

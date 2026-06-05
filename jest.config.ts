@@ -369,6 +369,7 @@ const scopedProjects: Config[] = [
       "<rootDir>/components/toolbox/**/*.test.ts?(x)",
       "<rootDir>/hooks/toolbox/**/*.test.ts?(x)",
       "<rootDir>/lib/toolbox*.test.ts",
+      "<rootDir>/lib/toolbox/**/*.test.ts?(x)",
       "<rootDir>/lib/stores/toolbox.test.ts",
     ],
     collectCoverageFrom: [
@@ -376,6 +377,7 @@ const scopedProjects: Config[] = [
       "components/toolbox/**/*.{js,jsx,ts,tsx}",
       "hooks/toolbox/**/*.{js,jsx,ts,tsx}",
       "lib/toolbox*.ts",
+      "lib/toolbox/**/*.{js,jsx,ts,tsx}",
       "lib/stores/toolbox.ts",
       "!**/*.test.{js,jsx,ts,tsx}",
     ],
@@ -529,10 +531,10 @@ const coverageProject = {
       statements: 90,
     },
     "./app/settings/": {
-      branches: 60,
-      functions: 60,
-      lines: 70,
-      statements: 70,
+      branches: 85,
+      functions: 85,
+      lines: 85,
+      statements: 85,
     },
     "./components/settings/": {
       branches: 90,

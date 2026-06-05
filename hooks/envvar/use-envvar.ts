@@ -959,7 +959,7 @@ export function useEnvVar() {
       const result = normalizeMutationResult(rawResult, key, scope, 'remove');
       if (scope === 'process' && result.success) {
         setState((s) => {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+           
           const { [key]: _removed, ...rest } = s.envVars;
           const nextRevealed = { ...s.revealedValues };
           delete nextRevealed[`${scope}:${key}`];
