@@ -12,6 +12,9 @@ import { EmptyState } from '@/components/environments/empty-state';
 import { EnvironmentBatchOperations } from '@/components/environments/batch-operations';
 import { EnvironmentToolbar } from '@/components/environments/environment-toolbar';
 import { EnvUpdatesSummary } from '@/components/environments/env-updates-summary';
+import { PinWriteDiffDialog } from '@/components/environments/pin-write-diff-dialog';
+import { MigratePackagesDialog } from '@/components/environments/migrate-packages-dialog';
+import { CleanupDialog } from '@/components/environments/cleanup-dialog';
 import { ProfileManager } from '@/components/environments/profile-manager';
 import { HealthCheckPanel } from '@/components/environments/health-check-panel';
 import { ProjectPathControl } from '@/components/environments/project-path-control';
@@ -31,6 +34,7 @@ import {
 } from '@/components/ui/empty';
 import { useEnvironmentStore } from '@/lib/stores/environment';
 import { useEnvironments } from '@/hooks/environments/use-environments';
+import { useVersionUpgrade } from '@/hooks/environments/use-version-upgrade';
 import { useAutoVersionSwitch, useProjectPath } from '@/hooks/environments/use-auto-version';
 import { useEnvironmentDetection } from '@/hooks/environments/use-environment-detection';
 import { useEnvironmentWorkflow } from '@/hooks/environments/use-environment-workflow';
@@ -60,6 +64,9 @@ export default function EnvironmentsPage() {
     fetchProviders,
     openAddDialog,
     checkAllEnvUpdates,
+    checkOutdated,
+    refreshSessionPins,
+    cleanupVersions,
   } = useEnvironments();
   
   const {
@@ -115,7 +122,30 @@ export default function EnvironmentsPage() {
     fetchEnvironments();
     fetchProviders();
     detectVersions(projectPath || '.');
-  }, [fetchEnvironments, fetchProviders, detectVersions, projectPath, isDesktop]);
+    void refreshSessionPins();
+  }, [fetchEnvironments, fetchProviders, detectVersions, projectPath, isDesktop, refreshSessionPins]);
+
+  // Pin-aware outdated reports (persisted; refreshed alongside update checks)
+  const outdatedReports = useEnvironmentStore((s) => s.outdatedReports);
+  const handleCheckAllUpdates = useCallback(async () => {
+    const [results] = await Promise.all([
+      checkAllEnvUpdates(),
+      checkOutdated(projectPath || '.'),
+    ]);
+    return results;
+  }, [checkAllEnvUpdates, checkOutdated, projectPath]);
+
+  // Interactive upgrade orchestration (install -> pin -> migrate -> cleanup)
+  const upgrade = useVersionUpgrade({
+    installVersion,
+    setGlobalVersion,
+    onCompleted: async () => {
+      await Promise.all([
+        fetchEnvironments(),
+        checkOutdated(projectPath || '.'),
+      ]);
+    },
+  });
 
   const getEnvByType = (envType: string | null) => {
     if (!envType) return null;
@@ -471,10 +501,53 @@ export default function EnvironmentsPage() {
         <EnvUpdatesSummary
           results={updateCheckResults}
           loading={loading}
-          onCheckAll={checkAllEnvUpdates}
+          onCheckAll={handleCheckAllUpdates}
           onUpgrade={(envType: string, version: string, providerId?: string) => handleInstallVersion(envType, version, providerId)}
+          outdatedReports={Object.values(outdatedReports)}
+          onUpgradeReport={upgrade.startUpgrade}
+          onPreviewReport={upgrade.previewPin}
+          upgradeBusy={upgrade.busy}
           t={t}
         />
+
+        {/* Pin write-back diff preview */}
+        <PinWriteDiffDialog
+          open={upgrade.diffOpen}
+          onOpenChange={upgrade.closePreview}
+          diff={upgrade.pendingDiff}
+          onConfirm={upgrade.confirmPreview}
+          confirming={upgrade.busy}
+          t={t}
+        />
+
+        {/* Post-upgrade follow-ups: package migration + old version cleanup */}
+        {upgrade.current && upgrade.current.report.currentResolved && (
+          <MigratePackagesDialog
+            envType={upgrade.current.report.envType}
+            fromVersion={upgrade.current.report.currentResolved}
+            toVersion={upgrade.current.toVersion}
+            open={upgrade.migrateOpen}
+            onOpenChange={(open) => {
+              if (!open) upgrade.completeMigrate(true);
+            }}
+            t={t}
+          />
+        )}
+        {upgrade.current && (
+          <CleanupDialog
+            envType={upgrade.current.report.envType}
+            installedVersions={
+              getEnvByType(upgrade.current.report.envType)?.installed_versions ?? []
+            }
+            currentVersion={upgrade.current.toVersion}
+            open={upgrade.cleanupOpen}
+            onOpenChange={(open) => {
+              if (!open) void upgrade.completeCleanup();
+            }}
+            onCleanup={(versions) => cleanupVersions(upgrade.current!.report.envType, versions)}
+            t={t}
+          />
+        )}
 
         <HealthCheckPanel />
 

@@ -1,3 +1,4 @@
+use crate::core::session_pin::{resolve_with_session, SharedSessionPinStore};
 use crate::core::EnvironmentManager;
 use crate::platform::env::ShellType;
 use crate::platform::process::{self, ProcessOptions, ProcessOutput};
@@ -72,11 +73,32 @@ pub struct EnvInfo {
     pub env_vars: HashMap<String, String>,
 }
 
+/// Resolve the launch version: explicit request > session pin > project
+/// detection (which itself falls back to the provider's global version).
+async fn resolve_launch_version(
+    manager: &EnvironmentManager,
+    session: &SharedSessionPinStore,
+    env_type: &str,
+    explicit: Option<&str>,
+    cwd: Option<&str>,
+) -> Result<String, String> {
+    if let Some(version) = explicit {
+        return Ok(version.to_string());
+    }
+    let detected = resolve_with_session(manager, session, env_type, cwd.map(std::path::Path::new))
+        .await
+        .map_err(|e| e.to_string())?;
+    detected
+        .map(|d| d.version)
+        .ok_or_else(|| format!("No {} version detected for project", env_type))
+}
+
 /// Launch a program with a specific environment version
 #[tauri::command]
 pub async fn launch_with_env(
     request: LaunchRequest,
     registry: State<'_, SharedRegistry>,
+    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let mut opts = ProcessOptions::new();
 
@@ -94,19 +116,15 @@ pub async fn launch_with_env(
     if let Some(env_type) = &request.env_type {
         let manager = EnvironmentManager::new(registry.inner().clone());
 
-        // Detect version if not specified
-        let version = if let Some(v) = &request.env_version {
-            v.clone()
-        } else if let Some(cwd) = &request.cwd {
-            manager
-                .detect_version(env_type, std::path::Path::new(cwd))
-                .await
-                .map_err(|e| e.to_string())?
-                .map(|d| d.version)
-                .ok_or_else(|| format!("No {} version detected for project", env_type))?
-        } else {
-            return Err("Either env_version or cwd must be specified".into());
-        };
+        // Resolve version: explicit > session pin > detection
+        let version = resolve_launch_version(
+            &manager,
+            session.inner(),
+            env_type,
+            request.env_version.as_deref(),
+            request.cwd.as_deref(),
+        )
+        .await?;
 
         // Get environment modifications
         let env_mods = manager
@@ -151,6 +169,7 @@ pub async fn launch_with_streaming(
     request: LaunchRequest,
     app: AppHandle,
     registry: State<'_, SharedRegistry>,
+    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let command_id = Uuid::new_v4().to_string();
     let mut opts = ProcessOptions::new();
@@ -169,19 +188,15 @@ pub async fn launch_with_streaming(
     if let Some(env_type) = &request.env_type {
         let manager = EnvironmentManager::new(registry.inner().clone());
 
-        // Detect version if not specified
-        let version = if let Some(v) = &request.env_version {
-            v.clone()
-        } else if let Some(cwd) = &request.cwd {
-            manager
-                .detect_version(env_type, std::path::Path::new(cwd))
-                .await
-                .map_err(|e| e.to_string())?
-                .map(|d| d.version)
-                .ok_or_else(|| format!("No {} version detected for project", env_type))?
-        } else {
-            return Err("Either env_version or cwd must be specified".into());
-        };
+        // Resolve version: explicit > session pin > detection
+        let version = resolve_launch_version(
+            &manager,
+            session.inner(),
+            env_type,
+            request.env_version.as_deref(),
+            request.cwd.as_deref(),
+        )
+        .await?;
 
         // Get environment modifications
         let env_mods = manager
@@ -259,19 +274,23 @@ pub async fn env_activate(
     project_path: Option<String>,
     shell: Option<String>,
     registry: State<'_, SharedRegistry>,
+    session: State<'_, SharedSessionPinStore>,
 ) -> Result<ActivationScript, String> {
     let manager = EnvironmentManager::new(registry.inner().clone());
 
-    // Detect or use specified version
+    // Resolve version: explicit > session pin > project detection > global
     let resolved_version = if let Some(v) = version {
         v
-    } else if let Some(path) = &project_path {
-        manager
-            .detect_version(&env_type, std::path::Path::new(path))
-            .await
-            .map_err(|e| e.to_string())?
-            .map(|d| d.version)
-            .ok_or_else(|| format!("No {} version detected", env_type))?
+    } else if let Some(detected) = resolve_with_session(
+        &manager,
+        session.inner(),
+        &env_type,
+        project_path.as_deref().map(std::path::Path::new),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    {
+        detected.version
     } else {
         // Try to get current global version
         let reg = registry.read().await;
@@ -366,6 +385,7 @@ pub async fn exec_shell_with_env(
     env_version: Option<String>,
     cwd: Option<String>,
     registry: State<'_, SharedRegistry>,
+    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let mut opts = ProcessOptions::new();
 
@@ -377,18 +397,15 @@ pub async fn exec_shell_with_env(
     if let Some(env_type) = &env_type {
         let manager = EnvironmentManager::new(registry.inner().clone());
 
-        let version = if let Some(v) = env_version {
-            v
-        } else if let Some(cwd) = &cwd {
-            manager
-                .detect_version(env_type, std::path::Path::new(cwd))
-                .await
-                .map_err(|e| e.to_string())?
-                .map(|d| d.version)
-                .ok_or_else(|| format!("No {} version detected", env_type))?
-        } else {
-            return Err("Either env_version or cwd required when env_type is specified".into());
-        };
+        // Resolve version: explicit > session pin > detection
+        let version = resolve_launch_version(
+            &manager,
+            session.inner(),
+            env_type,
+            env_version.as_deref(),
+            cwd.as_deref(),
+        )
+        .await?;
 
         let env_mods = manager
             .get_env_modifications(env_type, &version, None)
@@ -423,6 +440,7 @@ pub async fn which_program(
     env_version: Option<String>,
     cwd: Option<String>,
     registry: State<'_, SharedRegistry>,
+    session: State<'_, SharedSessionPinStore>,
 ) -> Result<Option<String>, String> {
     // If no env_type, just use system which
     if env_type.is_none() {
@@ -432,18 +450,15 @@ pub async fn which_program(
     let env_type = env_type.unwrap();
     let manager = EnvironmentManager::new(registry.inner().clone());
 
-    let version = if let Some(v) = env_version {
-        v
-    } else if let Some(cwd) = &cwd {
-        manager
-            .detect_version(&env_type, std::path::Path::new(cwd))
-            .await
-            .map_err(|e| e.to_string())?
-            .map(|d| d.version)
-            .ok_or_else(|| format!("No {} version detected", env_type))?
-    } else {
-        return Err("Either env_version or cwd required".into());
-    };
+    // Resolve version: explicit > session pin > detection
+    let version = resolve_launch_version(
+        &manager,
+        session.inner(),
+        &env_type,
+        env_version.as_deref(),
+        cwd.as_deref(),
+    )
+    .await?;
 
     let env_mods = manager
         .get_env_modifications(&env_type, &version, None)

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -10,28 +11,57 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Check, FolderOpen } from "lucide-react";
+import { Check, FolderOpen, Terminal, X } from "lucide-react";
 import { isTauri } from "@/lib/tauri";
-import type { InstalledVersion } from "@/lib/tauri";
+import type { InstalledVersion, SessionPin } from "@/lib/tauri";
+import { useWritablePinSources } from "@/hooks/environments/use-writable-pin-sources";
 import { toast } from "sonner";
 
 interface VersionPinningSectionProps {
+  envType: string;
   installedVersions: InstalledVersion[];
   currentVersion: string | null;
   onSetGlobal: (version: string) => Promise<void>;
   onSetLocal: (version: string, projectPath: string) => Promise<void>;
+  /** Tool-native pin: write the CHOSEN detection source file. */
+  onSetLocalIn?: (
+    version: string,
+    projectPath: string,
+    source: string,
+  ) => Promise<void>;
+  /** Session pin (ephemeral, Cognia-launched processes only). */
+  sessionPin?: SessionPin | null;
+  onSetSession?: (version: string) => Promise<void>;
+  onClearSession?: () => Promise<void>;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
 
 export function VersionPinningSection({
+  envType,
   installedVersions,
   currentVersion,
   onSetGlobal,
   onSetLocal,
+  onSetLocalIn,
+  sessionPin,
+  onSetSession,
+  onClearSession,
   t,
 }: VersionPinningSectionProps) {
   const [selectedLocalVersion, setSelectedLocalVersion] = useState("");
   const [localProjectPath, setLocalProjectPath] = useState("");
+  const [selectedSource, setSelectedSource] = useState("");
+  const [selectedSessionVersion, setSelectedSessionVersion] = useState("");
+
+  const { sources: writableSources, recommended } = useWritablePinSources(
+    onSetLocalIn ? envType : "",
+    onSetLocalIn ? localProjectPath : "",
+  );
+
+  // Pre-select the recommended source whenever the source list refreshes.
+  useEffect(() => {
+    setSelectedSource(recommended?.source ?? "");
+  }, [recommended]);
 
   const handleSetGlobal = async (version: string) => {
     try {
@@ -47,10 +77,38 @@ export function VersionPinningSection({
   const handleSetLocal = async () => {
     if (!localProjectPath || !selectedLocalVersion) return;
     try {
-      await onSetLocal(selectedLocalVersion, localProjectPath);
+      // Route through the tool-native pin when a specific source is chosen.
+      if (onSetLocalIn && selectedSource) {
+        await onSetLocalIn(selectedLocalVersion, localProjectPath, selectedSource);
+      } else {
+        await onSetLocal(selectedLocalVersion, localProjectPath);
+      }
       toast.success(t("environments.details.localVersionSet"));
       setLocalProjectPath("");
       setSelectedLocalVersion("");
+    } catch (err) {
+      toast.error(String(err));
+    }
+  };
+
+  const handleSetSession = async () => {
+    if (!onSetSession || !selectedSessionVersion) return;
+    try {
+      await onSetSession(selectedSessionVersion);
+      toast.success(
+        t("environments.pin.sessionSet", { version: selectedSessionVersion }),
+      );
+      setSelectedSessionVersion("");
+    } catch (err) {
+      toast.error(String(err));
+    }
+  };
+
+  const handleClearSession = async () => {
+    if (!onClearSession) return;
+    try {
+      await onClearSession();
+      toast.success(t("environments.pin.sessionCleared"));
     } catch (err) {
       toast.error(String(err));
     }
@@ -172,7 +230,97 @@ export function VersionPinningSection({
             {t("environments.setLocal")}
           </Button>
         </div>
+        {onSetLocalIn && writableSources.length > 0 && localProjectPath && (
+          <div className="flex items-center gap-2">
+            <p className="text-xs text-muted-foreground shrink-0">
+              {t("environments.pin.sourceFile")}
+            </p>
+            <Select value={selectedSource} onValueChange={setSelectedSource}>
+              <SelectTrigger className="h-8 flex-1">
+                <SelectValue
+                  placeholder={t("environments.pin.sourceFilePlaceholder")}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {writableSources.map((source) => (
+                  <SelectItem key={source.source} value={source.source}>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs">{source.source}</span>
+                      {source.recommended && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t("environments.pin.recommended")}
+                        </Badge>
+                      )}
+                      {!source.exists && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {t("environments.pin.willCreate")}
+                        </Badge>
+                      )}
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
+
+      {/* Session Version (ephemeral, Cognia-launched processes only) */}
+      {onSetSession && (
+        <div className="p-4 rounded-lg bg-muted/30 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium flex items-center gap-1.5">
+                <Terminal className="h-3.5 w-3.5" />
+                {t("environments.pin.sessionVersion")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t("environments.pin.sessionVersionDesc")}
+              </p>
+            </div>
+            {sessionPin && (
+              <Badge
+                variant="outline"
+                className="gap-1 font-mono border-violet-300 dark:border-violet-700 text-violet-700 dark:text-violet-300"
+              >
+                {sessionPin.version}
+                <button
+                  type="button"
+                  className="ml-0.5 hover:text-destructive"
+                  onClick={handleClearSession}
+                  aria-label={t("environments.pin.clearSession")}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Select
+              value={selectedSessionVersion}
+              onValueChange={setSelectedSessionVersion}
+            >
+              <SelectTrigger className="w-40 h-9">
+                <SelectValue placeholder={t("environments.selectVersion")} />
+              </SelectTrigger>
+              <SelectContent>
+                {installedVersions.map((v) => (
+                  <SelectItem key={v.version} value={v.version}>
+                    <span className="font-mono">{v.version}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              onClick={handleSetSession}
+              disabled={!selectedSessionVersion}
+            >
+              {t("environments.pin.setSession")}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

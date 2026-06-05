@@ -21,6 +21,7 @@ export const APP_SETTINGS_CONFIG_KEY_MAP = {
   envvarDefaultScope: "envvar.default_scope",
   envvarAutoSnapshot: "envvar.auto_snapshot",
   envvarMaskSensitive: "envvar.mask_sensitive",
+  autoInstallMissing: "env_management.auto_install_missing",
 } as const satisfies Record<ConfigBackedAppSettingKey, string>;
 
 export const CONFIG_KEY_TO_APP_SETTING = Object.fromEntries(
@@ -185,6 +186,10 @@ export function configToAppSettings(
     envvarMaskSensitive: parseBoolean(
       config[APP_SETTINGS_CONFIG_KEY_MAP.envvarMaskSensitive],
       fallback.envvarMaskSensitive,
+    ),
+    autoInstallMissing: parseBoolean(
+      config[APP_SETTINGS_CONFIG_KEY_MAP.autoInstallMissing],
+      fallback.autoInstallMissing,
     ),
   };
 }

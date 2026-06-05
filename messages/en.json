@@ -1528,7 +1528,8 @@
       "moreActions": "More actions",
       "advancedOptions": "Advanced",
       "showMoreVersions": "+{count} more",
-      "showFewerVersions": "Show fewer"
+      "showFewerVersions": "Show fewer",
+      "primaryActionInstallPinned": "Install pinned {version}"
     },
     "sources": {
       "local": "From version file",
@@ -1746,7 +1747,14 @@
       "allUpToDate": "All environments are up to date",
       "outdatedCount": "{count} environment(s) have updates available",
       "recheck": "Recheck",
-      "checkAll": "Check All Updates"
+      "checkAll": "Check All Updates",
+      "upgrade": "Upgrade",
+      "bump": "Bump",
+      "bumpTarget": "latest",
+      "notInstalled": "not installed",
+      "previewChanges": "Preview pin file changes",
+      "pinnedSpec": "Pinned spec",
+      "sourceFile": "Source file"
     },
     "eol": {
       "endOfLife": "End of Life",
@@ -2073,6 +2081,34 @@
       "settingsSubGeneral": "General",
       "settingsSubEnvVar": "Environment variables",
       "settingsSubDetection": "Project detection"
+    },
+    "spec": {
+      "placeholder": "e.g. 20, lts, ^18, 20.11.1",
+      "resolving": "Resolving…",
+      "resolvedTo": "{spec} → {version}",
+      "noMatch": "No matching version found",
+      "invalid": "Invalid version spec",
+      "candidates": "(+{count} more)"
+    },
+    "pin": {
+      "sourceFile": "Pin file",
+      "sourceFilePlaceholder": "Choose pin file",
+      "recommended": "recommended",
+      "willCreate": "will create",
+      "sessionVersion": "Session Version",
+      "sessionVersionDesc": "Ephemeral override for terminals and processes launched from Cognia. Cleared on app restart.",
+      "sessionBadge": "Session",
+      "setSession": "Set Session",
+      "clearSession": "Clear session pin",
+      "sessionSet": "Session pin set to {version}",
+      "sessionCleared": "Session pin cleared",
+      "diffTitle": "Pin File Change Preview",
+      "diffBefore": "Before",
+      "diffAfter": "After",
+      "diffCreated": "new file",
+      "diffNoChanges": "no changes",
+      "diffNoPrevious": "(none)",
+      "applyWrite": "Apply Change"
     }
   },
   "packages": {
@@ -3964,7 +4000,11 @@
     "hintsResetSuccess": "All bubble hints have been reset and will appear again.",
     "hintsDismissAll": "Dismiss All",
     "hintsDismissAllSuccess": "All bubble hints have been dismissed.",
-    "hintsDismissedCount": "{count} hint(s) dismissed"
+    "hintsDismissedCount": "{count} hint(s) dismissed",
+    "envAutoInstallMissing": "Auto-install missing pinned versions",
+    "envAutoInstallMissingDesc": "Silently install project-pinned versions that are not installed yet. When off, a one-click install prompt is shown instead.",
+    "envAutoWritebackOnUpgrade": "Write upgrades back to pin files",
+    "envAutoWritebackOnUpgradeDesc": "After upgrading an environment, update the version in the pin source file (.nvmrc, package.json, pyproject.toml, …) preserving its format."
   },
   "validation": {
     "mustBeNumber": "Must be a number",
@@ -6117,7 +6157,7 @@
     "groupFavorites": "Favorites",
     "groupRecent": "Recently used",
     "groupUngrouped": "Other",
-    "searchProfiles": "Search profiles…",
+    "searchProfiles": "Search profiles...",
     "filterAllTags": "All tags",
     "syncTitle": "Config Sync",
     "syncDescription": "Import and export profiles with Windows Terminal and VS Code",
@@ -6387,7 +6427,6 @@
     "tplDockerShell": "Docker Shell",
     "tplDockerShellDesc": "Interactive shell inside a Docker container",
     "useTemplate": "Use Template",
-    "searchProfiles": "Search profiles...",
     "profileColor": "Color",
     "measureStartup": "Measure Startup",
     "startupWithProfile": "With profile",

@@ -871,6 +871,14 @@ impl Settings {
             ["shortcuts", "toggle_window"] => Some(self.shortcuts.toggle_window.clone()),
             ["shortcuts", "command_palette"] => Some(self.shortcuts.command_palette.clone()),
             ["shortcuts", "quick_search"] => Some(self.shortcuts.quick_search.clone()),
+            ["env_management", "auto_install_missing"] => {
+                Some(self.env_management.auto_install_missing.to_string())
+            }
+            ["env_management", "auto_writeback_on_upgrade"] => {
+                Some(self.env_management.auto_writeback_on_upgrade.to_string())
+            }
+            // Per-environment settings payload (serialized JSON).
+            ["env_settings", env_type] => self.env_settings.get(*env_type).cloned(),
             ["providers", _provider, "token"] => None,
             ["providers", provider, "url"] => self
                 .providers
@@ -1399,6 +1407,28 @@ impl Settings {
             }
             ["shortcuts", "quick_search"] => {
                 self.shortcuts.quick_search = value.to_string();
+            }
+            ["env_management", "auto_install_missing"] => {
+                self.env_management.auto_install_missing = value
+                    .parse()
+                    .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
+            }
+            ["env_management", "auto_writeback_on_upgrade"] => {
+                self.env_management.auto_writeback_on_upgrade = value
+                    .parse()
+                    .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
+            }
+            // Per-environment settings payload (serialized JSON). An empty
+            // value clears the stored settings for that environment.
+            ["env_settings", env_type] => {
+                if value.trim().is_empty() {
+                    self.env_settings.remove(*env_type);
+                } else {
+                    serde_json::from_str::<serde_json::Value>(value)
+                        .map_err(|_| CogniaError::Config("Invalid JSON for env_settings".into()))?;
+                    self.env_settings
+                        .insert(env_type.to_string(), value.to_string());
+                }
             }
             ["providers", _provider, "token"] => {
                 return Err(CogniaError::Config(

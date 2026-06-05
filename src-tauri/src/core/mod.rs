@@ -7,12 +7,16 @@ pub mod health_check;
 pub mod history;
 pub mod installer;
 pub mod orchestrator;
+pub mod outdated;
+pub mod pin_writeback;
 pub mod profiles;
 pub mod project_env_detect;
+pub mod session_pin;
 pub mod shim;
 pub mod system_info;
 pub mod terminal;
 pub mod validation;
+pub mod version_resolve;
 
 pub use batch::*;
 pub use custom_detection::*;

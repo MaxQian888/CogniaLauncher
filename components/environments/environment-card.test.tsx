@@ -113,6 +113,8 @@ describe("EnvironmentCard", () => {
       openVersionBrowser: mockOpenVersionBrowser,
       updateCheckResults: {} as Record<string, unknown>,
       availableVersions: {} as Record<string, unknown[]>,
+      sessionPins: {} as Record<string, unknown>,
+      clearSessionPin: jest.fn(),
     };
     mockUseEnvironmentStore.mockImplementation((selector?: (s: typeof fakeState) => unknown) =>
       selector ? selector(fakeState) : fakeState,

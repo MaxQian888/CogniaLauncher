@@ -1528,7 +1528,8 @@
       "moreActions": "更多操作",
       "advancedOptions": "高级",
       "showMoreVersions": "+{count} 更多",
-      "showFewerVersions": "收起"
+      "showFewerVersions": "收起",
+      "primaryActionInstallPinned": "安装锁定版本 {version}"
     },
     "sources": {
       "local": "来自版本文件",
@@ -1746,7 +1747,14 @@
       "allUpToDate": "所有环境均已是最新版本",
       "outdatedCount": "{count} 个环境有可用更新",
       "recheck": "重新检查",
-      "checkAll": "检查全部更新"
+      "checkAll": "检查全部更新",
+      "upgrade": "升级",
+      "bump": "跨版本升级",
+      "bumpTarget": "最新",
+      "notInstalled": "未安装",
+      "previewChanges": "预览版本文件改动",
+      "pinnedSpec": "锁定表达式",
+      "sourceFile": "来源文件"
     },
     "eol": {
       "endOfLife": "已停止维护",
@@ -2073,6 +2081,34 @@
       "settingsSubGeneral": "通用",
       "settingsSubEnvVar": "环境变量",
       "settingsSubDetection": "项目检测"
+    },
+    "spec": {
+      "placeholder": "例如 20、lts、^18、20.11.1",
+      "resolving": "解析中…",
+      "resolvedTo": "{spec} → {version}",
+      "noMatch": "未找到匹配的版本",
+      "invalid": "无效的版本表达式",
+      "candidates": "（另有 {count} 个匹配）"
+    },
+    "pin": {
+      "sourceFile": "版本文件",
+      "sourceFilePlaceholder": "选择版本文件",
+      "recommended": "推荐",
+      "willCreate": "将创建",
+      "sessionVersion": "会话版本",
+      "sessionVersionDesc": "仅对从 Cognia 启动的终端和进程生效的临时覆盖，应用重启后清除。",
+      "sessionBadge": "会话",
+      "setSession": "设为会话版本",
+      "clearSession": "清除会话版本",
+      "sessionSet": "会话版本已设为 {version}",
+      "sessionCleared": "会话版本已清除",
+      "diffTitle": "版本文件改动预览",
+      "diffBefore": "修改前",
+      "diffAfter": "修改后",
+      "diffCreated": "新建文件",
+      "diffNoChanges": "无改动",
+      "diffNoPrevious": "（无）",
+      "applyWrite": "应用改动"
     }
   },
   "packages": {
@@ -3918,7 +3954,11 @@
     "hintsResetSuccess": "所有气泡提示已重置，将再次显示。",
     "hintsDismissAll": "全部关闭",
     "hintsDismissAllSuccess": "所有气泡提示已关闭。",
-    "hintsDismissedCount": "已关闭 {count} 个提示"
+    "hintsDismissedCount": "已关闭 {count} 个提示",
+    "envAutoInstallMissing": "自动安装缺失的锁定版本",
+    "envAutoInstallMissingDesc": "项目锁定的版本未安装时静默自动安装；关闭时改为显示一键安装提示。",
+    "envAutoWritebackOnUpgrade": "升级后回写版本文件",
+    "envAutoWritebackOnUpgradeDesc": "环境升级后，保持格式地更新版本来源文件（.nvmrc、package.json、pyproject.toml 等）中的版本号。"
   },
   "validation": {
     "mustBeNumber": "必须是数字",
@@ -6071,7 +6111,7 @@
     "groupFavorites": "收藏",
     "groupRecent": "最近使用",
     "groupUngrouped": "其他",
-    "searchProfiles": "搜索配置…",
+    "searchProfiles": "搜索配置文件...",
     "filterAllTags": "全部标签",
     "syncTitle": "配置同步",
     "syncDescription": "与 Windows Terminal 和 VS Code 导入导出配置",
@@ -6341,7 +6381,6 @@
     "tplDockerShell": "Docker Shell",
     "tplDockerShellDesc": "在 Docker 容器内的交互式 Shell",
     "useTemplate": "使用模板",
-    "searchProfiles": "搜索配置文件...",
     "profileColor": "颜色",
     "measureStartup": "测量启动时间",
     "startupWithProfile": "加载配置",

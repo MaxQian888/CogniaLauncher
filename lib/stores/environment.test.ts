@@ -28,11 +28,92 @@ describe('useEnvironmentStore', () => {
       updateCheckResults: {},
       lastEnvUpdateCheck: null,
       lastEnvScanTimestamp: null,
+      // Outdated + session pins
+      outdatedReports: {},
+      sessionPins: {},
       // Search and filter state
       searchQuery: '',
       statusFilter: 'all',
       sortBy: 'name',
       viewMode: 'grid',
+    });
+  });
+
+  describe('outdatedReports', () => {
+    const report = {
+      envType: 'node',
+      providerId: 'fnm',
+      pinnedSpec: '20',
+      pinSource: '.nvmrc',
+      pinSourcePath: 'D:\\proj\\.nvmrc',
+      pinSourceType: 'local',
+      currentResolved: '20.11.1',
+      newestMatching: '20.12.2',
+      absoluteLatest: '22.2.0',
+      isOutdatedMatching: true,
+      isOutdatedBump: true,
+    };
+
+    it('indexes reports by env type', () => {
+      useEnvironmentStore.getState().setOutdatedReports([report]);
+      expect(useEnvironmentStore.getState().outdatedReports['node']).toEqual(report);
+    });
+
+    it('replaces previous reports wholesale', () => {
+      useEnvironmentStore.getState().setOutdatedReports([report]);
+      useEnvironmentStore.getState().setOutdatedReports([
+        { ...report, envType: 'python' },
+      ]);
+      const reports = useEnvironmentStore.getState().outdatedReports;
+      expect(reports['node']).toBeUndefined();
+      expect(reports['python']).toBeDefined();
+    });
+
+    it('clears reports', () => {
+      useEnvironmentStore.getState().setOutdatedReports([report]);
+      useEnvironmentStore.getState().clearOutdatedReports();
+      expect(useEnvironmentStore.getState().outdatedReports).toEqual({});
+    });
+  });
+
+  describe('sessionPins', () => {
+    const pin = {
+      envType: 'node',
+      version: '20.11.1',
+      providerId: 'fnm',
+      setAt: 123,
+    };
+
+    it('sets and gets a session pin', () => {
+      useEnvironmentStore.getState().setSessionPin(pin);
+      expect(useEnvironmentStore.getState().getSessionPin('node')).toEqual(pin);
+      expect(useEnvironmentStore.getState().getSessionPin('python')).toBeNull();
+    });
+
+    it('replaces all pins via setSessionPins', () => {
+      useEnvironmentStore.getState().setSessionPin(pin);
+      useEnvironmentStore.getState().setSessionPins([
+        { ...pin, envType: 'python', version: '3.12.4' },
+      ]);
+      expect(useEnvironmentStore.getState().getSessionPin('node')).toBeNull();
+      expect(useEnvironmentStore.getState().getSessionPin('python')?.version).toBe('3.12.4');
+    });
+
+    it('clears a single pin', () => {
+      useEnvironmentStore.getState().setSessionPin(pin);
+      useEnvironmentStore.getState().clearSessionPin('node');
+      expect(useEnvironmentStore.getState().getSessionPin('node')).toBeNull();
+    });
+
+    it('is NOT persisted (ephemeral): persisted payload excludes sessionPins', () => {
+      useEnvironmentStore.getState().setSessionPin(pin);
+      // partialize is exercised through the persist middleware's storage write
+      const persistedRaw = localStorage.getItem('cognia-environment-settings');
+      expect(persistedRaw).not.toBeNull();
+      const persisted = JSON.parse(persistedRaw as string);
+      expect(persisted.state.sessionPins).toBeUndefined();
+      // outdatedReports ARE persisted alongside updateCheckResults
+      expect('outdatedReports' in persisted.state).toBe(true);
     });
   });
 

@@ -15,6 +15,19 @@ export type {
   GlobalPackageInfo,
   EnvMigrateResult,
   MigrateFailure,
+  ResolveKind,
+  ResolvedVersion,
+  OutdatedReport,
+  PinFileKind,
+  PinWriteRequest,
+  PinDiff,
+  WritablePinSource,
+  EnvPinResult,
+  SessionPin,
+  EnsureInstalledAction,
+  EnsureInstalledResult,
+  UpgradeTarget,
+  EnvUpgradeResult,
   EolCycleInfo,
   EnvironmentInfo,
   CppCompilerMetadata,
@@ -305,6 +318,16 @@ import type {
   EnvCleanupResult,
   GlobalPackageInfo,
   EnvMigrateResult,
+  ResolvedVersion,
+  OutdatedReport,
+  PinWriteRequest,
+  PinDiff,
+  WritablePinSource,
+  EnvPinResult,
+  SessionPin,
+  EnsureInstalledResult,
+  UpgradeTarget,
+  EnvUpgradeResult,
   EolCycleInfo,
   EnvironmentInfo,
   InstalledVersion,
@@ -627,8 +650,129 @@ export const envInstallCancel = (envType: string, version: string) =>
   invoke<boolean>("env_install_cancel", { envType, version });
 
 // Resolve a version alias (lts, latest, stable) to an actual version number
+/** @deprecated Use `envResolveVersion` (named LTS, fuzzy prefix, semver ranges). */
 export const envResolveAlias = (envType: string, alias: string) =>
   invoke<string>("env_resolve_alias", { envType, alias });
+
+// Resolve a version spec (alias, named LTS, fuzzy prefix, semver constraint)
+export const envResolveVersion = (
+  envType: string,
+  spec: string,
+  providerId?: string,
+  allowPrerelease?: boolean,
+) =>
+  invoke<ResolvedVersion>("env_resolve_version", {
+    envType,
+    spec,
+    providerId,
+    allowPrerelease,
+  });
+
+// Pin-aware outdated report (mise `outdated` semantics)
+export const envOutdated = (
+  envType: string,
+  startPath: string,
+  providerId?: string,
+) =>
+  invoke<OutdatedReport>("env_outdated", {
+    envType,
+    startPath,
+    providerId,
+  });
+
+export const envOutdatedAll = (startPath: string) =>
+  invoke<OutdatedReport[]>("env_outdated_all", {
+    startPath,
+  });
+
+// Detection sources that support format-preserving pin write-back
+export const envWritablePinSources = (envType: string, projectPath: string) =>
+  invoke<WritablePinSource[]>(
+    "env_writable_pin_sources",
+    { envType, projectPath },
+  );
+
+// Render a pin write without touching the file (diff preview)
+export const envPinPreview = (
+  request: PinWriteRequest,
+) => invoke<PinDiff>("env_pin_preview", { request });
+
+// Apply a pin write atomically
+export const envPinWriteback = (
+  request: PinWriteRequest,
+) => invoke<PinDiff>("env_pin_writeback", { request });
+
+// Pin a project version into a chosen detection source file (tool-native)
+export const envUseLocalIn = (
+  envType: string,
+  version: string,
+  projectPath: string,
+  source: string,
+) =>
+  invoke<EnvPinResult>("env_use_local_in", {
+    envType,
+    version,
+    projectPath,
+    source,
+  });
+
+// Session-scoped pins (ephemeral, Cognia-launched processes only)
+export const envUseSession = (
+  envType: string,
+  version: string,
+  providerId?: string,
+) =>
+  invoke<EnvVersionMutationResult>("env_use_session", {
+    envType,
+    version,
+    providerId,
+  });
+
+export const envUnsetSession = (envType: string) =>
+  invoke<boolean>("env_unset_session", { envType });
+
+export const envListSessionPins = () =>
+  invoke<SessionPin[]>("env_list_session_pins");
+
+// Resolve a spec and ensure the matching version is installed
+export const envEnsureInstalled = (
+  envType: string,
+  spec: string,
+  providerId?: string,
+  forceInstall?: boolean,
+) =>
+  invoke<EnsureInstalledResult>(
+    "env_ensure_installed",
+    { envType, spec, providerId, forceInstall },
+  );
+
+export const envEnsureAllInstalled = (startPath: string) =>
+  invoke<EnsureInstalledResult[]>(
+    "env_ensure_all_installed",
+    { startPath },
+  );
+
+// One-shot upgrade orchestration (silent flows / CLI; UI drives steps itself)
+export const envUpgrade = (
+  envType: string,
+  startPath: string,
+  target: UpgradeTarget,
+  options?: {
+    providerId?: string;
+    writeBack?: boolean;
+    migratePackages?: boolean;
+    cleanupOld?: boolean;
+  },
+) =>
+  invoke<EnvUpgradeResult>("env_upgrade", {
+    envType,
+    startPath,
+    target,
+    providerId: options?.providerId,
+    writeBack: options?.writeBack,
+    migratePackages: options?.migratePackages,
+    cleanupOld: options?.cleanupOld,
+  });
 
 // Environment commands
 export const envList = (force?: boolean) =>

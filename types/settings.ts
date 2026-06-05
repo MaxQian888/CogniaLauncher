@@ -169,6 +169,9 @@ export interface AppSettings {
   envvarDefaultScope: EnvVarScope | "all";
   envvarAutoSnapshot: boolean;
   envvarMaskSensitive: boolean;
+  /** Silently install project-pinned versions that are missing
+   * (mirrors backend `env_management.auto_install_missing`). */
+  autoInstallMissing: boolean;
   sidebarItemOrder: SidebarItemId[];
 }
 

@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { EnvironmentInfo, DetectedEnvironment } from "@/lib/tauri";
 import { isTauri } from "@/lib/tauri";
+import * as tauri from "@/lib/tauri";
 import { useEnvironmentStore, getLogicalEnvType } from "@/lib/stores/environment";
 import { useEnvironmentWorkflow } from "@/hooks/environments/use-environment-workflow";
 import {
@@ -62,6 +63,8 @@ import {
   RefreshCw,
   Package,
   AlertTriangle,
+  Terminal,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale } from "@/components/providers/locale-provider";
@@ -70,8 +73,10 @@ import { EolBadge } from "@/components/environments/eol-badge";
 import { DetectedVersionBadge } from "@/components/environments/detected-version-badge";
 import { EnvironmentWorkflowBanner } from "@/components/environments/environment-workflow-banner";
 import { formatSize, cn } from "@/lib/utils";
+import { isDetectedVersionCompatible } from "@/lib/environment-detection";
 import { LanguageIcon } from "@/components/provider-management/provider-icon";
 import { LANGUAGES } from "@/lib/constants/environments";
+import type { ProviderOption } from "@/types/environments";
 
 interface EnvironmentCardProps {
   env: EnvironmentInfo;
@@ -81,7 +86,7 @@ interface EnvironmentCardProps {
   onSetGlobal?: (version: string) => Promise<void>;
   onSetLocal?: (version: string, projectPath: string) => Promise<void>;
   loading?: boolean;
-  availableProviders?: { id: string; name: string }[];
+  availableProviders?: ProviderOption[];
   onProviderChange?: (providerId: string) => void;
   selectedProviderId?: string;
   projectPath?: string | null;
@@ -122,6 +127,19 @@ export function EnvironmentCard({
 
   const logicalType = getLogicalEnvType(env.env_type);
   const langInfo = LANGUAGES.find((l) => l.id === logicalType);
+
+  // Session pin mirror (ephemeral, backend store is the source of truth)
+  const sessionPin = useEnvironmentStore((s) => s.sessionPins[logicalType] ?? null);
+  const clearSessionPinFromStore = useEnvironmentStore((s) => s.clearSessionPin);
+  const handleClearSessionPin = async () => {
+    try {
+      await tauri.envUnsetSession(logicalType);
+      clearSessionPinFromStore(logicalType);
+      toast.success(t("environments.pin.sessionCleared"));
+    } catch (err) {
+      toast.error(String(err));
+    }
+  };
 
   // Risk flags for installed versions — sourced from the version-browser cache
   // (`availableVersions[envType::providerId]`). If the user hasn't opened the
@@ -253,6 +271,14 @@ export function EnvironmentCard({
       && env.current_version
       && detectedVersion.version !== env.current_version,
   );
+  // Project pin detected but NO compatible version installed at all
+  const pinnedMissing = Boolean(
+    detectedVersion?.version
+      && detectedVersion.source_type !== "global"
+      && !env.installed_versions.some((v) =>
+        isDetectedVersionCompatible(v.version, detectedVersion.version),
+      ),
+  );
 
   const navigateDetails = () => {
     handleViewDetails();
@@ -260,7 +286,17 @@ export function EnvironmentCard({
   };
 
   let primaryAction: PrimaryAction;
-  if (detectedMismatch && detectedVersion) {
+  if (pinnedMissing && detectedVersion) {
+    // One-click install for the pinned-but-missing version (prompt mode of
+    // auto-install; silent mode handles this in useAutoVersionSwitch).
+    primaryAction = {
+      label: t("environments.card.primaryActionInstallPinned", {
+        version: detectedVersion.version,
+      }),
+      icon: Download,
+      onClick: () => handleInstall(detectedVersion.version),
+    };
+  } else if (detectedMismatch && detectedVersion) {
     primaryAction = {
       label: t("environments.card.primaryActionSwitch", {
         version: detectedVersion.version,
@@ -303,9 +339,28 @@ export function EnvironmentCard({
               version={detectedVersion.version}
               source={detectedVersion.source}
               sourceType={detectedVersion.source_type}
+              sourcePath={detectedVersion.source_path}
               currentVersion={env.current_version}
               t={t}
             />
+          )}
+          {/* Session Pin Badge (ephemeral override for Cognia-launched processes) */}
+          {sessionPin && (
+            <Badge
+              variant="outline"
+              className="gap-1 font-mono text-[10px] border-violet-300 dark:border-violet-700 text-violet-700 dark:text-violet-300"
+            >
+              <Terminal className="h-3 w-3" />
+              {t("environments.pin.sessionBadge")}: {sessionPin.version}
+              <button
+                type="button"
+                className="ml-0.5 hover:text-destructive"
+                onClick={handleClearSessionPin}
+                aria-label={t("environments.pin.clearSession")}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
           )}
           <EnvironmentWorkflowBanner
             envType={logicalType}

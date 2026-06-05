@@ -161,6 +161,10 @@ const SETTING_FOCUS_IDS: Record<string, string> = {
   "startup.max_concurrent_scans": "startup-max-concurrent-scans",
   "startup.startup_timeout_secs": "startup-timeout-secs",
   "startup.integrity_check": "startup-integrity-check",
+
+  // Environment management
+  "env_management.auto_install_missing": "env-auto-install-missing",
+  "env_management.auto_writeback_on_upgrade": "env-auto-writeback-on-upgrade",
 };
 
 /**
@@ -868,6 +872,26 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     descKey: 'settings.startupIntegrityCheckDesc',
     type: 'switch',
     keywords: ['startup', 'integrity', 'check', 'cache', 'database', '启动', '完整性', '检查'],
+  },
+
+  // Environment Management Settings
+  {
+    key: 'env_management.auto_install_missing',
+    section: 'startup',
+    labelKey: 'settings.envAutoInstallMissing',
+    descKey: 'settings.envAutoInstallMissingDesc',
+    type: 'switch',
+    keywords: ['environment', 'auto', 'install', 'missing', 'pin', 'version', '环境', '自动', '安装', '缺失'],
+    tauriOnly: true,
+  },
+  {
+    key: 'env_management.auto_writeback_on_upgrade',
+    section: 'startup',
+    labelKey: 'settings.envAutoWritebackOnUpgrade',
+    descKey: 'settings.envAutoWritebackOnUpgradeDesc',
+    type: 'switch',
+    keywords: ['environment', 'upgrade', 'writeback', 'pin', 'version', 'file', '环境', '升级', '回写', '版本'],
+    tauriOnly: true,
   },
 
   // Shortcuts Settings

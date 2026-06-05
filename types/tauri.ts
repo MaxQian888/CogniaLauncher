@@ -980,6 +980,151 @@ export interface MigrateFailure {
   error: string;
 }
 
+// ============================================================================
+// Version Resolution / Outdated / Pin Write-back Types
+// ============================================================================
+
+/** How a version spec was interpreted by `env_resolve_version`. */
+export type ResolveKind =
+  | 'alias'
+  | 'namedLts'
+  | 'exact'
+  | 'prefix'
+  | 'constraint'
+  | 'invalid';
+
+/** Result of resolving a version spec (fuzzy prefix, alias, semver range). */
+export interface ResolvedVersion {
+  /** Raw user input, untouched. */
+  input: string;
+  kind: ResolveKind;
+  /** Resolved provider-native version string, when satisfiable. */
+  version: string | null;
+  /** Other matching versions (newest first), capped. */
+  candidates: string[];
+  isPrerelease: boolean;
+  satisfiable: boolean;
+  message: string | null;
+}
+
+/** Pin-aware outdated report (mise `outdated` semantics). */
+export interface OutdatedReport {
+  envType: string;
+  providerId: string;
+  /** Raw pinned spec as found by detection (may be fuzzy: `20`, `^18`, `lts`). */
+  pinnedSpec: string | null;
+  /** Concrete source label (e.g. `.nvmrc`, `package.json (engines.node)`). */
+  pinSource: string | null;
+  pinSourcePath: string | null;
+  /** Stable source category: `local`, `manifest`, `global`, `session`. */
+  pinSourceType: string | null;
+  /** What the pin resolves to among installed versions (null = missing). */
+  currentResolved: string | null;
+  /** Newest available version within the pin precision (mise `upgrade`). */
+  newestMatching: string | null;
+  /** Newest stable available overall (mise `upgrade --bump`). */
+  absoluteLatest: string | null;
+  isOutdatedMatching: boolean;
+  isOutdatedBump: boolean;
+}
+
+/** File category handled by the pin write-back engine. */
+export type PinFileKind =
+  | 'plainVersion'
+  | 'keyValueLine'
+  | 'toml'
+  | 'json'
+  | 'goMod';
+
+/** Request payload for `env_pin_preview` / `env_pin_writeback`. */
+export interface PinWriteRequest {
+  envType: string;
+  /** Detection source label (e.g. `.nvmrc`, `package.json (volta.node)`). */
+  source: string;
+  /** Project directory that owns the pin file. */
+  projectDir: string;
+  /** Explicit file path (from detection `source_path`); overrides candidates. */
+  filePath: string | null;
+  newVersion: string;
+}
+
+/** Field-level + full-content diff of a pin write. */
+export interface PinDiff {
+  path: string;
+  source: string;
+  /** Dotted field path for structured files (`volta.node`), null for plain. */
+  field: string | null;
+  oldValue: string | null;
+  newValue: string;
+  oldContent: string;
+  newContent: string;
+  created: boolean;
+  /** True when the file content is unchanged (e.g. floating alias pins). */
+  unchanged: boolean;
+}
+
+/** A detection source that supports format-preserving pin write-back. */
+export interface WritablePinSource {
+  /** Detection source label (write target identifier). */
+  source: string;
+  /** File that would be edited (existing candidate, or creation default). */
+  fileName: string;
+  kind: PinFileKind;
+  exists: boolean;
+  /** First writable source in detection priority order. */
+  recommended: boolean;
+}
+
+/** Result of a tool-native local pin (`env_use_local_in`). */
+export interface EnvPinResult {
+  mutation: EnvVersionMutationResult;
+  diff: PinDiff;
+}
+
+/** Session-scoped version pin (ephemeral, Cognia-launched processes only). */
+export interface SessionPin {
+  envType: string;
+  version: string;
+  providerId: string | null;
+  /** Unix epoch milliseconds. */
+  setAt: number;
+}
+
+/** Result action of `env_ensure_installed`. */
+export type EnsureInstalledAction =
+  | 'already'
+  | 'installed'
+  | 'promptRequired'
+  | 'unresolved';
+
+export interface EnsureInstalledResult {
+  envType: string;
+  requestedSpec: string;
+  resolvedVersion: string | null;
+  action: EnsureInstalledAction;
+  message: string | null;
+}
+
+/** Upgrade target selector for `env_upgrade`. */
+export type UpgradeTarget =
+  | { kind: 'matching' }
+  | { kind: 'bump' }
+  | { kind: 'exact'; version: string };
+
+/** Result of the one-shot `env_upgrade` orchestration. */
+export interface EnvUpgradeResult {
+  envType: string;
+  providerId: string;
+  fromVersion: string | null;
+  toVersion: string;
+  /** Whether an install was performed (false = already installed). */
+  installed: boolean;
+  pinDiff: PinDiff | null;
+  globalSwitched: boolean;
+  migrate: EnvMigrateResult | null;
+  cleanup: EnvCleanupResult | null;
+}
+
 export interface EolCycleInfo {
   cycle: string;
   releaseDate: string | null;

@@ -1336,19 +1336,7 @@ pub struct EnvVersionMutationResult {
 }
 
 fn normalize_version_token(raw: &str) -> String {
-    let mut normalized = raw.trim().to_ascii_lowercase();
-    if let Some(stripped) = normalized.strip_prefix('v') {
-        normalized = stripped.to_string();
-    }
-    if normalized.starts_with("go")
-        && normalized[2..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit())
-    {
-        normalized = normalized[2..].to_string();
-    }
-    normalized
+    crate::core::version_resolve::normalize_token(raw)
 }
 
 fn versions_compatible(expected: &str, actual: &str) -> bool {
@@ -1543,30 +1531,32 @@ pub async fn env_detect_all(
     Ok(detected)
 }
 
-#[tauri::command]
-pub async fn env_available_versions(
-    env_type: String,
-    provider_id: Option<String>,
-    force: Option<bool>,
-    registry: State<'_, SharedRegistry>,
-    version_cache: State<'_, SharedVersionCache>,
-    config: State<'_, crate::commands::config::SharedSettings>,
+/// Fetch available versions through both cache layers (in-memory + SQLite).
+/// Shared by `env_available_versions`, `env_resolve_version`, `env_outdated`
+/// and the upgrade/ensure flows so they all hit the same cached path.
+pub(crate) async fn fetch_available_versions_cached(
+    env_type: &str,
+    provider_id: Option<&str>,
+    force: bool,
+    registry: &SharedRegistry,
+    version_cache: &SharedVersionCache,
+    config: &crate::commands::config::SharedSettings,
 ) -> Result<Vec<crate::provider::VersionInfo>, String> {
-    let cache_key = format!("{}:{}", env_type, provider_id.as_deref().unwrap_or(""));
+    let cache_key = format!("{}:{}", env_type, provider_id.unwrap_or(""));
     let metadata_key = format!(
         "env:available:{}:{}",
         env_type,
-        provider_id.as_deref().unwrap_or("auto")
+        provider_id.unwrap_or("auto")
     );
 
     // Layer 1: in-memory VersionCache (fastest, survives within session)
-    if !force.unwrap_or(false) {
+    if !force {
         if let Some(cached) = version_cache.get(&cache_key).await {
             return Ok(cached);
         }
 
         // Layer 2: MetadataCache (SQLite, survives across restarts)
-        if let Ok(mut md_cache) = open_env_metadata_cache(config.inner(), ENV_PROVIDERS_TTL).await {
+        if let Ok(mut md_cache) = open_env_metadata_cache(config, ENV_PROVIDERS_TTL).await {
             if let Ok(Some(cached)) = md_cache
                 .get::<Vec<crate::provider::VersionInfo>>(&metadata_key)
                 .await
@@ -1582,21 +1572,41 @@ pub async fn env_available_versions(
         }
     }
 
-    let manager = EnvironmentManager::new(registry.inner().clone());
+    let manager = EnvironmentManager::new(registry.clone());
     let versions = manager
-        .get_available_versions(&env_type, provider_id.as_deref())
+        .get_available_versions(env_type, provider_id)
         .await
         .map_err(|e| e.to_string())?;
 
     // Write to both cache layers
     version_cache.set(cache_key, versions.clone()).await;
-    if let Ok(mut md_cache) = open_env_metadata_cache(config.inner(), ENV_PROVIDERS_TTL).await {
+    if let Ok(mut md_cache) = open_env_metadata_cache(config, ENV_PROVIDERS_TTL).await {
         let _ = md_cache
             .set_with_ttl(&metadata_key, &versions, ENV_PROVIDERS_TTL)
             .await;
     }
 
     Ok(versions)
+}
+
+#[tauri::command]
+pub async fn env_available_versions(
+    env_type: String,
+    provider_id: Option<String>,
+    force: Option<bool>,
+    registry: State<'_, SharedRegistry>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<Vec<crate::provider::VersionInfo>, String> {
+    fetch_available_versions_cached(
+        &env_type,
+        provider_id.as_deref(),
+        force.unwrap_or(false),
+        registry.inner(),
+        version_cache.inner(),
+        config.inner(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1706,7 +1716,772 @@ pub struct EnvironmentProviderInfo {
     pub description: String,
 }
 
-/// Resolve a version alias (like 'lts', 'latest', 'stable') to an actual version number
+/// Resolve a version spec (alias, named LTS, fuzzy prefix, semver constraint,
+/// exact) against the available-version list. Supersedes `env_resolve_alias`.
+#[tauri::command]
+pub async fn env_resolve_version(
+    env_type: String,
+    spec: String,
+    provider_id: Option<String>,
+    allow_prerelease: Option<bool>,
+    registry: State<'_, SharedRegistry>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<crate::core::version_resolve::ResolvedVersion, String> {
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+    let versions = fetch_available_versions_cached(
+        &env_type,
+        provider_id.as_deref(),
+        false,
+        registry.inner(),
+        version_cache.inner(),
+        config.inner(),
+    )
+    .await?;
+    Ok(crate::core::version_resolve::resolve_spec(
+        &logical_env_type,
+        &spec,
+        &versions,
+        allow_prerelease.unwrap_or(false),
+    ))
+}
+
+/// Shared by `env_outdated` / `env_outdated_all`. When `skip_unused` is set,
+/// environments with neither a detected pin nor installed versions return
+/// `Ok(None)` instead of fetching their available-version list.
+async fn compute_outdated_for_env(
+    env_type: &str,
+    start_path: &str,
+    provider_id: Option<&str>,
+    skip_unused: bool,
+    registry: &SharedRegistry,
+    version_cache: &SharedVersionCache,
+    config: &crate::commands::config::SharedSettings,
+) -> Result<Option<crate::core::outdated::OutdatedReport>, String> {
+    let manager = EnvironmentManager::new(registry.clone());
+    let logical_env_type = EnvironmentManager::logical_env_type(env_type);
+    let (_logical, resolved_provider_id, provider) = manager
+        .resolve_provider(&logical_env_type, provider_id, None)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let sources = enabled_detection_sources_for_env_type(&logical_env_type, config).await;
+    let detected = manager
+        .detect_version_with_sources(
+            &logical_env_type,
+            std::path::Path::new(start_path),
+            &sources,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let installed: Vec<String> = provider
+        .list_installed_versions()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| v.version)
+        .collect();
+
+    if skip_unused && detected.is_none() && installed.is_empty() {
+        return Ok(None);
+    }
+
+    let available = fetch_available_versions_cached(
+        &logical_env_type,
+        provider_id,
+        false,
+        registry,
+        version_cache,
+        config,
+    )
+    .await
+    .unwrap_or_default();
+
+    Ok(Some(crate::core::outdated::compute_outdated(
+        &logical_env_type,
+        &resolved_provider_id,
+        detected.as_ref(),
+        &installed,
+        &available,
+    )))
+}
+
+/// Pin-aware outdated report for one environment (mise `outdated` semantics).
+#[tauri::command]
+pub async fn env_outdated(
+    env_type: String,
+    start_path: String,
+    provider_id: Option<String>,
+    registry: State<'_, SharedRegistry>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<crate::core::outdated::OutdatedReport, String> {
+    compute_outdated_for_env(
+        &env_type,
+        &start_path,
+        provider_id.as_deref(),
+        false,
+        registry.inner(),
+        version_cache.inner(),
+        config.inner(),
+    )
+    .await?
+    .ok_or_else(|| format!("No outdated report available for '{}'", env_type))
+}
+
+/// Pin-aware outdated reports across all environment types. Environments with
+/// neither a project pin nor installed versions are skipped.
+#[tauri::command]
+pub async fn env_outdated_all(
+    start_path: String,
+    registry: State<'_, SharedRegistry>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<Vec<crate::core::outdated::OutdatedReport>, String> {
+    let all_types = crate::provider::SystemEnvironmentType::all();
+    let registry_arc = registry.inner().clone();
+    let version_cache_arc = version_cache.inner().clone();
+    let config_arc = config.inner().clone();
+
+    let mut futures = Vec::with_capacity(all_types.len());
+    for env in &all_types {
+        let env_type = env.env_type().to_string();
+        let path = start_path.clone();
+        let reg = registry_arc.clone();
+        let vc = version_cache_arc.clone();
+        let cfg = config_arc.clone();
+        futures.push(tokio::spawn(async move {
+            let timeout = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                compute_outdated_for_env(&env_type, &path, None, true, &reg, &vc, &cfg),
+            );
+            match timeout.await {
+                Ok(Ok(report)) => report,
+                Ok(Err(_)) | Err(_) => None,
+            }
+        }));
+    }
+
+    let joined = futures::future::join_all(futures).await;
+    let reports: Vec<crate::core::outdated::OutdatedReport> = joined
+        .into_iter()
+        .filter_map(|r| r.ok().flatten())
+        .collect();
+
+    Ok(reports)
+}
+
+/// A detection source that supports format-preserving pin write-back.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WritablePinSource {
+    /// Detection source label (write target identifier).
+    pub source: String,
+    /// File that would be edited (existing candidate, or creation default).
+    pub file_name: String,
+    pub kind: crate::core::pin_writeback::PinFileKind,
+    pub exists: bool,
+    /// First writable source in detection priority order.
+    pub recommended: bool,
+}
+
+/// List detection sources for an environment that support pin write-back in
+/// the given project directory.
+#[tauri::command]
+pub async fn env_writable_pin_sources(
+    env_type: String,
+    project_path: String,
+) -> Result<Vec<WritablePinSource>, String> {
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+    let project_dir = std::path::Path::new(&project_path);
+    let mut sources = Vec::new();
+    for source in crate::core::project_env_detect::default_detection_sources(&logical_env_type) {
+        let Some(target) =
+            crate::core::pin_writeback::source_to_pin_target(&logical_env_type, source)
+        else {
+            continue;
+        };
+        let path = crate::core::pin_writeback::resolve_target_path(project_dir, &target, None);
+        let exists = path.is_file();
+        sources.push(WritablePinSource {
+            source: (*source).to_string(),
+            file_name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| target.file_candidates[0].to_string()),
+            kind: target.kind,
+            exists,
+            recommended: false,
+        });
+    }
+    // Recommend the first existing writable source, else the first writable.
+    if let Some(index) = sources
+        .iter()
+        .position(|s| s.exists)
+        .or(if sources.is_empty() { None } else { Some(0) })
+    {
+        sources[index].recommended = true;
+    }
+    Ok(sources)
+}
+
+/// Render a pin write without touching the file (diff preview).
+#[tauri::command]
+pub async fn env_pin_preview(
+    request: crate::core::pin_writeback::PinWriteRequest,
+) -> Result<crate::core::pin_writeback::PinDiff, String> {
+    crate::core::pin_writeback::preview_pin_update(&request)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Apply a pin write atomically and invalidate environment caches.
+#[tauri::command]
+pub async fn env_pin_writeback(
+    request: crate::core::pin_writeback::PinWriteRequest,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<crate::core::pin_writeback::PinDiff, String> {
+    let diff = crate::core::pin_writeback::apply_pin_update(&request)
+        .await
+        .map_err(|e| e.to_string())?;
+    invalidate_env_caches(config.inner()).await;
+    Ok(diff)
+}
+
+/// Result of a tool-native local pin (`env_use_local_in`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvPinResult {
+    pub mutation: EnvVersionMutationResult,
+    pub diff: crate::core::pin_writeback::PinDiff,
+}
+
+/// Pin a project version into a CHOSEN detection source file (tool-native
+/// pinning). Unlike `env_use_local` (which writes the provider's canonical
+/// version file), this writes the user-selected source and verifies the pin
+/// through detection.
+#[tauri::command]
+pub async fn env_use_local_in(
+    env_type: String,
+    version: String,
+    project_path: String,
+    source: String,
+    registry: State<'_, SharedRegistry>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+) -> Result<EnvPinResult, String> {
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+    let request = crate::core::pin_writeback::PinWriteRequest {
+        env_type: logical_env_type.clone(),
+        source: source.clone(),
+        project_dir: project_path.clone(),
+        file_path: None,
+        new_version: version.clone(),
+    };
+    let diff = crate::core::pin_writeback::apply_pin_update(&request)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Verify through the regular detection pipeline.
+    let manager = EnvironmentManager::new(registry.inner().clone());
+    let sources = enabled_detection_sources_for_env_type(&logical_env_type, config.inner()).await;
+    let detected = manager
+        .detect_version_with_sources(
+            &logical_env_type,
+            std::path::Path::new(&project_path),
+            &sources,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let effective_version = detected.as_ref().map(|d| d.version.clone());
+    let source_type = detected
+        .as_ref()
+        .map(|d| d.source_type.clone())
+        .unwrap_or_else(|| "unknown".to_string());
+    // The chosen source may sit lower in detection priority than another pin
+    // file in the project; surface that instead of claiming success.
+    let success = detected
+        .as_ref()
+        .map(|d| d.source == source && versions_compatible(&diff.new_value, &d.version))
+        .unwrap_or(false);
+    let message = if success {
+        None
+    } else {
+        Some(format!(
+            "Pin written to `{}`, but detection resolves `{}` from `{}` (higher priority)",
+            source,
+            effective_version.as_deref().unwrap_or("none"),
+            detected
+                .as_ref()
+                .map(|d| d.source.clone())
+                .unwrap_or_else(|| "none".to_string()),
+        ))
+    };
+
+    invalidate_env_caches(config.inner()).await;
+
+    Ok(EnvPinResult {
+        mutation: EnvVersionMutationResult {
+            env_type: logical_env_type,
+            operation: "set_local_in".to_string(),
+            requested_version: version,
+            effective_version,
+            source_type,
+            success,
+            status: if success {
+                "verified".to_string()
+            } else {
+                "verification_failed".to_string()
+            },
+            message,
+        },
+        diff,
+    })
+}
+
+/// Set a session-scoped version pin. Session pins only affect processes
+/// launched through Cognia (launch/activate/exec/terminal), live in memory,
+/// and take precedence over project and global pins.
+#[tauri::command]
+pub async fn env_use_session(
+    env_type: String,
+    version: String,
+    provider_id: Option<String>,
+    registry: State<'_, SharedRegistry>,
+    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
+) -> Result<EnvVersionMutationResult, String> {
+    let manager = EnvironmentManager::new(registry.inner().clone());
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+
+    // Verify the pinned version is actually installed; the pin is still set
+    // either way so the frontend can offer an install follow-up.
+    let installed_match = match manager
+        .resolve_provider(&logical_env_type, provider_id.as_deref(), Some(&version))
+        .await
+    {
+        Ok((_logical, _provider_key, provider)) => provider
+            .list_installed_versions()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .any(|v| versions_compatible(&version, &v.version)),
+        Err(_) => false,
+    };
+
+    session.write().await.set(
+        None,
+        crate::core::session_pin::SessionPin {
+            env_type: logical_env_type.clone(),
+            version: version.clone(),
+            provider_id,
+            set_at: chrono::Utc::now().timestamp_millis(),
+        },
+    );
+
+    let message = if installed_match {
+        None
+    } else {
+        Some(format!(
+            "Session pin set, but `{}` does not appear to be installed",
+            version
+        ))
+    };
+    Ok(EnvVersionMutationResult {
+        env_type: logical_env_type,
+        operation: "set_session".to_string(),
+        requested_version: version.clone(),
+        effective_version: Some(version),
+        source_type: "session".to_string(),
+        success: installed_match,
+        status: if installed_match {
+            "verified".to_string()
+        } else {
+            "verification_failed".to_string()
+        },
+        message,
+    })
+}
+
+/// Remove a session-scoped version pin. Returns whether a pin existed.
+#[tauri::command]
+pub async fn env_unset_session(
+    env_type: String,
+    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
+) -> Result<bool, String> {
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+    Ok(session.write().await.remove(None, &logical_env_type))
+}
+
+/// List all active session pins.
+#[tauri::command]
+pub async fn env_list_session_pins(
+    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
+) -> Result<Vec<crate::core::session_pin::SessionPin>, String> {
+    Ok(session.read().await.list(None))
+}
+
+/// Result of an ensure-installed check/install.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnsureInstalledResult {
+    pub env_type: String,
+    pub requested_spec: String,
+    pub resolved_version: Option<String>,
+    /// `already` | `installed` | `promptRequired` | `unresolved`
+    pub action: String,
+    pub message: Option<String>,
+}
+
+/// Resolve a spec and make sure the matching version is installed. When the
+/// version is missing, behavior depends on `env_management.auto_install_missing`:
+/// silent install (reusing the full `env_install` progress pipeline) or a
+/// `promptRequired` result for the frontend to surface a one-click install.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn env_ensure_installed(
+    env_type: String,
+    spec: String,
+    provider_id: Option<String>,
+    force_install: Option<bool>,
+    registry: State<'_, SharedRegistry>,
+    tokens: State<'_, CancellationTokens>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+    app: AppHandle,
+) -> Result<EnsureInstalledResult, String> {
+    let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
+
+    let available = fetch_available_versions_cached(
+        &logical_env_type,
+        provider_id.as_deref(),
+        false,
+        registry.inner(),
+        version_cache.inner(),
+        config.inner(),
+    )
+    .await
+    .unwrap_or_default();
+    let resolved =
+        crate::core::version_resolve::resolve_spec(&logical_env_type, &spec, &available, false);
+    let Some(version) = resolved.version else {
+        return Ok(EnsureInstalledResult {
+            env_type: logical_env_type,
+            requested_spec: spec,
+            resolved_version: None,
+            action: "unresolved".to_string(),
+            message: resolved.message,
+        });
+    };
+
+    let manager = EnvironmentManager::new(registry.inner().clone());
+    let (_logical, _provider_key, provider) = manager
+        .resolve_provider(&logical_env_type, provider_id.as_deref(), Some(&version))
+        .await
+        .map_err(|e| e.to_string())?;
+    let already_installed = provider
+        .list_installed_versions()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .any(|v| versions_compatible(&version, &v.version));
+    if already_installed {
+        return Ok(EnsureInstalledResult {
+            env_type: logical_env_type,
+            requested_spec: spec,
+            resolved_version: Some(version),
+            action: "already".to_string(),
+            message: None,
+        });
+    }
+
+    let auto_install = config.read().await.env_management.auto_install_missing;
+    if !auto_install && !force_install.unwrap_or(false) {
+        return Ok(EnsureInstalledResult {
+            env_type: logical_env_type,
+            requested_spec: spec,
+            resolved_version: Some(version),
+            action: "promptRequired".to_string(),
+            message: Some("Version is not installed; auto-install is disabled".to_string()),
+        });
+    }
+
+    // Reuse the full install pipeline (progress events, cancellation, caches).
+    env_install(
+        logical_env_type.clone(),
+        version.clone(),
+        provider_id,
+        registry.clone(),
+        tokens.clone(),
+        config.clone(),
+        app,
+    )
+    .await?;
+
+    Ok(EnsureInstalledResult {
+        env_type: logical_env_type,
+        requested_spec: spec,
+        resolved_version: Some(version),
+        action: "installed".to_string(),
+        message: None,
+    })
+}
+
+/// Ensure every project-pinned environment under `start_path` has its pinned
+/// version installed. Global-fallback detections are skipped (nothing pinned).
+/// Installs run sequentially to avoid parallel download storms.
+#[tauri::command]
+pub async fn env_ensure_all_installed(
+    start_path: String,
+    registry: State<'_, SharedRegistry>,
+    tokens: State<'_, CancellationTokens>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+    app: AppHandle,
+) -> Result<Vec<EnsureInstalledResult>, String> {
+    let all_types = crate::provider::SystemEnvironmentType::all();
+    let manager = EnvironmentManager::new(registry.inner().clone());
+
+    // Collect project pins first (cheap), then ensure sequentially.
+    let mut pinned: Vec<(String, String)> = Vec::new();
+    for env in &all_types {
+        let env_type = env.env_type();
+        let logical = EnvironmentManager::logical_env_type(env_type);
+        let sources = enabled_detection_sources_for_env_type(&logical, config.inner()).await;
+        if let Ok(Some(detected)) = manager
+            .detect_version_with_sources(&logical, std::path::Path::new(&start_path), &sources)
+            .await
+        {
+            if detected.source_type != "global" {
+                pinned.push((logical, detected.version));
+            }
+        }
+    }
+
+    let mut results = Vec::with_capacity(pinned.len());
+    for (logical, spec) in pinned {
+        match env_ensure_installed(
+            logical.clone(),
+            spec.clone(),
+            None,
+            None,
+            registry.clone(),
+            tokens.clone(),
+            version_cache.clone(),
+            config.clone(),
+            app.clone(),
+        )
+        .await
+        {
+            Ok(result) => results.push(result),
+            Err(e) => results.push(EnsureInstalledResult {
+                env_type: logical,
+                requested_spec: spec,
+                resolved_version: None,
+                action: "unresolved".to_string(),
+                message: Some(e),
+            }),
+        }
+    }
+    Ok(results)
+}
+
+/// Upgrade target selector for `env_upgrade`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "version")]
+pub enum UpgradeTarget {
+    /// Newest version within the pin precision (mise `upgrade`).
+    Matching,
+    /// Absolute latest stable (mise `upgrade --bump`).
+    Bump,
+    /// Explicit version.
+    Exact(String),
+}
+
+/// Result of a one-shot upgrade orchestration.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvUpgradeResult {
+    pub env_type: String,
+    pub provider_id: String,
+    pub from_version: Option<String>,
+    pub to_version: String,
+    /// Whether an install was performed (false = already installed).
+    pub installed: bool,
+    pub pin_diff: Option<crate::core::pin_writeback::PinDiff>,
+    pub global_switched: bool,
+    pub migrate: Option<EnvMigrateResult>,
+    pub cleanup: Option<EnvCleanupResult>,
+}
+
+/// One-shot upgrade orchestration: resolve target -> install if missing ->
+/// write the pin back (or switch the global version for global pins) ->
+/// optionally migrate packages and clean up the old version.
+///
+/// The interactive UI drives these steps individually through the
+/// fine-grained commands; this composite exists for silent auto-upgrade
+/// flows and future CLI integration.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn env_upgrade(
+    env_type: String,
+    start_path: String,
+    target: UpgradeTarget,
+    provider_id: Option<String>,
+    write_back: Option<bool>,
+    migrate_packages: Option<bool>,
+    cleanup_old: Option<bool>,
+    registry: State<'_, SharedRegistry>,
+    tokens: State<'_, CancellationTokens>,
+    version_cache: State<'_, SharedVersionCache>,
+    config: State<'_, crate::commands::config::SharedSettings>,
+    app: AppHandle,
+) -> Result<EnvUpgradeResult, String> {
+    let report = compute_outdated_for_env(
+        &env_type,
+        &start_path,
+        provider_id.as_deref(),
+        false,
+        registry.inner(),
+        version_cache.inner(),
+        config.inner(),
+    )
+    .await?
+    .ok_or_else(|| format!("No outdated report available for '{}'", env_type))?;
+
+    let to_version = match &target {
+        UpgradeTarget::Matching => report.newest_matching.clone(),
+        UpgradeTarget::Bump => report.absolute_latest.clone(),
+        UpgradeTarget::Exact(version) => Some(version.clone()),
+    }
+    .ok_or_else(|| "No upgrade target version available".to_string())?;
+    let from_version = report.current_resolved.clone();
+
+    // 1. Install if missing (explicit user action: bypass the auto gate).
+    let ensure = env_ensure_installed(
+        report.env_type.clone(),
+        to_version.clone(),
+        provider_id.clone(),
+        Some(true),
+        registry.clone(),
+        tokens.clone(),
+        version_cache.clone(),
+        config.clone(),
+        app.clone(),
+    )
+    .await?;
+    let installed = ensure.action == "installed";
+
+    // 2. Pin update: global pins switch the provider's global version; file
+    //    pins are written back format-preserving.
+    let should_write_back =
+        write_back.unwrap_or(config.read().await.env_management.auto_writeback_on_upgrade);
+    let mut pin_diff = None;
+    let mut global_switched = false;
+    match report.pin_source_type.as_deref() {
+        Some("global") | None => {
+            let manager = EnvironmentManager::new(registry.inner().clone());
+            manager
+                .set_global_version(&report.env_type, &to_version, provider_id.as_deref())
+                .await
+                .map_err(|e| e.to_string())?;
+            global_switched = true;
+        }
+        Some(_) if should_write_back => {
+            if let (Some(source), Some(source_path)) =
+                (report.pin_source.clone(), report.pin_source_path.clone())
+            {
+                let project_dir = std::path::Path::new(&source_path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|| start_path.clone());
+                let request = crate::core::pin_writeback::PinWriteRequest {
+                    env_type: report.env_type.clone(),
+                    source,
+                    project_dir,
+                    file_path: Some(source_path),
+                    new_version: to_version.clone(),
+                };
+                pin_diff = Some(
+                    crate::core::pin_writeback::apply_pin_update(&request)
+                        .await
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+        }
+        Some(_) => {}
+    }
+
+    // 3. Optional package migration (all global packages of the old version).
+    let mut migrate = None;
+    if migrate_packages.unwrap_or(false) {
+        if let Some(from) = &from_version {
+            let packages = env_list_global_packages(
+                report.env_type.clone(),
+                from.clone(),
+                provider_id.clone(),
+                registry.clone(),
+            )
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>();
+            if !packages.is_empty() {
+                migrate = Some(
+                    env_migrate_packages(
+                        report.env_type.clone(),
+                        from.clone(),
+                        to_version.clone(),
+                        packages,
+                        provider_id.clone(),
+                        registry.clone(),
+                        config.clone(),
+                        app.clone(),
+                    )
+                    .await?,
+                );
+            }
+        }
+    }
+
+    // 4. Optional cleanup of the old version (refuses the active version).
+    let mut cleanup = None;
+    if cleanup_old.unwrap_or(false) {
+        if let Some(from) = &from_version {
+            if from != &to_version {
+                cleanup = Some(
+                    env_cleanup_versions(
+                        report.env_type.clone(),
+                        vec![from.clone()],
+                        registry.clone(),
+                        config.clone(),
+                    )
+                    .await?,
+                );
+            }
+        }
+    }
+
+    invalidate_env_caches(config.inner()).await;
+
+    Ok(EnvUpgradeResult {
+        env_type: report.env_type,
+        provider_id: report.provider_id,
+        from_version,
+        to_version,
+        installed,
+        pin_diff,
+        global_switched,
+        migrate,
+        cleanup,
+    })
+}
+
+/// Resolve a version alias (like 'lts', 'latest', 'stable') to an actual version number.
+///
+/// Deprecated: superseded by `env_resolve_version`, which adds named LTS,
+/// segment-correct fuzzy prefixes, and semver constraints. Kept for
+/// backward compatibility with existing frontend call sites.
 #[tauri::command]
 pub async fn env_resolve_alias(
     env_type: String,

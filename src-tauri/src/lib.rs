@@ -669,6 +669,8 @@ pub fn run() {
         .manage(Arc::new(RwLock::new(Settings::default())) as SharedSettings)
         .manage(Arc::new(RwLock::new(secrets::SecretVault::default())) as SharedSecretVault)
         .manage(Arc::new(RwLock::new(HashMap::new())) as CancellationTokens)
+        .manage(Arc::new(RwLock::new(core::session_pin::SessionPinStore::default()))
+            as core::session_pin::SharedSessionPinStore)
         .manage(Arc::new(RwLock::new(TrayState::default())) as SharedTrayState)
         .manage(Arc::new(RwLock::new(CustomDetectionManager::new(
             std::path::Path::new(""),
@@ -690,6 +692,19 @@ pub fn run() {
             commands::environment::env_available_versions,
             commands::environment::env_list_providers,
             commands::environment::env_resolve_alias,
+            commands::environment::env_resolve_version,
+            commands::environment::env_outdated,
+            commands::environment::env_outdated_all,
+            commands::environment::env_writable_pin_sources,
+            commands::environment::env_pin_preview,
+            commands::environment::env_pin_writeback,
+            commands::environment::env_use_local_in,
+            commands::environment::env_use_session,
+            commands::environment::env_unset_session,
+            commands::environment::env_list_session_pins,
+            commands::environment::env_ensure_installed,
+            commands::environment::env_ensure_all_installed,
+            commands::environment::env_upgrade,
             commands::environment::env_install_cancel,
             commands::environment::env_save_settings,
             commands::environment::env_load_settings,
