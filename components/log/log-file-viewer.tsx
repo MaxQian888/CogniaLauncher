@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -744,14 +744,18 @@ export function LogFileViewer({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(96vw,72rem)] max-w-5xl max-h-[85dvh] min-h-0 overflow-hidden p-0 gap-0 flex flex-col">
-        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
-          <DialogTitle>{t("logs.fileViewerTitle")}</DialogTitle>
-          <DialogDescription className="font-mono text-xs">
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-5xl xl:max-w-6xl"
+        data-testid="log-file-viewer-sheet"
+      >
+        <SheetHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+          <SheetTitle>{t("logs.fileViewerTitle")}</SheetTitle>
+          <SheetDescription className="font-mono text-xs">
             {fileName}
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
         <div
           data-testid="log-file-viewer-body"
@@ -963,7 +967,7 @@ export function LogFileViewer({
             </ScrollArea>
           </section>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

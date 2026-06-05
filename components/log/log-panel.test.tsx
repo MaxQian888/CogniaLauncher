@@ -169,9 +169,11 @@ describe("LogPanel", () => {
 
       render(<LogPanel />);
 
-      expect(screen.getByText("INF")).toBeInTheDocument();
-      expect(screen.getByText("WRN")).toBeInTheDocument();
-      expect(screen.getByText("ERR")).toBeInTheDocument();
+      // Level labels appear in the level toggle bar AND on entry badges,
+      // so look up at least one occurrence of each level label.
+      expect(screen.getAllByText("INF").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("WRN").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("ERR").length).toBeGreaterThan(0);
     });
 
     it("shows target when provided", () => {

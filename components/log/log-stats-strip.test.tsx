@@ -11,9 +11,9 @@ jest.mock("@/components/providers/locale-provider", () => ({
   useLocale: () => ({
     t: (key: string) => {
       const map: Record<string, string> = {
-        "logs.showDetails": "Show details",
-        "logs.hideDetails": "Hide details",
-        "logs.overviewRecentActionTitle": "Latest workspace action",
+        "logs.kpiStrip.viewDetails": "View details",
+        "logs.kpiStrip.attention": "Attention",
+        "logs.kpiStrip.latestAction": "Latest action",
       };
       return map[key] ?? key;
     },
@@ -47,7 +47,7 @@ const latestAction: LogsWorkspaceActionSummary = {
 };
 
 describe("LogStatsStrip", () => {
-  it("renders 4 metrics", () => {
+  it("renders 4 metrics inline", () => {
     render(
       <LogStatsStrip
         metrics={metrics}
@@ -62,6 +62,7 @@ describe("LogStatsStrip", () => {
     expect(screen.getByText("Storage")).toBeInTheDocument();
     expect(screen.getByText("Context")).toBeInTheDocument();
     expect(screen.getByText("Session")).toBeInTheDocument();
+    expect(screen.getByTestId("logs-stats-strip")).toBeInTheDocument();
   });
 
   it("renders skeleton placeholders when loading", () => {
@@ -75,9 +76,13 @@ describe("LogStatsStrip", () => {
     );
 
     expect(screen.queryByText("Runtime")).not.toBeInTheDocument();
+    expect(screen.getByTestId("logs-stats-strip")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
   });
 
-  it("shows collapsible details when attention items present", async () => {
+  it("shows popover with attention items when triggered", async () => {
     const user = userEvent.setup();
     render(
       <LogStatsStrip
@@ -88,17 +93,22 @@ describe("LogStatsStrip", () => {
       />,
     );
 
-    expect(screen.getByText("Show details")).toBeInTheDocument();
-    // Collapsible content is hidden initially
-    expect(screen.queryByText("Backend bridge needs attention")).not.toBeInTheDocument();
+    const trigger = screen.getByTestId("logs-stats-details-trigger");
+    expect(trigger).toBeInTheDocument();
+    // Attention card not visible before opening popover
+    expect(
+      screen.queryByText("Backend bridge needs attention"),
+    ).not.toBeInTheDocument();
 
-    await user.click(screen.getByText("Show details"));
+    await user.click(trigger);
 
-    expect(screen.getByText("Backend bridge needs attention")).toBeInTheDocument();
-    expect(screen.getByText("Hide details")).toBeInTheDocument();
+    expect(
+      screen.getByText("Backend bridge needs attention"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Attention")).toBeInTheDocument();
   });
 
-  it("shows latest action summary in collapsible", async () => {
+  it("shows latest action summary inside popover", async () => {
     const user = userEvent.setup();
     render(
       <LogStatsStrip
@@ -109,14 +119,14 @@ describe("LogStatsStrip", () => {
       />,
     );
 
-    await user.click(screen.getByText("Show details"));
+    await user.click(screen.getByTestId("logs-stats-details-trigger"));
 
-    expect(screen.getByText("Latest workspace action")).toBeInTheDocument();
+    expect(screen.getByText("Latest action")).toBeInTheDocument();
     expect(screen.getByText("Partial success")).toBeInTheDocument();
     expect(screen.getByText("Latest delete action")).toBeInTheDocument();
   });
 
-  it("hides details toggle when no attention or action", () => {
+  it("hides details trigger when no attention or action", () => {
     render(
       <LogStatsStrip
         metrics={metrics}
@@ -126,6 +136,25 @@ describe("LogStatsStrip", () => {
       />,
     );
 
-    expect(screen.queryByText("Show details")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("logs-stats-details-trigger"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("propagates tone to metric elements", () => {
+    const metricsWithTone: LogsWorkspaceOverviewMetric[] = [
+      ...metrics.slice(0, 3),
+      { id: "session", label: "Session", value: "Locked", tone: "danger" },
+    ];
+    render(
+      <LogStatsStrip
+        metrics={metricsWithTone}
+        attention={[]}
+        latestAction={null}
+        loading={false}
+      />,
+    );
+    const dangerMetric = screen.getByTestId("logs-stats-metric-session");
+    expect(dangerMetric).toHaveAttribute("data-tone", "danger");
   });
 });

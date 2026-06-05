@@ -75,6 +75,7 @@ interface LogState {
   drawerOpen: boolean;
   logFiles: LogFileInfo[];
   selectedLogFile: string | null;
+  selectedEntryId: string | null;
   filterPresets: LogFilterPreset[];
   bookmarkedIds: string[];
   showBookmarksOnly: boolean;
@@ -100,6 +101,9 @@ interface LogState {
   toggleDrawer: () => void;
   setLogFiles: (files: LogFileInfo[]) => void;
   setSelectedLogFile: (fileName: string | null) => void;
+  setSelectedEntryId: (id: string | null) => void;
+  clearSelectedEntry: () => void;
+  selectAdjacentEntry: (direction: "prev" | "next") => void;
   saveFilterPreset: (name: string, scope: LogPresetScope, filter: LogFilter) => string;
   deleteFilterPreset: (id: string) => void;
   getFilterPresets: (scope: LogPresetScope) => LogFilterPreset[];
@@ -158,6 +162,7 @@ export const useLogStore = create<LogState>()(
       drawerOpen: false,
       logFiles: [],
       selectedLogFile: null,
+      selectedEntryId: null,
       filterPresets: [],
       bookmarkedIds: [],
       showBookmarksOnly: false,
@@ -178,7 +183,14 @@ export const useLogStore = create<LogState>()(
           const nextBookmarks = state.bookmarkedIds.includes(removed.id)
             ? state.bookmarkedIds.filter((id) => id !== removed.id)
             : state.bookmarkedIds;
-          return { logs: nextLogs, _logCounts: counts, bookmarkedIds: nextBookmarks };
+          const nextSelectedEntryId =
+            state.selectedEntryId === removed.id ? null : state.selectedEntryId;
+          return {
+            logs: nextLogs,
+            _logCounts: counts,
+            bookmarkedIds: nextBookmarks,
+            selectedEntryId: nextSelectedEntryId,
+          };
         }
         return { logs: [...state.logs, newLog], _logCounts: counts };
       }),
@@ -190,10 +202,25 @@ export const useLogStore = create<LogState>()(
         const trimmed = allLogs.slice(-state.maxLogs);
         const counts = buildLogCounts(trimmed);
         const bookmarkedIds = trimBookmarkedIds(trimmed, state.bookmarkedIds);
-        return { logs: trimmed, _logCounts: counts, bookmarkedIds };
+        const existingIds = new Set(trimmed.map((log) => log.id));
+        const selectedEntryId =
+          state.selectedEntryId && !existingIds.has(state.selectedEntryId)
+            ? null
+            : state.selectedEntryId;
+        return {
+          logs: trimmed,
+          _logCounts: counts,
+          bookmarkedIds,
+          selectedEntryId,
+        };
       }),
 
-      clearLogs: () => set({ logs: [], bookmarkedIds: [], _logCounts: { ...EMPTY_LOG_COUNTS } }),
+      clearLogs: () => set({
+        logs: [],
+        bookmarkedIds: [],
+        _logCounts: { ...EMPTY_LOG_COUNTS },
+        selectedEntryId: null,
+      }),
 
       setFilter: (filter) => set((state) => ({
         filter: { ...state.filter, ...filter },
@@ -254,6 +281,24 @@ export const useLogStore = create<LogState>()(
 
       setLogFiles: (logFiles) => set({ logFiles }),
       setSelectedLogFile: (selectedLogFile) => set({ selectedLogFile }),
+      setSelectedEntryId: (selectedEntryId) => set({ selectedEntryId }),
+      clearSelectedEntry: () => set({ selectedEntryId: null }),
+      selectAdjacentEntry: (direction) => set((state) => {
+        const filtered = state.getFilteredLogs();
+        if (filtered.length === 0) return state;
+        const currentIndex = state.selectedEntryId
+          ? filtered.findIndex((entry) => entry.id === state.selectedEntryId)
+          : -1;
+        let nextIndex: number;
+        if (currentIndex === -1) {
+          nextIndex = direction === "next" ? 0 : filtered.length - 1;
+        } else {
+          nextIndex = direction === "next"
+            ? Math.min(filtered.length - 1, currentIndex + 1)
+            : Math.max(0, currentIndex - 1);
+        }
+        return { selectedEntryId: filtered[nextIndex].id };
+      }),
       saveFilterPreset: (name, scope, filter) => {
         const normalizedName = name.trim();
         const targetName = normalizedName || `Preset ${Date.now()}`;

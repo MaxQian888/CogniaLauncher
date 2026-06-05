@@ -446,6 +446,9 @@ describe("LogFileViewer", () => {
     setViewportMetrics(getViewerViewport(), { clientHeight: 120, scrollTop: 88 });
     await user.click(screen.getByRole("button", { name: /advanced/i }));
     await user.click(screen.getByRole("switch", { name: "Regex" }));
+    // Close the advanced filter sheet so subsequent toolbar clicks are not
+    // blocked by the modal overlay.
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Refresh" }));
 
     await waitFor(() => expect(mockQueryLogFile).toHaveBeenCalledTimes(3));
@@ -631,7 +634,9 @@ describe("LogFileViewer", () => {
 
     await waitFor(() => expect(screen.getByText("3 entries")).toBeInTheDocument());
 
-    const dialog = screen.getByRole("dialog");
+    // The viewer is now rendered via a Sheet (right-side drawer) instead of a
+    // centered Dialog. Both roles map to role="dialog" via Radix.
+    const dialog = screen.getByTestId("log-file-viewer-sheet");
     const statusRegion = screen.getByRole("status");
     const contentRegion = screen.getByRole("region", { name: "Log File Viewer: app.log" });
     const actionGroup = screen.getByRole("group", {
@@ -639,9 +644,8 @@ describe("LogFileViewer", () => {
     });
     const searchInput = screen.getByPlaceholderText("Search logs...");
 
-    expect(dialog).toHaveClass("max-w-5xl");
-    expect(dialog).toHaveClass("max-h-[85dvh]");
-    expect(dialog).toHaveClass("overflow-hidden");
+    // Width classes are responsive — match the largest-screen ceiling.
+    expect(dialog.className).toMatch(/max-w-6xl|max-w-5xl|max-w-3xl/);
     expect(statusRegion).toHaveAttribute("aria-live", "polite");
     expect(statusRegion).toHaveTextContent("3 entries");
     expect(actionGroup).toBeInTheDocument();

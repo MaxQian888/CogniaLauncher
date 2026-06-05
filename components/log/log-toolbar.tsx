@@ -1,56 +1,24 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-  DropdownMenuLabel,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
-  TooltipTrigger,
   TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Toggle } from "@/components/ui/toggle";
-import { ToolbarCluster, ToolbarRow, denseToolbarControl } from "@/components/ui/toolbar";
+import { ToolbarRow } from "@/components/ui/toolbar";
+import { LogLevelToggleBar } from "./toolbar/log-level-toggle-bar";
+import { LogAdvancedFilterSheet } from "./toolbar/log-advanced-filter-sheet";
+import { LogExportMenu } from "./toolbar/log-export-menu";
+import { LogRealtimeControls } from "./toolbar/log-realtime-controls";
 import { useLogStore } from "@/lib/stores/log";
 import { useLogs } from "@/hooks/logs/use-logs";
-import { ALL_LEVELS, LEVEL_COLORS, LEVEL_STYLES, KNOWN_TARGETS } from "@/lib/constants/log";
-import { formatDateTimeInput, parseDateTimeInput } from "@/lib/log";
 import { useLocale } from "@/components/providers/locale-provider";
-import {
-  Search,
-  Filter,
-  Trash2,
-  Download,
-  Pause,
-  Play,
-  ArrowDownToLine,
-  X,
-} from "lucide-react";
+import { Filter, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LogFilter, LogLevel, LogPresetScope } from "@/types/log";
 
 interface LogToolbarProps {
@@ -65,18 +33,14 @@ interface LogToolbarProps {
   onSearchChange?: (search: string) => void;
   onToggleLevel?: (level: LogLevel) => void;
   onFilterChange?: (filter: Partial<LogFilter>) => void;
-  onTimeRangeChange?: (startTime: number | null, endTime: number | null) => void;
+  onTimeRangeChange?: (
+    startTime: number | null,
+    endTime: number | null,
+  ) => void;
   showBookmarksOnly?: boolean;
   onShowBookmarksOnlyChange?: (show: boolean) => void;
   showBookmarksToggle?: boolean;
 }
-
-type TimeRangePreset = "all" | "1h" | "24h" | "7d" | "custom";
-
-const PRESET_ORDER: TimeRangePreset[] = ["all", "1h", "24h", "7d", "custom"];
-const MIN_SCAN_LINES = 1_000;
-const MAX_SCAN_LINES = 200_000;
-const SCAN_LINE_PRESETS = [5_000, 20_000, 50_000] as const;
 
 export function LogToolbar({
   onExport,
@@ -117,33 +81,24 @@ export function LogToolbar({
     getFilterPresets,
   } = useLogStore();
   const { exportLogs } = useLogs();
+
   const filter = filterState ?? storeFilter;
   const setSearch = onSearchChange ?? setStoreSearch;
   const toggleLevel = onToggleLevel ?? toggleStoreLevel;
   const setFilter = onFilterChange ?? setStoreFilter;
   const setTimeRange = onTimeRangeChange ?? setStoreTimeRange;
   const activeShowBookmarksOnly = showBookmarksOnly ?? storeShowBookmarksOnly;
-  const setShowBookmarksOnly = onShowBookmarksOnlyChange ?? setStoreShowBookmarksOnly;
+  const setShowBookmarksOnly =
+    onShowBookmarksOnlyChange ?? setStoreShowBookmarksOnly;
 
   const stats = getLogStats();
-  const [timeRangePreset, setTimeRangePreset] = useState<TimeRangePreset>(
-    () => {
-      if (filter.startTime || filter.endTime) return "custom";
-      return "all";
-    },
-  );
-  const [customStart, setCustomStart] = useState(() =>
-    formatDateTimeInput(filter.startTime),
-  );
-  const [customEnd, setCustomEnd] = useState(() =>
-    formatDateTimeInput(filter.endTime),
-  );
+  const scopedPresets = getFilterPresets(presetScope);
+
   const [localSearch, setLocalSearch] = useState<string | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string>("none");
   const searchValue = localSearch ?? filter.search;
-  const scopedPresets = getFilterPresets(presetScope);
 
   const handleSearchChange = useCallback(
     (value: string) => {
@@ -159,28 +114,31 @@ export function LogToolbar({
     [setSearch],
   );
 
-  useEffect(() => () => {
-    if (searchDebounceRef.current) {
-      clearTimeout(searchDebounceRef.current);
-    }
-  }, []);
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+    },
+    [],
+  );
 
-  const activeFiltersCount =
-    (filter.startTime || filter.endTime ? 1 : 0) +
-    (filter.useRegex ? 1 : 0) +
-    (filter.target ? 1 : 0) +
-    (filter.maxScanLines ? 1 : 0) +
-    (showBookmarksToggle && activeShowBookmarksOnly ? 1 : 0);
-
-  const timeRangeOptions = useMemo(
-    () => ({
-      all: t("logs.timeRangeAll"),
-      "1h": t("logs.timeRangeLastHour"),
-      "24h": t("logs.timeRangeLast24Hours"),
-      "7d": t("logs.timeRangeLast7Days"),
-      custom: t("logs.timeRangeCustom"),
-    }),
-    [t],
+  const activeFiltersCount = useMemo(
+    () =>
+      (filter.startTime || filter.endTime ? 1 : 0) +
+      (filter.useRegex ? 1 : 0) +
+      (filter.target ? 1 : 0) +
+      (filter.maxScanLines ? 1 : 0) +
+      (showBookmarksToggle && activeShowBookmarksOnly ? 1 : 0),
+    [
+      activeShowBookmarksOnly,
+      filter.endTime,
+      filter.maxScanLines,
+      filter.startTime,
+      filter.target,
+      filter.useRegex,
+      showBookmarksToggle,
+    ],
   );
 
   const handleExport = useCallback(
@@ -191,7 +149,7 @@ export function LogToolbar({
       }
       exportLogs(format);
     },
-    [onExport, exportLogs],
+    [exportLogs, onExport],
   );
 
   const handleDiagnosticExport = useCallback(() => {
@@ -202,88 +160,7 @@ export function LogToolbar({
     handleExport("json");
   }, [handleExport, onDiagnosticExport]);
 
-  const handlePresetChange = useCallback(
-    (value: string) => {
-      if (!PRESET_ORDER.includes(value as TimeRangePreset)) return;
-      const preset = value as TimeRangePreset;
-      setTimeRangePreset(preset);
-      const now = Date.now();
-
-      if (preset === "all") {
-        setTimeRange(null, null);
-        return;
-      }
-
-      if (preset === "1h") {
-        setTimeRange(now - 60 * 60 * 1000, now);
-        return;
-      }
-
-      if (preset === "24h") {
-        setTimeRange(now - 24 * 60 * 60 * 1000, now);
-        return;
-      }
-
-      if (preset === "7d") {
-        setTimeRange(now - 7 * 24 * 60 * 60 * 1000, now);
-        return;
-      }
-
-      setCustomStart(formatDateTimeInput(filter.startTime));
-      setCustomEnd(formatDateTimeInput(filter.endTime));
-    },
-    [filter.endTime, filter.startTime, setTimeRange],
-  );
-
-  const handleCustomStartChange = useCallback(
-    (value: string) => {
-      setCustomStart(value);
-      setTimeRange(parseDateTimeInput(value), parseDateTimeInput(customEnd));
-    },
-    [customEnd, setTimeRange],
-  );
-
-  const handleCustomEndChange = useCallback(
-    (value: string) => {
-      setCustomEnd(value);
-      setTimeRange(parseDateTimeInput(customStart), parseDateTimeInput(value));
-    },
-    [customStart, setTimeRange],
-  );
-
-  const handleRegexToggle = useCallback(
-    (checked: boolean) => {
-      setFilter({ useRegex: checked });
-    },
-    [setFilter],
-  );
-
-  const handleMaxLogsChange = useCallback(
-    (value: string) => {
-      const parsed = Number.parseInt(value, 10);
-      if (!Number.isNaN(parsed)) {
-        setMaxLogs(Math.max(100, parsed));
-      }
-    },
-    [setMaxLogs],
-  );
-
-  const handleMaxScanLinesChange = useCallback(
-    (value: string) => {
-      if (!value.trim()) {
-        setFilter({ maxScanLines: null });
-        return;
-      }
-      const parsed = Number.parseInt(value, 10);
-      if (!Number.isNaN(parsed)) {
-        const clamped = Math.min(MAX_SCAN_LINES, Math.max(MIN_SCAN_LINES, parsed));
-        setFilter({ maxScanLines: clamped });
-      }
-    },
-    [setFilter],
-  );
-
-  const applyFilterPreset = useCallback(
+  const handleApplyPreset = useCallback(
     (presetId: string) => {
       if (presetId === "none") {
         setActivePresetId("none");
@@ -294,7 +171,6 @@ export function LogToolbar({
         setActivePresetId("none");
         return;
       }
-
       setLocalSearch(null);
       setSearch(preset.filter.search ?? "");
       setFilter({
@@ -306,11 +182,6 @@ export function LogToolbar({
       setTimeRange(
         preset.filter.startTime ?? null,
         preset.filter.endTime ?? null,
-      );
-      setCustomStart(formatDateTimeInput(preset.filter.startTime));
-      setCustomEnd(formatDateTimeInput(preset.filter.endTime));
-      setTimeRangePreset(
-        preset.filter.startTime || preset.filter.endTime ? "custom" : "all",
       );
       setActivePresetId(presetId);
     },
@@ -342,34 +213,37 @@ export function LogToolbar({
   }, [activePresetId, deleteFilterPreset]);
 
   return (
-    <Collapsible open={showAdvanced} onOpenChange={setShowAdvanced}>
-      <section
-        className="flex flex-col gap-3 border-b bg-background/95 p-3 sm:p-4 backdrop-blur supports-backdrop-filter:bg-background/60"
-        aria-label={t("logs.filter")}
-        data-testid="log-toolbar-shell"
-      >
-      {/* Primary row - Search and main actions */}
+    <section
+      className="flex flex-col gap-2 border-b bg-background/95 p-2 backdrop-blur supports-backdrop-filter:bg-background/60 sm:gap-3 sm:p-3"
+      aria-label={t("logs.filter")}
+      data-testid="log-toolbar-shell"
+    >
       <ToolbarRow
         role="group"
         aria-label="Primary log controls"
         data-testid="log-toolbar-primary-row"
+        className="gap-2"
       >
-        {/* Search input */}
-        <div className="relative min-w-0 flex-1 basis-full sm:basis-auto" role="search">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+        {/* Search */}
+        <div
+          className="relative min-w-0 flex-1 basis-full sm:basis-auto"
+          role="search"
+        >
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
             placeholder={t("logs.searchPlaceholder")}
             value={searchValue}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className={`pl-9 pr-8 ${denseToolbarControl.input}`}
+            onChange={(event) => handleSearchChange(event.target.value)}
+            className="h-8 pl-9 pr-8 text-sm"
             aria-label={t("logs.searchPlaceholder")}
+            data-testid="log-toolbar-search"
           />
           {searchValue && (
             <Button
               variant="ghost"
               size="icon"
-              className={`absolute right-1.5 top-1/2 -translate-y-1/2 ${denseToolbarControl.iconButtonInset}`}
+              className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2"
               onClick={() => {
                 if (searchDebounceRef.current) {
                   clearTimeout(searchDebounceRef.current);
@@ -379,461 +253,107 @@ export function LogToolbar({
               }}
               aria-label={t("logs.clearSearch")}
             >
-              <X className="h-4 w-4 text-muted-foreground" />
+              <X className="h-3.5 w-3.5 text-muted-foreground" />
             </Button>
           )}
         </div>
 
-        <ToolbarCluster compact>
-          {/* Level filter dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className={`${denseToolbarControl.button} gap-1.5 shrink-0`}
-              >
-                <Filter className="h-4 w-4" />
-                <span className="hidden sm:inline">{t("logs.filter")}</span>
-                {filter.levels.length < ALL_LEVELS.length && (
-                  <Badge className="ml-0.5 h-5 w-5 p-0 text-[10px]">
-                    {filter.levels.length}
-                  </Badge>
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuLabel className="text-xs font-medium">
-                {t("logs.logLevels")}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {ALL_LEVELS.map((level) => (
-                <DropdownMenuCheckboxItem
-                  key={level}
-                  checked={filter.levels.includes(level)}
-                  onCheckedChange={() => toggleLevel(level)}
-                  className="gap-2"
-                >
-                  <span
-                    className={cn("font-mono text-xs font-semibold", LEVEL_COLORS[level])}
-                  >
-                    {level.toUpperCase()}
-                  </span>
-                  <span className="ml-auto tabular-nums text-xs text-muted-foreground">
-                    {stats.byLevel[level]}
-                  </span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {/* Level toggle chips */}
+        <LogLevelToggleBar
+          value={filter.levels}
+          counts={stats.byLevel}
+          onToggle={toggleLevel}
+          className="shrink-0"
+        />
 
-          {/* Advanced filters toggle */}
-          <CollapsibleTrigger asChild>
+        {/* Advanced filter sheet trigger */}
+        <Tooltip>
+          <TooltipTrigger asChild>
             <Button
               variant={
-                showAdvanced || activeFiltersCount > 0 ? "secondary" : "outline"
+                advancedOpen || activeFiltersCount > 0 ? "secondary" : "outline"
               }
               size="sm"
-              className={`${denseToolbarControl.button} gap-1.5 shrink-0`}
+              className="h-8 shrink-0 gap-1.5 px-2"
+              onClick={() => setAdvancedOpen(true)}
+              aria-label={t("logs.advancedFilters")}
+              aria-haspopup="dialog"
+              data-testid="log-toolbar-advanced-trigger"
             >
+              <Filter className="h-4 w-4" />
               <span className="hidden sm:inline">{t("logs.advanced")}</span>
-              {activeFiltersCount > 0 && (
-                <Badge className="h-5 w-5 p-0 text-[10px]">
+              {activeFiltersCount > 0 ? (
+                <Badge className="ml-0.5 h-5 min-w-5 px-1 text-[10px]">
                   {activeFiltersCount}
                 </Badge>
-              )}
+              ) : null}
             </Button>
-          </CollapsibleTrigger>
-        </ToolbarCluster>
+          </TooltipTrigger>
+          <TooltipContent>
+            {activeFiltersCount > 0
+              ? t("logs.advancedFilters.count", { count: activeFiltersCount })
+              : t("logs.advancedFilters")}
+          </TooltipContent>
+        </Tooltip>
 
         {/* Realtime controls */}
-        {showRealtimeControls && (
-          <ToolbarCluster
-            compact
-            role="group"
-            aria-label="Realtime log controls"
-          >
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  pressed={paused}
-                  onPressedChange={togglePaused}
-                  size="sm"
-                  className={denseToolbarControl.iconButton}
-                  aria-label={paused ? t("logs.resume") : t("logs.pause")}
-                >
-                  {paused ? (
-                    <Play className="h-4 w-4 text-green-500" />
-                  ) : (
-                    <Pause className="h-4 w-4" />
-                  )}
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {paused ? t("logs.resume") : t("logs.pause")}
-              </TooltipContent>
-            </Tooltip>
+        {showRealtimeControls ? (
+          <LogRealtimeControls
+            paused={paused}
+            onTogglePaused={togglePaused}
+            autoScroll={autoScroll}
+            onToggleAutoScroll={toggleAutoScroll}
+            className="shrink-0"
+          />
+        ) : null}
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  pressed={autoScroll}
-                  onPressedChange={toggleAutoScroll}
-                  size="sm"
-                  className={denseToolbarControl.iconButton}
-                  aria-label={
-                    autoScroll
-                      ? t("logs.autoScrollOn")
-                      : t("logs.autoScrollOff")
-                  }
-                >
-                  <ArrowDownToLine
-                    className={cn("h-4 w-4", autoScroll ? "text-primary" : "text-muted-foreground")}
-                  />
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {autoScroll
-                  ? t("logs.autoScrollOn")
-                  : t("logs.autoScrollOff")}
-              </TooltipContent>
-            </Tooltip>
-          </ToolbarCluster>
-        )}
+        {/* Export menu */}
+        <LogExportMenu
+          onExport={handleExport}
+          onDiagnosticExport={handleDiagnosticExport}
+          className={cn("shrink-0", showRealtimeControls && "ml-auto sm:ml-0")}
+        />
 
-        <ToolbarCluster compact role="group" aria-label="Export and clear controls">
-          {/* Export menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+        {/* Clear */}
+        {showRealtimeControls ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className={`${denseToolbarControl.iconButton} shrink-0`}
-                aria-label={t("logs.export")}
+                className="h-8 w-8 shrink-0"
+                onClick={clearLogs}
+                aria-label={t("logs.clear")}
+                data-testid="log-toolbar-clear"
               >
-                <Download className="h-4 w-4" />
+                <Trash2 className="h-4 w-4 text-destructive" />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => handleExport("txt")}>
-                {t("logs.exportTxt")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport("json")}>
-                {t("logs.exportJson")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport("csv")}>
-                {t("logs.exportCsv")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleDiagnosticExport}>
-                {t("logs.exportDiagnostic")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          {/* Clear button */}
-          {showRealtimeControls && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={`${denseToolbarControl.iconButton} shrink-0`}
-                  onClick={clearLogs}
-                  aria-label={t("logs.clear")}
-                >
-                  <Trash2 className="h-4 w-4 text-destructive" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t("logs.clear")}</TooltipContent>
-              </Tooltip>
-            )}
-        </ToolbarCluster>
-
-        {/* Stats badge + level bar */}
-        {showRealtimeControls && (
-          <div
-            className="hidden md:flex items-center gap-2"
-            role="status"
-            aria-live="polite"
-          >
-            {stats.total > 0 && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="h-2 w-20 rounded-full overflow-hidden bg-muted flex">
-                    {ALL_LEVELS.map((level) => {
-                      const pct = (stats.byLevel[level] / stats.total) * 100;
-                      if (pct === 0) return null;
-                      return (
-                        <div
-                          key={level}
-                          className={cn("h-full", LEVEL_STYLES[level].indicator)}
-                          style={{ width: `${pct}%` }}
-                        />
-                      );
-                    })}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="text-xs">
-                  {ALL_LEVELS.map((level) => (
-                    stats.byLevel[level] > 0 && (
-                      <span key={level} className={cn("mr-2", LEVEL_COLORS[level])}>
-                        {level.toUpperCase()}: {stats.byLevel[level]}
-                      </span>
-                    )
-                  ))}
-                </TooltipContent>
-              </Tooltip>
-            )}
-            <Badge
-              variant="secondary"
-              className="flex items-center gap-2 px-3 py-1.5 text-xs tabular-nums"
-            >
-              <span className="text-muted-foreground">{t("logs.total")}:</span>
-              <span className="font-medium">{stats.total}</span>
-              {paused && (
-                <span className="text-yellow-600 dark:text-yellow-400 font-medium">
-                  • {t("logs.paused")}
-                </span>
-              )}
-            </Badge>
-          </div>
-        )}
+            </TooltipTrigger>
+            <TooltipContent>{t("logs.clear")}</TooltipContent>
+          </Tooltip>
+        ) : null}
       </ToolbarRow>
 
-      {/* Advanced filters row - collapsible */}
-      <CollapsibleContent>
-        <div
-          className="flex flex-wrap items-center gap-3 border-t border-dashed pt-2"
-          role="group"
-          aria-label="Advanced log filters"
-          data-testid="log-toolbar-advanced-row"
-        >
-            {/* Time range */}
-            <div className="flex items-center gap-2" role="group">
-              <Label className="text-xs text-muted-foreground shrink-0">
-                {t("logs.timeRange")}:
-              </Label>
-              <Select value={timeRangePreset} onValueChange={handlePresetChange}>
-                <SelectTrigger className="h-8 w-30" size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{timeRangeOptions.all}</SelectItem>
-                  <SelectItem value="1h">{timeRangeOptions["1h"]}</SelectItem>
-                  <SelectItem value="24h">{timeRangeOptions["24h"]}</SelectItem>
-                  <SelectItem value="7d">{timeRangeOptions["7d"]}</SelectItem>
-                  <SelectItem value="custom">
-                    {timeRangeOptions.custom}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {showPresetControls && (
-              <>
-                <Separator orientation="vertical" className="h-5 hidden sm:block" />
-                <div className="flex items-center gap-2" role="group">
-                  <Label className="text-xs text-muted-foreground shrink-0">
-                    {t("logs.presets")}:
-                  </Label>
-                  <Select value={activePresetId} onValueChange={applyFilterPreset}>
-                    <SelectTrigger className="h-8 w-42.5" size="sm">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">{t("logs.presetNone")}</SelectItem>
-                      {scopedPresets.map((preset) => (
-                        <SelectItem key={preset.id} value={preset.id}>
-                          {preset.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button type="button" size="sm" variant="outline" className="h-8" onClick={handleSavePreset}>
-                    {t("logs.savePreset")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-8"
-                    onClick={handleDeletePreset}
-                    disabled={activePresetId === "none"}
-                  >
-                    {t("logs.deletePreset")}
-                  </Button>
-                </div>
-              </>
-            )}
-
-            {timeRangePreset === "custom" && (
-              <div className="flex flex-wrap items-center gap-2" role="group">
-                <Input
-                  type="datetime-local"
-                  className="h-8 w-40 text-xs"
-                  value={customStart}
-                  onChange={(event) =>
-                    handleCustomStartChange(event.target.value)
-                  }
-                  aria-label={t("logs.timeRangeStart")}
-                />
-                <span className="text-xs text-muted-foreground">→</span>
-                <Input
-                  type="datetime-local"
-                  className="h-8 w-40 text-xs"
-                  value={customEnd}
-                  onChange={(event) => handleCustomEndChange(event.target.value)}
-                  aria-label={t("logs.timeRangeEnd")}
-                />
-              </div>
-            )}
-
-            <Separator orientation="vertical" className="h-5 hidden sm:block" />
-
-            {/* Target filter */}
-            <div className="flex items-center gap-2" role="group">
-              <Label className="text-xs text-muted-foreground shrink-0">
-                {t("logs.targetFilter")}:
-              </Label>
-              <Select
-                value={filter.target ?? "all"}
-                onValueChange={(v) => setFilter({ target: v === "all" ? undefined : v })}
-              >
-                <SelectTrigger className="h-8 w-35" size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("logs.allTargets")}</SelectItem>
-                  {KNOWN_TARGETS.map((target) => (
-                    <SelectItem key={target} value={target}>
-                      {target}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Separator orientation="vertical" className="h-5 hidden sm:block" />
-
-            {/* Regex toggle */}
-            <div className="flex items-center gap-2" role="group">
-              <Switch
-                id="regex-toggle"
-                checked={Boolean(filter.useRegex)}
-                onCheckedChange={handleRegexToggle}
-              />
-              <Label
-                htmlFor="regex-toggle"
-                className="text-xs text-muted-foreground cursor-pointer"
-              >
-                {t("logs.regex")}
-              </Label>
-            </div>
-
-            {/* Bookmarks only toggle */}
-            {showBookmarksToggle && (
-              <>
-                <Separator orientation="vertical" className="h-5 hidden sm:block" />
-                <div className="flex items-center gap-2" role="group">
-                  <Switch
-                    id="bookmarks-toggle"
-                    checked={activeShowBookmarksOnly}
-                    onCheckedChange={setShowBookmarksOnly}
-                  />
-                  <Label
-                    htmlFor="bookmarks-toggle"
-                    className="text-xs text-muted-foreground cursor-pointer"
-                  >
-                    {t("logs.bookmarksOnly")}
-                  </Label>
-                </div>
-              </>
-            )}
-
-            {showQueryScanLimit && (
-              <>
-                <Separator
-                  orientation="vertical"
-                  className="h-5 hidden sm:block"
-                />
-                <div className="flex items-center gap-2" role="group">
-                  <Label
-                    htmlFor="max-scan-lines"
-                    className="text-xs text-muted-foreground shrink-0"
-                  >
-                    {t("logs.maxScanLines")}:
-                  </Label>
-                  <Input
-                    id="max-scan-lines"
-                    type="number"
-                    min={MIN_SCAN_LINES}
-                    max={MAX_SCAN_LINES}
-                    step={1_000}
-                    value={filter.maxScanLines ?? ""}
-                    placeholder="20000"
-                    onChange={(event) =>
-                      handleMaxScanLinesChange(event.target.value)
-                    }
-                    className="h-8 w-28"
-                  />
-                </div>
-                <div className="flex items-center gap-1" role="group">
-                  {SCAN_LINE_PRESETS.map((preset) => (
-                    <Button
-                      key={preset}
-                      type="button"
-                      size="sm"
-                      variant={
-                        filter.maxScanLines === preset ? "secondary" : "outline"
-                      }
-                      className="h-7 px-2 text-[11px]"
-                      onClick={() => setFilter({ maxScanLines: preset })}
-                    >
-                      {preset / 1000}k
-                    </Button>
-                  ))}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={filter.maxScanLines == null ? "secondary" : "outline"}
-                    className="h-7 px-2 text-[11px]"
-                    onClick={() => setFilter({ maxScanLines: null })}
-                  >
-                    {t("logs.scanAll")}
-                  </Button>
-                </div>
-              </>
-            )}
-
-            {showMaxLogs && (
-              <>
-                <Separator
-                  orientation="vertical"
-                  className="h-5 hidden sm:block"
-                />
-                <div className="flex items-center gap-2" role="group">
-                  <Label
-                    htmlFor="max-logs"
-                    className="text-xs text-muted-foreground shrink-0"
-                  >
-                    {t("logs.maxLogs")}:
-                  </Label>
-                  <Input
-                    id="max-logs"
-                    type="number"
-                    min={100}
-                    step={100}
-                    value={maxLogs}
-                    onChange={(event) => handleMaxLogsChange(event.target.value)}
-                    className="h-8 w-24"
-                  />
-                </div>
-              </>
-            )}
-        </div>
-      </CollapsibleContent>
-      </section>
-    </Collapsible>
+      <LogAdvancedFilterSheet
+        open={advancedOpen}
+        onOpenChange={setAdvancedOpen}
+        filter={filter}
+        onFilterChange={setFilter}
+        onTimeRangeChange={setTimeRange}
+        showBookmarksOnly={activeShowBookmarksOnly}
+        onShowBookmarksOnlyChange={setShowBookmarksOnly}
+        showBookmarksToggle={showBookmarksToggle}
+        showQueryScanLimit={showQueryScanLimit}
+        showMaxLogs={showRealtimeControls && showMaxLogs}
+        maxLogs={maxLogs}
+        onMaxLogsChange={setMaxLogs}
+        showPresetControls={showPresetControls}
+        presets={scopedPresets}
+        activePresetId={activePresetId}
+        onApplyPreset={handleApplyPreset}
+        onSavePreset={handleSavePreset}
+        onDeletePreset={handleDeletePreset}
+      />
+    </section>
   );
 }

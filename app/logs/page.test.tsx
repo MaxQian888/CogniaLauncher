@@ -419,15 +419,17 @@ describe('LogsPage', () => {
     expect(screen.getByRole('tab', { name: /Files/ })).toBeInTheDocument();
   });
 
-  it('renders status-first hierarchy in realtime and files tabs', async () => {
+  it('keeps the KPI stats strip visible across realtime and files tabs', async () => {
     const user = userEvent.setup();
     mockIsTauri = true;
 
     render(<LogsPage />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('Real-time');
+    // The KPI strip is now the canonical workspace status surface and replaces
+    // the per-tab status banners that previously sat above each Tab content.
+    expect(screen.getByTestId('logs-stats-strip')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /Files/ }));
-    expect(screen.getByRole('status')).toHaveTextContent('Log Files');
+    expect(screen.getByTestId('logs-stats-strip')).toBeInTheDocument();
   });
 
   it('renders a stats strip before tab content and surfaces the latest workspace action', () => {
@@ -513,7 +515,9 @@ describe('LogsPage', () => {
     await waitFor(() => expect(mockLoadLogFiles).toHaveBeenCalled());
 
     mockLoadLogFiles.mockResolvedValueOnce({ ok: false, error: 'Failed to load log files' });
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    // Refresh now lives in the header kebab menu — open the overflow first.
+    await user.click(screen.getByTestId('logs-header-overflow-trigger'));
+    await user.click(screen.getByTestId('logs-header-refresh'));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Failed to load log files');

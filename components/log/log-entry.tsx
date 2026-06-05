@@ -70,7 +70,28 @@ function LogEntryComponent({
   const isBookmarked = useLogStore(
     useCallback((state) => state.bookmarkedIds.includes(entry.id), [entry.id]),
   );
+  const setSelectedEntryId = useLogStore((state) => state.setSelectedEntryId);
+  const isSelected = useLogStore(
+    useCallback(
+      (state) => state.selectedEntryId === entry.id,
+      [entry.id],
+    ),
+  );
   const [expanded, setExpanded] = useState(false);
+
+  const handleRowActivate = useCallback(() => {
+    setSelectedEntryId(entry.id);
+  }, [entry.id, setSelectedEntryId]);
+
+  const handleRowKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        handleRowActivate();
+      }
+    },
+    [handleRowActivate],
+  );
   const style = LEVEL_STYLES[entry.level];
   const entrySemanticsLabel = entry.target
     ? `${LEVEL_LABELS[entry.level]} ${entry.target}`
@@ -145,10 +166,17 @@ function LogEntryComponent({
   return (
     <article
       className={cn(
-        "group relative flex items-start gap-3 px-4 py-2.5 font-mono text-xs transition-colors",
-        "hover:bg-muted/40 dark:hover:bg-muted/20",
+        "group relative flex items-start gap-3 px-4 py-2.5 font-mono text-xs transition-colors cursor-pointer",
+        "hover:bg-muted/40 dark:hover:bg-muted/20 focus-visible:bg-muted/40 focus-visible:outline-none",
+        isSelected && "bg-primary/5 ring-1 ring-inset ring-primary/30 dark:bg-primary/10",
       )}
       aria-label={entrySemanticsLabel}
+      role="button"
+      tabIndex={0}
+      data-selected={isSelected ? "true" : "false"}
+      data-testid="log-entry-row"
+      onClick={handleRowActivate}
+      onKeyDown={handleRowKeyDown}
     >
       {/* Level indicator bar */}
       <div
@@ -216,6 +244,8 @@ function LogEntryComponent({
         className="shrink-0 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
         role="group"
         aria-label="Log entry actions"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
       >
         {isExpandable && (
           <Tooltip>

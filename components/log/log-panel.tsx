@@ -12,6 +12,7 @@ import {
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { LogEntry } from "./log-entry";
 import { LogToolbar } from "./log-toolbar";
+import { LogLevelDistributionBar } from "./log-level-distribution-bar";
 import { useLogStore } from "@/lib/stores/log";
 import { useLocale } from "@/components/providers/locale-provider";
 import { FileText } from "lucide-react";
@@ -116,6 +117,9 @@ export function LogPanel({
       {showToolbar && (
         <CardHeader className="shrink-0 border-b p-0">
           <LogToolbar />
+          <div className="px-3 py-2">
+            <LogLevelDistributionBar />
+          </div>
         </CardHeader>
       )}
 

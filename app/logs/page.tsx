@@ -7,6 +7,11 @@ import { LogDiagnosticsCard } from "@/components/log/log-diagnostics-card";
 import { LogManagementCard } from "@/components/log/log-management-card";
 import { LogStatsStrip } from "@/components/log/log-stats-strip";
 import { LogFileListCard } from "@/components/log/log-file-list-card";
+import { LogManagementSheet } from "@/components/log/log-management-sheet";
+import { LogRailCollapsed } from "@/components/log/log-rail-collapsed";
+import { LogEntryDetailSheet } from "@/components/log/log-entry-detail-sheet";
+import { LogShortcutsDialog } from "@/components/log/log-shortcuts-dialog";
+import { ALL_LEVELS } from "@/lib/constants/log";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -20,6 +25,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { PageHeader } from "@/components/layout/page-header";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useLogStore } from "@/lib/stores/log";
@@ -36,7 +49,7 @@ import {
 } from "@/lib/log-workspace";
 import { isTauri } from "@/lib/tauri";
 import type { LogCleanupOptions, LogCleanupPolicyInput } from "@/types/tauri";
-import { formatBytes } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { useSearchParams } from "next/navigation";
 import {
@@ -48,6 +61,7 @@ import {
   Copy,
   ShieldAlert,
   Loader2,
+  MoreVertical,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -98,10 +112,17 @@ export default function LogsPage() {
     getLogStats,
     selectedLogFile,
     setSelectedLogFile,
+    selectedEntryId,
+    clearSelectedEntry,
     filter,
     setSearch,
     setFilter,
     setShowBookmarksOnly,
+    selectAdjacentEntry,
+    toggleBookmark,
+    togglePaused,
+    toggleAutoScroll,
+    toggleLevel,
   } = useLogStore();
   const {
     crashReports,
@@ -132,9 +153,30 @@ export default function LogsPage() {
   const [activeTab, setActiveTab] = useState<
     "realtime" | "files" | "management"
   >("realtime");
+  const [managementSheetOpen, setManagementSheetOpen] = useState(false);
+  const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
 
   const stats = getLogStats();
   const currentSessionFileName = logFiles[0]?.name ?? null;
+
+  const focusSearch = useCallback(() => {
+    const el = document.querySelector<HTMLInputElement>(
+      "[data-testid='log-toolbar-search']",
+    );
+    el?.focus();
+    el?.select();
+  }, []);
+
+  const handleToggleSelectedBookmark = useCallback(() => {
+    if (selectedEntryId) {
+      toggleBookmark(selectedEntryId);
+    }
+  }, [selectedEntryId, toggleBookmark]);
+
+  const handleToggleAllLevels = useCallback(() => {
+    const allSelected = filter.levels.length === ALL_LEVELS.length;
+    setFilter({ levels: allSelected ? [] : [...ALL_LEVELS] });
+  }, [filter.levels.length, setFilter]);
 
   useKeyboardShortcuts({
     shortcuts: [
@@ -149,6 +191,52 @@ export default function LogsPage() {
         ctrlKey: true,
         action: () => refreshLogsPage(),
         description: "Refresh log files",
+      },
+      {
+        key: "/",
+        action: focusSearch,
+        description: "Focus search",
+      },
+      {
+        key: "j",
+        action: () => selectAdjacentEntry("next"),
+        description: "Next log entry",
+      },
+      {
+        key: "k",
+        action: () => selectAdjacentEntry("prev"),
+        description: "Previous log entry",
+      },
+      {
+        key: "b",
+        action: handleToggleSelectedBookmark,
+        description: "Toggle bookmark on selected entry",
+      },
+      {
+        key: "p",
+        action: togglePaused,
+        description: "Toggle pause",
+      },
+      {
+        key: "a",
+        action: toggleAutoScroll,
+        description: "Toggle auto-scroll",
+      },
+      {
+        key: "0",
+        action: handleToggleAllLevels,
+        description: "Toggle all levels",
+      },
+      ...ALL_LEVELS.map((level, index) => ({
+        key: String(index + 1),
+        action: () => toggleLevel(level),
+        description: `Toggle ${level.toUpperCase()} level`,
+      })),
+      {
+        key: "?",
+        shiftKey: true,
+        action: () => setShortcutsDialogOpen((prev) => !prev),
+        description: "Show keyboard shortcuts",
       },
     ],
   });
@@ -645,34 +733,58 @@ export default function LogsPage() {
     ],
   );
 
+  const attentionCount = workspaceOverview.attention.length;
+
+  const renderContextualSections = useCallback(
+    () =>
+      contextualSections.map((section) => (
+        <div
+          key={section.key}
+          data-testid={`logs-contextual-section-${section.key}`}
+        >
+          {section.render()}
+        </div>
+      )),
+    [contextualSections],
+  );
+
   const renderContextualRail = useCallback(
     (variant: "desktop" | "mobile") => {
-      const wrapperClassName =
-        variant === "desktop"
-          ? "hidden lg:flex lg:min-h-0 lg:flex-col lg:gap-4"
-          : "flex flex-col gap-4";
+      if (variant === "mobile") {
+        return (
+          <div
+            className="flex flex-col gap-4"
+            data-testid="logs-contextual-stack"
+          >
+            {renderContextualSections()}
+          </div>
+        );
+      }
 
+      // Desktop variant — two flavors based on breakpoint
       return (
         <div
-          className={wrapperClassName}
-          data-testid={
-            variant === "desktop"
-              ? "logs-contextual-rail"
-              : "logs-contextual-stack"
-          }
+          className="hidden md:contents"
+          data-testid="logs-contextual-rail-shell"
         >
-          {contextualSections.map((section) => (
-            <div
-              key={section.key}
-              data-testid={`logs-contextual-section-${section.key}`}
-            >
-              {section.render()}
-            </div>
-          ))}
+          {/* xl+ : full sidebar */}
+          <div
+            data-testid="logs-contextual-rail"
+            className="hidden xl:flex xl:min-h-0 xl:flex-col xl:gap-4"
+          >
+            {renderContextualSections()}
+          </div>
+          {/* md-lg : collapsed rail */}
+          <div className="hidden md:flex xl:hidden">
+            <LogRailCollapsed
+              onOpenManagement={() => setManagementSheetOpen(true)}
+              attentionCount={attentionCount}
+            />
+          </div>
         </div>
       );
     },
-    [contextualSections],
+    [attentionCount, renderContextualSections],
   );
 
   // --- Render ---
@@ -703,46 +815,65 @@ export default function LogsPage() {
                   {t("logs.exportFullDiagnostic")}
                 </span>
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={refreshLogsPage}
-                disabled={loading}
-                className="h-8 sm:h-9"
-              >
-                <RefreshCw
-                  className={`h-4 w-4 sm:mr-2 ${loading ? "animate-spin" : ""}`}
-                />
-                <span className="hidden sm:inline">{t("common.refresh")}</span>
-              </Button>
-              {logDir && (
-                <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      void handleCopyPath(logDir);
+                    className="h-8 w-8 sm:h-9 sm:w-9 p-0"
+                    aria-label={t("logs.moreActions")}
+                    data-testid="logs-header-overflow-trigger"
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-44">
+                  <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                    {t("logs.workspaceActions")}
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void refreshLogsPage();
                     }}
-                    className="h-8 sm:h-9"
+                    disabled={loading}
+                    data-testid="logs-header-refresh"
                   >
-                    <Copy className="h-4 w-4 sm:mr-2" />
-                    <span className="hidden sm:inline">
-                      {t("logs.copyDir")}
-                    </span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleOpenLogDir}
-                    className="h-8 sm:h-9"
-                  >
-                    <FolderOpen className="h-4 w-4 sm:mr-2" />
-                    <span className="hidden sm:inline">
-                      {t("logs.openDir")}
-                    </span>
-                  </Button>
-                </>
-              )}
+                    <RefreshCw
+                      className={cn(
+                        "mr-2 h-4 w-4",
+                        loading && "animate-spin",
+                      )}
+                    />
+                    {t("common.refresh")}
+                  </DropdownMenuItem>
+                  {logDir ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                        {t("logs.directoryActions")}
+                      </DropdownMenuLabel>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          void handleCopyPath(logDir);
+                        }}
+                        data-testid="logs-header-copy-dir"
+                      >
+                        <Copy className="mr-2 h-4 w-4" />
+                        {t("logs.copyDir")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          void handleOpenLogDir();
+                        }}
+                        data-testid="logs-header-open-dir"
+                      >
+                        <FolderOpen className="mr-2 h-4 w-4" />
+                        {t("logs.openDir")}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           }
         />
@@ -787,7 +918,7 @@ export default function LogsPage() {
             </TabsTrigger>
             <TabsTrigger
               value="management"
-              className="gap-2 px-3 sm:px-4 h-8 lg:hidden"
+              className="gap-2 px-3 sm:px-4 h-8 md:hidden"
             >
               <Settings2 className="h-4 w-4" />
               <span className="hidden xs:inline">{t("logs.management")}</span>
@@ -800,26 +931,13 @@ export default function LogsPage() {
           value="realtime"
           className="flex-1 mt-0 p-4 sm:p-6 pt-3 sm:pt-4 min-h-0"
         >
-          <div className="grid h-full min-h-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="flex h-full min-h-0 flex-col gap-3">
-              <section
-                role="status"
-                aria-live="polite"
-                className="shrink-0 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-foreground/90">
-                    {t("logs.realtime")}
-                  </span>
-                  <span className="tabular-nums">
-                    {stats.total} {t("logs.entries")}
-                  </span>
-                </div>
-              </section>
-              <section className="min-h-0 flex-1" aria-label={t("logs.realtime")}>
-                <LogPanel className="h-full" maxHeight="100%" showToolbar />
-              </section>
-            </div>
+          <div className="grid h-full min-h-0 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_340px]">
+            <section
+              className="min-h-0 flex h-full flex-col"
+              aria-label={t("logs.realtime")}
+            >
+              <LogPanel className="h-full" maxHeight="100%" showToolbar />
+            </section>
             {renderContextualRail("desktop")}
           </div>
         </TabsContent>
@@ -830,69 +948,32 @@ export default function LogsPage() {
           data-testid="logs-files-tab-content"
           className="flex-1 mt-0 p-4 sm:p-6 pt-3 sm:pt-4 min-h-0 overflow-hidden"
         >
-          <div className="flex h-full min-h-0 flex-col gap-3">
-            <section
-              role="status"
-              aria-live="polite"
-              className="shrink-0 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-foreground/90">
-                  {t("logs.logFiles")}
-                </span>
-                <span className="tabular-nums">
-                  {logFiles.length} • {formatBytes(totalSize)}
-                </span>
-              </div>
-            </section>
-
-            <section className="min-h-0 flex-1">
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4 h-full min-h-0">
-                <LogFileListCard
-                  logFiles={logFiles}
-                  logDir={logDir}
-                  loading={loading}
-                  currentSessionFileName={currentSessionFileName}
-                  selectedFiles={selectedFiles}
-                  onToggleFileSelection={toggleFileSelection}
-                  onSelectFiles={handleSelectFiles}
-                  onDeselectFiles={handleDeselectFiles}
-                  onViewFile={setSelectedLogFile}
-                  onDeleteRequest={handleDeleteSingleRequest}
-                  onDeleteSelectedRequest={handleDeleteSelectedRequest}
-                  onClearHistory={handleClearHistory}
-                  onCopyPath={handleCopyPath}
-                />
-                {renderContextualRail("desktop")}
-              </div>
-            </section>
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_340px] gap-4 h-full min-h-0">
+            <LogFileListCard
+              logFiles={logFiles}
+              logDir={logDir}
+              loading={loading}
+              currentSessionFileName={currentSessionFileName}
+              selectedFiles={selectedFiles}
+              onToggleFileSelection={toggleFileSelection}
+              onSelectFiles={handleSelectFiles}
+              onDeselectFiles={handleDeselectFiles}
+              onViewFile={setSelectedLogFile}
+              onDeleteRequest={handleDeleteSingleRequest}
+              onDeleteSelectedRequest={handleDeleteSelectedRequest}
+              onClearHistory={handleClearHistory}
+              onCopyPath={handleCopyPath}
+            />
+            {renderContextualRail("desktop")}
           </div>
         </TabsContent>
 
-        {/* Management tab (mobile only, on desktop it's a sidebar) */}
+        {/* Management tab (mobile only — md+ uses collapsed rail + Sheet) */}
         <TabsContent
           value="management"
-          className="flex-1 mt-0 p-4 sm:p-6 pt-3 sm:pt-4 overflow-auto lg:hidden"
+          className="flex-1 mt-0 p-4 sm:p-6 pt-3 sm:pt-4 overflow-auto md:hidden"
         >
-          <div className="flex min-h-full flex-col gap-3">
-            <section
-              role="status"
-              aria-live="polite"
-              className="shrink-0 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-foreground/90">
-                  {t("logs.management")}
-                </span>
-                <span className="tabular-nums">
-                  {logFiles.length} • {formatBytes(totalSize)}
-                </span>
-              </div>
-            </section>
-            <section className="min-h-0 flex-1">
-              {renderContextualRail("mobile")}
-            </section>
-          </div>
+          {renderContextualRail("mobile")}
         </TabsContent>
       </Tabs>
 
@@ -938,6 +1019,25 @@ export default function LogsPage() {
         onOpenChange={(open) => {
           if (!open) handleCloseViewer();
         }}
+      />
+
+      <LogManagementSheet
+        open={managementSheetOpen}
+        onOpenChange={setManagementSheetOpen}
+      >
+        {renderContextualSections()}
+      </LogManagementSheet>
+
+      <LogEntryDetailSheet
+        open={Boolean(selectedEntryId)}
+        onOpenChange={(open) => {
+          if (!open) clearSelectedEntry();
+        }}
+      />
+
+      <LogShortcutsDialog
+        open={shortcutsDialogOpen}
+        onOpenChange={setShortcutsDialogOpen}
       />
     </div>
   );

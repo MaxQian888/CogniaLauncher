@@ -108,12 +108,15 @@ describe("LogToolbar", () => {
 
     expect(screen.getByTestId("log-toolbar-shell")).toBeInTheDocument();
     expect(screen.getByTestId("log-toolbar-primary-row")).toBeInTheDocument();
+    expect(screen.getByTestId("log-level-toggle-bar")).toBeInTheDocument();
 
-    await user.click(screen.getByText("Advanced"));
-    expect(screen.getByTestId("log-toolbar-advanced-row")).toBeInTheDocument();
+    await user.click(
+      screen.getByTestId("log-toolbar-advanced-trigger"),
+    );
+    expect(screen.getByTestId("log-advanced-filter-sheet")).toBeInTheDocument();
   });
 
-  it("normalizes dense sizing and cluster shells in primary controls", () => {
+  it("primary row uses dense layout with search input", () => {
     useLogStore.setState({
       ...useLogStore.getState(),
       filter: { ...useLogStore.getState().filter, search: "warn" },
@@ -129,13 +132,9 @@ describe("LogToolbar", () => {
       name: /clear search/i,
     });
 
-    expect(primaryRow.className).toContain("flex-wrap");
-    expect(searchInput.className).toContain("h-9");
-    expect(clearSearch.className).toContain("h-8");
-    expect(clearSearch.className).toContain("w-8");
-    expect(
-      primaryRow.querySelectorAll('[data-slot="toolbar-cluster"]').length,
-    ).toBeGreaterThanOrEqual(3);
+    expect(primaryRow.className).toMatch(/flex-wrap|gap-/);
+    expect(searchInput.className).toContain("h-8");
+    expect(clearSearch.className).toContain("h-6");
   });
 
   it("shows export format menu", async () => {
@@ -261,14 +260,19 @@ describe("LogToolbar", () => {
   });
 
   describe("stats display", () => {
-    it("displays total log count", () => {
+    it("displays per-level counts via the level toggle bar", () => {
       useLogStore.getState().addLogs([
         { timestamp: Date.now(), level: "info", message: "Test 1" },
         { timestamp: Date.now(), level: "error", message: "Test 2" },
+        { timestamp: Date.now(), level: "info", message: "Test 3" },
       ]);
 
       render(<LogToolbar />);
-      expect(screen.getByText(/2/)).toBeInTheDocument();
+      // Info chip should display count 2; Error chip displays 1.
+      const infoChip = screen.getByTestId("log-level-chip-info");
+      const errorChip = screen.getByTestId("log-level-chip-error");
+      expect(infoChip).toHaveTextContent("2");
+      expect(errorChip).toHaveTextContent("1");
     });
 
     it("displays paused indicator when paused", async () => {
