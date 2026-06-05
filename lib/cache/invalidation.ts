@@ -9,6 +9,7 @@ export type CacheInvalidationDomain =
   | 'package_data'
   | 'environment_data'
   | 'provider_data'
+  | 'dashboard'
   | 'about_cache_stats';
 
 export type CacheInvalidationSource = 'manual' | 'backend';
@@ -35,6 +36,7 @@ const BACKEND_CACHE_DOMAINS: CacheInvalidationDomain[] = [
   'package_data',
   'environment_data',
   'provider_data',
+  'dashboard',
   'about_cache_stats',
 ];
 
@@ -149,19 +151,39 @@ export async function ensureCacheInvalidationBridge(): Promise<void> {
       const listenAutoCleaned = mod.listenCacheAutoCleaned as
         | ((handler: (event: unknown) => void) => Promise<() => void>)
         | undefined;
+      const listenInvalidated = mod.listenCacheInvalidated as
+        | ((handler: (event: unknown) => void) => Promise<() => void>)
+        | undefined;
 
       if (typeof listenChanged !== 'function' || typeof listenAutoCleaned !== 'function') {
         return;
       }
 
-      await Promise.all([
+      const subscriptions = [
         listenChanged((event) => {
           emitInvalidations(resolveBackendDomains(event), 'backend:cache-changed', 'backend', event);
         }),
         listenAutoCleaned((event) => {
           emitInvalidations(resolveBackendDomains(event), 'backend:auto-cleaned', 'backend', event);
         }),
-      ]);
+      ];
+
+      // Structured cross-domain broadcast emitted after package mutations
+      // (install/uninstall/update/rollback) so sibling surfaces refresh.
+      if (typeof listenInvalidated === 'function') {
+        subscriptions.push(
+          listenInvalidated((event) => {
+            emitInvalidations(
+              resolveBackendDomains(event),
+              'backend:cache-invalidated',
+              'backend',
+              event,
+            );
+          }),
+        );
+      }
+
+      await Promise.all(subscriptions);
 
       bridgeStarted = true;
     } catch {

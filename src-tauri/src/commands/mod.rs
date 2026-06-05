@@ -15,6 +15,7 @@ pub mod git;
 pub mod github;
 pub mod gitlab;
 pub mod health_check;
+pub mod invalidation;
 pub mod launch;
 pub mod log;
 pub mod macports;

@@ -24,9 +24,13 @@ export const PACKAGE_MANAGER_IDS = new Set([
 /**
  * Providers that are both environment managers and package-surface providers.
  * These stay visible in package workflows even when `is_environment_provider` is true.
+ * Mirrors `DUAL_ROLE_PACKAGE_PROVIDER_IDS` in src-tauri/src/provider/registry.rs;
+ * the backend-computed `appears_in_packages` flag is the preferred source of truth.
  */
 export const DUAL_ROLE_PACKAGE_PROVIDER_IDS = new Set([
   'zig',
+  'mise',
+  'asdf',
 ]);
 
 const PACKAGE_PROVIDER_CAPABILITIES = new Set([
@@ -43,6 +47,7 @@ type ProviderCategorySource = {
   id: string;
   capabilities: string[];
   is_environment_provider?: boolean;
+  appears_in_packages?: boolean;
 };
 
 function hasPackageProviderCapabilities(provider: ProviderCategorySource): boolean {
@@ -53,6 +58,10 @@ function hasPackageProviderCapabilities(provider: ProviderCategorySource): boole
 
 export function isPackageSurfaceProvider(provider: ProviderCategorySource): boolean {
   if (SYSTEM_PROVIDER_IDS.has(provider.id)) return false;
+  // Backend-computed capability flag is the source of truth when present.
+  if (typeof provider.appears_in_packages === 'boolean') {
+    return provider.appears_in_packages;
+  }
   const isDualRole = DUAL_ROLE_PACKAGE_PROVIDER_IDS.has(provider.id);
   if (provider.is_environment_provider && !isDualRole) return false;
   if (PACKAGE_MANAGER_IDS.has(provider.id)) return true;

@@ -1,11 +1,13 @@
 const mockIsTauri = jest.fn<boolean, []>();
 const mockListenCacheChanged = jest.fn();
 const mockListenCacheAutoCleaned = jest.fn();
+const mockListenCacheInvalidated = jest.fn();
 
 jest.mock('@/lib/tauri', () => ({
   isTauri: () => mockIsTauri(),
   listenCacheChanged: (...args: unknown[]) => mockListenCacheChanged(...args),
   listenCacheAutoCleaned: (...args: unknown[]) => mockListenCacheAutoCleaned(...args),
+  listenCacheInvalidated: (...args: unknown[]) => mockListenCacheInvalidated(...args),
 }));
 
 type InvalidationModule = typeof import('./invalidation');
@@ -19,6 +21,8 @@ describe('cache invalidation bus', () => {
     mockIsTauri.mockReset();
     mockListenCacheChanged.mockReset();
     mockListenCacheAutoCleaned.mockReset();
+    mockListenCacheInvalidated.mockReset();
+    mockListenCacheInvalidated.mockResolvedValue(() => undefined);
     mockIsTauri.mockReturnValue(false);
     mod = await import('./invalidation');
   });
@@ -140,6 +144,45 @@ describe('cache invalidation bus', () => {
 
     expect(overviewEvents).toEqual(['backend:cache-changed']);
     expect(externalEvents).toEqual([]);
+  });
+
+  it('routes cache-invalidated broadcasts to payload domains', async () => {
+    mockIsTauri.mockReturnValue(true);
+    let invalidatedHandler: ((event: unknown) => void) | undefined;
+    mockListenCacheChanged.mockResolvedValue(async () => undefined);
+    mockListenCacheAutoCleaned.mockResolvedValue(async () => undefined);
+    mockListenCacheInvalidated.mockImplementation(async (handler: (event: unknown) => void) => {
+      invalidatedHandler = handler;
+      return () => undefined;
+    });
+
+    const packageEvents: string[] = [];
+    const dashboardEvents: string[] = [];
+    const cacheEvents: string[] = [];
+    mod.subscribeInvalidation('package_data', (event) => {
+      packageEvents.push(event.reason);
+    });
+    mod.subscribeInvalidation('dashboard', (event) => {
+      dashboardEvents.push(event.reason);
+    });
+    mod.subscribeInvalidation('cache_overview', (event) => {
+      cacheEvents.push(event.reason);
+    });
+
+    await mod.ensureCacheInvalidationBridge();
+    expect(mockListenCacheInvalidated).toHaveBeenCalledTimes(1);
+
+    invalidatedHandler?.({
+      reason: 'package_install',
+      domains: ['package_data', 'provider_data', 'environment_data', 'dashboard'],
+      source: 'backend',
+      provider: 'npm',
+      packages: ['typescript'],
+    });
+
+    expect(packageEvents).toEqual(['backend:cache-invalidated']);
+    expect(dashboardEvents).toEqual(['backend:cache-invalidated']);
+    expect(cacheEvents).toEqual([]);
   });
 
   it('recovers from bridge startup error and allows retry', async () => {

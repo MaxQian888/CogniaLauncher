@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { DesktopActionId } from "@/lib/desktop-actions";
 import { isTauri } from "@/lib/platform";
-import type { ConflictInfo } from "@/types/tauri";
+import type { CacheInvalidatedEvent, ConflictInfo } from "@/types/tauri";
 
 // Re-export all types from types/tauri.ts
 export type {
@@ -1577,6 +1577,17 @@ export async function listenCacheChanged(
   callback: (event: CacheChangedEvent) => void,
 ): Promise<UnlistenFn> {
   return listen<CacheChangedEvent>("cache-changed", (event) => {
+    callback(event.payload);
+  });
+}
+
+// Cross-domain cache invalidation broadcast (backend package mutations)
+export type { CacheInvalidatedEvent } from "@/types/tauri";
+
+export async function listenCacheInvalidated(
+  callback: (event: CacheInvalidatedEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<CacheInvalidatedEvent>("cache-invalidated", (event) => {
     callback(event.payload);
   });
 }

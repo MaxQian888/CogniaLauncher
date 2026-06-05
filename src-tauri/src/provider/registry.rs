@@ -698,14 +698,24 @@ impl ProviderRegistry {
     }
 
     pub fn get_provider_info(&self, id: &str) -> Option<ProviderInfo> {
-        self.providers.get(id).map(|p| ProviderInfo {
-            id: p.id().to_string(),
-            display_name: p.display_name().to_string(),
-            capabilities: p.capabilities().into_iter().collect(),
-            platforms: p.supported_platforms(),
-            priority: self.get_effective_priority(id, p.priority()),
-            is_environment_provider: self.environment_providers.contains_key(id),
-            enabled: self.is_provider_enabled(id),
+        self.providers.get(id).map(|p| {
+            let capabilities: Vec<Capability> = p.capabilities().into_iter().collect();
+            let appears_in_packages = provider_appears_in_packages(
+                &capabilities,
+                self.environment_providers.contains_key(id),
+                id,
+            );
+            ProviderInfo {
+                id: p.id().to_string(),
+                display_name: p.display_name().to_string(),
+                capabilities,
+                platforms: p.supported_platforms(),
+                priority: self.get_effective_priority(id, p.priority()),
+                is_environment_provider: self.environment_providers.contains_key(id),
+                enabled: self.is_provider_enabled(id),
+                appears_in_packages,
+                appears_in_environments: self.environment_providers.contains_key(id),
+            }
         })
     }
 
@@ -787,6 +797,38 @@ pub struct ProviderInfo {
     pub priority: i32,
     pub is_environment_provider: bool,
     pub enabled: bool,
+    /// Capability-derived surfacing: the provider can install AND enumerate
+    /// packages, so it belongs on package-management surfaces — including
+    /// dual-role environment managers (zig, conda, asdf, mise).
+    #[serde(default)]
+    pub appears_in_packages: bool,
+    /// The provider is registered as an environment (version) manager.
+    #[serde(default)]
+    pub appears_in_environments: bool,
+}
+
+/// Environment managers that are ALSO package managers and must remain
+/// addressable from package-management surfaces (spec:
+/// package-manager-support-completeness). Pure runtime version managers
+/// (nvm, pyenv, rustup, ...) declare Install+Search+List for *versions*,
+/// so capabilities alone cannot distinguish them — this list does.
+pub const DUAL_ROLE_PACKAGE_PROVIDER_IDS: &[&str] = &["zig", "mise", "asdf"];
+
+/// A provider belongs on package surfaces when it can install packages and
+/// can enumerate them (search or list). Environment providers are excluded
+/// unless they are known dual-role providers, because every version manager
+/// also declares Install/Search/List for runtime versions.
+pub fn provider_appears_in_packages(
+    capabilities: &[Capability],
+    is_environment_provider: bool,
+    id: &str,
+) -> bool {
+    let can_enumerate = capabilities.contains(&Capability::Install)
+        && (capabilities.contains(&Capability::Search) || capabilities.contains(&Capability::List));
+    if !can_enumerate {
+        return false;
+    }
+    !is_environment_provider || DUAL_ROLE_PACKAGE_PROVIDER_IDS.contains(&id)
 }
 
 pub type SharedRegistry = Arc<RwLock<ProviderRegistry>>;
@@ -884,6 +926,78 @@ mod tests {
                 id
             );
         }
+    }
+
+    #[test]
+    fn provider_appears_in_packages_requires_install_plus_enumeration() {
+        let full = [Capability::Install, Capability::Search, Capability::List];
+
+        // Plain package manager -> package surface
+        assert!(provider_appears_in_packages(&full, false, "npm"));
+        // Install + Search is enough
+        assert!(provider_appears_in_packages(
+            &[Capability::Install, Capability::Search],
+            false,
+            "npm"
+        ));
+        // Install alone is not enumerable
+        assert!(!provider_appears_in_packages(
+            &[Capability::Install],
+            false,
+            "npm"
+        ));
+        // Enumeration without install (read-only detector) stays off package surfaces
+        assert!(!provider_appears_in_packages(
+            &[Capability::Search, Capability::List],
+            false,
+            "system-node"
+        ));
+        // Pure version managers declare the same capabilities for *versions*
+        // and must NOT leak onto package surfaces.
+        assert!(!provider_appears_in_packages(&full, true, "nvm"));
+        // Dual-role environment managers are explicitly allowed.
+        assert!(provider_appears_in_packages(&full, true, "zig"));
+        assert!(provider_appears_in_packages(&full, true, "mise"));
+        assert!(provider_appears_in_packages(&full, true, "asdf"));
+    }
+
+    #[tokio::test]
+    async fn dual_role_environment_providers_appear_in_both_surfaces() {
+        let registry = ProviderRegistry::with_defaults().await.unwrap();
+
+        // Dual-role providers: environment managers with full package capabilities.
+        // asdf is unix-only; mise/zig are cross-platform.
+        let mut dual_role = vec!["mise", "zig"];
+        if !cfg!(windows) {
+            dual_role.push("asdf");
+        }
+
+        for id in dual_role {
+            let info = registry
+                .get_provider_info(id)
+                .unwrap_or_else(|| panic!("expected provider '{}' to be registered", id));
+            assert!(
+                info.appears_in_packages,
+                "dual-role provider '{}' must be addressable from package surfaces",
+                id
+            );
+            assert!(
+                info.appears_in_environments,
+                "dual-role provider '{}' must remain an environment manager",
+                id
+            );
+        }
+
+        // Pure package manager: packages yes, environments no.
+        let npm = registry.get_provider_info("npm").expect("npm must exist");
+        assert!(npm.appears_in_packages);
+        assert!(!npm.appears_in_environments);
+
+        // conda has full package capabilities but is not registered as an
+        // environment provider in this codebase.
+        let conda = registry.get_provider_info("conda").expect("conda must exist");
+        assert!(conda.appears_in_packages);
+        assert!(!conda.appears_in_environments);
     }
 
     #[tokio::test]

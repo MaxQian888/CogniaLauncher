@@ -101,8 +101,15 @@ pub async fn batch_install(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Invalidate package caches after successful batch install
-    crate::commands::package::invalidate_package_caches(&settings_ref).await;
+    // Invalidate package caches and notify sibling frontend surfaces
+    crate::commands::invalidation::invalidate_package_caches_and_emit(
+        &settings_ref,
+        &app_handle,
+        "batch_install",
+        None,
+        result.successful.iter().map(|s| s.name.clone()).collect(),
+    )
+    .await;
 
     Ok(result)
 }
@@ -127,8 +134,15 @@ pub async fn batch_uninstall(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Invalidate package caches after successful batch uninstall
-    crate::commands::package::invalidate_package_caches(&settings_ref).await;
+    // Invalidate package caches and notify sibling frontend surfaces
+    crate::commands::invalidation::invalidate_package_caches_and_emit(
+        &settings_ref,
+        &app_handle,
+        "batch_uninstall",
+        None,
+        result.successful.iter().map(|s| s.name.clone()).collect(),
+    )
+    .await;
 
     Ok(result)
 }
@@ -152,8 +166,15 @@ pub async fn batch_update(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Invalidate package caches after successful batch update
-    crate::commands::package::invalidate_package_caches(&settings_ref).await;
+    // Invalidate package caches and notify sibling frontend surfaces
+    crate::commands::invalidation::invalidate_package_caches_and_emit(
+        &settings_ref,
+        &app_handle,
+        "batch_update",
+        None,
+        result.successful.iter().map(|s| s.name.clone()).collect(),
+    )
+    .await;
 
     Ok(result)
 }
@@ -1145,6 +1166,7 @@ pub async fn get_pinned_packages(
 pub async fn package_rollback(
     name: String,
     to_version: String,
+    app_handle: AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
 ) -> Result<(), String> {
@@ -1202,8 +1224,15 @@ pub async fn package_rollback(
                 None,
             )
             .await;
-            // Invalidate package caches after successful rollback
-            crate::commands::package::invalidate_package_caches(settings.inner()).await;
+            // Invalidate package caches and notify sibling frontend surfaces
+            crate::commands::invalidation::invalidate_package_caches_and_emit(
+                settings.inner(),
+                &app_handle,
+                "package_rollback",
+                Some(provider_id.clone()),
+                vec![package_name.clone()],
+            )
+            .await;
             Ok(())
         }
         Err(err) => {

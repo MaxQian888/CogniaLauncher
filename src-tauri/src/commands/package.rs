@@ -66,6 +66,11 @@ pub async fn invalidate_package_caches(settings: &SharedSettings) {
     if let Ok(mut cache) = open_metadata_cache(settings, INFO_CACHE_TTL).await {
         // Remove all installed-package cache entries (pkg:installed:all, pkg:installed:npm, etc.)
         let _ = cache.remove_by_prefix("pkg:installed:").await;
+        // Search results, package info and version lists can all reference
+        // stale installed/latest state after a mutation.
+        let _ = cache.remove_by_prefix("pkg:search:").await;
+        let _ = cache.remove_by_prefix("pkg:info:").await;
+        let _ = cache.remove_by_prefix("pkg:versions:").await;
         // Remove provider status cache (exact key)
         let _ = cache.remove("pkg:status_all").await;
     }
@@ -244,6 +249,7 @@ pub async fn package_info(
 #[tauri::command]
 pub async fn package_install(
     packages: Vec<String>,
+    app_handle: tauri::AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
 ) -> Result<Vec<String>, String> {
@@ -255,8 +261,15 @@ pub async fn package_install(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Invalidate package caches after successful install
-    invalidate_package_caches(settings.inner()).await;
+    // Invalidate package caches and notify sibling frontend surfaces
+    crate::commands::invalidation::invalidate_package_caches_and_emit(
+        settings.inner(),
+        &app_handle,
+        "package_install",
+        None,
+        packages.clone(),
+    )
+    .await;
 
     Ok(receipts
         .into_iter()
@@ -357,6 +370,7 @@ pub async fn resolve_dependency_conflict(
 #[tauri::command]
 pub async fn package_uninstall(
     packages: Vec<String>,
+    app_handle: tauri::AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
 ) -> Result<(), String> {
@@ -367,8 +381,15 @@ pub async fn package_uninstall(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Invalidate package caches after successful uninstall
-    invalidate_package_caches(settings.inner()).await;
+    // Invalidate package caches and notify sibling frontend surfaces
+    crate::commands::invalidation::invalidate_package_caches_and_emit(
+        settings.inner(),
+        &app_handle,
+        "package_uninstall",
+        None,
+        packages.clone(),
+    )
+    .await;
 
     Ok(())
 }
@@ -833,6 +854,8 @@ mod tests {
     }
 
     fn provider_info(id: &str, capabilities: Vec<Capability>) -> ProviderInfo {
+        let appears_in_packages =
+            crate::provider::registry::provider_appears_in_packages(&capabilities, false, id);
         ProviderInfo {
             id: id.to_string(),
             display_name: id.to_uppercase(),
@@ -841,6 +864,8 @@ mod tests {
             priority: 1,
             is_environment_provider: false,
             enabled: true,
+            appears_in_packages,
+            appears_in_environments: false,
         }
     }
 

@@ -344,6 +344,20 @@ export interface ProviderInfo {
   priority: number;
   is_environment_provider: boolean;
   enabled: boolean;
+  /** Capability-derived: provider belongs on package-management surfaces
+   * (includes dual-role environment managers such as zig/mise/asdf). */
+  appears_in_packages?: boolean;
+  /** Provider is registered as an environment (version) manager. */
+  appears_in_environments?: boolean;
+}
+
+/** Payload of the backend `cache-invalidated` broadcast event. */
+export interface CacheInvalidatedEvent {
+  reason: string;
+  domains: string[];
+  source: string;
+  provider: string | null;
+  packages: string[];
 }
 
 export interface ProviderStatusInfo {

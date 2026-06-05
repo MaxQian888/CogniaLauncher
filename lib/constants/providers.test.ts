@@ -75,12 +75,14 @@ describe('PACKAGE_MANAGER_IDS', () => {
   });
 
   it('keeps dual-role package providers visible in package surfaces', () => {
-    expect(DUAL_ROLE_PACKAGE_PROVIDER_IDS.has('zig')).toBe(true);
-    expect(isPackageSurfaceProvider({
-      id: 'zig',
-      capabilities: ['install', 'list', 'search', 'version_switch'],
-      is_environment_provider: true,
-    })).toBe(true);
+    ['zig', 'mise', 'asdf'].forEach((id) => {
+      expect(DUAL_ROLE_PACKAGE_PROVIDER_IDS.has(id)).toBe(true);
+      expect(isPackageSurfaceProvider({
+        id,
+        capabilities: ['install', 'list', 'search', 'version_switch'],
+        is_environment_provider: true,
+      })).toBe(true);
+    });
   });
 
   it('keeps environment-only providers out of package surfaces', () => {
@@ -88,6 +90,29 @@ describe('PACKAGE_MANAGER_IDS', () => {
       id: 'system-node',
       capabilities: ['version_switch', 'multi_version'],
       is_environment_provider: true,
+    })).toBe(false);
+  });
+
+  it('prefers the backend-computed appears_in_packages flag when present', () => {
+    // Backend says yes -> visible even if local heuristics would hide it
+    expect(isPackageSurfaceProvider({
+      id: 'some-env-manager',
+      capabilities: ['install', 'list'],
+      is_environment_provider: true,
+      appears_in_packages: true,
+    })).toBe(true);
+    // Backend says no -> hidden even if local heuristics would show it
+    expect(isPackageSurfaceProvider({
+      id: 'npm',
+      capabilities: ['install', 'search', 'list'],
+      is_environment_provider: false,
+      appears_in_packages: false,
+    })).toBe(false);
+    // System providers stay categorized as system regardless of the flag
+    expect(isPackageSurfaceProvider({
+      id: 'winget',
+      capabilities: ['install', 'search', 'list'],
+      appears_in_packages: true,
     })).toBe(false);
   });
 });
