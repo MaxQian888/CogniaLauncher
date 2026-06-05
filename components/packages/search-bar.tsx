@@ -195,6 +195,7 @@ export function SearchBar({
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 ref={inputRef}
+                data-testid="packages-search-input"
                 placeholder={t("packages.searchPlaceholder")}
                 value={query}
                 onChange={(e) => {

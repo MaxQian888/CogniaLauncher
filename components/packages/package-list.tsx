@@ -80,6 +80,10 @@ export function PackageList({
     selectAllPackages,
     clearPackageSelection,
   } = usePackageStore();
+  const density = usePackageStore((s) => s.density);
+  const openDetailSheet = usePackageStore((s) => s.openDetailSheet);
+  const setFocusedRowKey = usePackageStore((s) => s.setFocusedRowKey);
+  const focusedRowKey = usePackageStore((s) => s.focusedRowKey);
   const { t } = useLocale();
 
   const allSelected =
@@ -170,21 +174,37 @@ export function PackageList({
 
             const isPinned = isPackagePinned(pinnedPackages, pkg.name, pkg.provider);
 
+            const isFocused = packageKey === focusedRowKey;
+            const cardPaddingClass =
+              density === 'compact'
+                ? 'p-2'
+                : density === 'detailed'
+                  ? 'p-4'
+                  : 'p-3';
+            const cardGapClass = density === 'compact' ? 'gap-2' : 'gap-3';
+
             return (
               <ContextMenu key={uniqueKey}>
                 <ContextMenuTrigger asChild>
               <div
+                data-density={density}
+                data-focused={isFocused}
+                data-testid={`package-card-${packageKey}`}
                 className={`
-                grid gap-3 p-4
+                grid ${cardGapClass} ${cardPaddingClass}
                 bg-card border rounded-lg cursor-pointer
                 hover:bg-accent/50 transition-colors
                 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start
                 ${isSelected ? "border-primary bg-accent/30" : "border-border"}
+                ${isFocused ? "ring-2 ring-primary/40" : ""}
               `}
                 onClick={() => {
-                  const params = new URLSearchParams({ name: pkg.name });
-                  if (pkg.provider) params.set('provider', pkg.provider);
-                  router.push(`/packages/detail?${params.toString()}`);
+                  setFocusedRowKey(packageKey);
+                  openDetailSheet({
+                    packageName: pkg.name,
+                    provider: pkg.provider,
+                    initialTab: 'overview',
+                  });
                 }}
               >
                 {/* Left side - checkbox and info */}
@@ -209,9 +229,20 @@ export function PackageList({
                         <Pin className="h-3 w-3 text-muted-foreground" />
                       )}
                     </div>
-                    {"description" in pkg && pkg.description && (
-                      <span className="text-sm text-muted-foreground line-clamp-2 sm:line-clamp-1">
+                    {"description" in pkg && pkg.description && density !== 'compact' && (
+                      <span
+                        className={
+                          density === 'detailed'
+                            ? 'text-sm text-muted-foreground line-clamp-2'
+                            : 'text-sm text-muted-foreground line-clamp-2 sm:line-clamp-1'
+                        }
+                      >
                         {pkg.description}
+                      </span>
+                    )}
+                    {density === 'detailed' && 'installed_at' in pkg && pkg.installed_at && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {t('packages.table.installedAt')}: {new Date(pkg.installed_at).toLocaleString()}
                       </span>
                     )}
                   </div>

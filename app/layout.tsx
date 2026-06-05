@@ -11,6 +11,7 @@ import {
   TrayProvider,
   DeferredProviders,
   DownloadRuntimeProvider,
+  QueryProvider,
 } from "@/components/providers";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
@@ -45,16 +46,18 @@ export default function RootLayout({
           enableColorScheme
         >
           <LocaleProvider initialLocale="en" messages={{ en, zh }}>
-            <AppShell>{children}</AppShell>
-            <DeferredProviders>
-              <TrayProvider>
-                <PluginUiEffectsProvider>
-                  <DownloadRuntimeProvider>
-                    <LogProvider>{null}</LogProvider>
-                  </DownloadRuntimeProvider>
-                </PluginUiEffectsProvider>
-              </TrayProvider>
-            </DeferredProviders>
+            <QueryProvider>
+              <AppShell>{children}</AppShell>
+              <DeferredProviders>
+                <TrayProvider>
+                  <PluginUiEffectsProvider>
+                    <DownloadRuntimeProvider>
+                      <LogProvider>{null}</LogProvider>
+                    </DownloadRuntimeProvider>
+                  </PluginUiEffectsProvider>
+                </TrayProvider>
+              </DeferredProviders>
+            </QueryProvider>
           </LocaleProvider>
         </ThemeProvider>
         <Toaster position="bottom-right" richColors />

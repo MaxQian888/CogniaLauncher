@@ -83,6 +83,48 @@ let mockSearchResults: Array<{
       licenses: Record<string, number>;
     };
   },
+  // v5 UI state additions
+  activeChips: {
+    status: [] as string[],
+    providers: [] as string[],
+    collections: [] as string[],
+    licenses: [] as string[],
+  },
+  toggleStatusChip: jest.fn(),
+  toggleProviderChip: jest.fn(),
+  toggleCollectionChip: jest.fn(),
+  toggleLicenseChip: jest.fn(),
+  clearChips: jest.fn(),
+  viewMode: 'card' as 'card' | 'table',
+  density: 'compact' as 'compact' | 'comfortable' | 'detailed',
+  setViewMode: jest.fn(),
+  toggleViewMode: jest.fn(),
+  setDensity: jest.fn(),
+  cycleDensity: jest.fn(),
+  detailSheet: {
+    open: false,
+    packageName: null as string | null,
+    provider: null as string | null,
+    initialTab: 'overview' as 'overview' | 'versions' | 'dependencies' | 'history',
+    widthPx: 480,
+  },
+  openDetailSheet: jest.fn(),
+  closeDetailSheet: jest.fn(),
+  setDetailSheetTab: jest.fn(),
+  setDetailSheetWidth: jest.fn(),
+  focusedRowKey: null as string | null,
+  setFocusedRowKey: jest.fn(),
+  togglePackageSelection: jest.fn(),
+  selectAllPackages: jest.fn(),
+  pinnedPackages: [] as string[],
+  installedPackages: [] as Array<{
+    name: string;
+    version: string;
+    provider: string;
+    install_path: string;
+    installed_at: string;
+    is_global: boolean;
+  }>,
 };
 let mockPreflightSummary: null | {
   results: Array<{
@@ -145,7 +187,8 @@ jest.mock('@/hooks/packages/use-packages', () => ({
 }));
 
 jest.mock('@/lib/stores/packages', () => ({
-  usePackageStore: () => mockPackageStoreState,
+  usePackageStore: (selector?: (s: typeof mockPackageStoreState) => unknown) =>
+    selector ? selector(mockPackageStoreState) : mockPackageStoreState,
 }));
 
 jest.mock('@/hooks/shared/use-keyboard-shortcuts', () => ({
@@ -305,6 +348,13 @@ jest.mock('@/components/packages/package-list', () => ({
 
 jest.mock('@/components/packages/package-details-dialog', () => ({
   PackageDetailsDialog: (props: Record<string, unknown>) => {
+    mockPackageDetailsDialogProps = props;
+    return null;
+  },
+}));
+
+jest.mock('@/components/packages/detail/package-detail-sheet', () => ({
+  PackageDetailSheet: (props: Record<string, unknown>) => {
     mockPackageDetailsDialogProps = props;
     return null;
   },
@@ -495,7 +545,7 @@ describe('PackagesPage', () => {
     const user = userEvent.setup();
     render(<PackagesPage />);
 
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
     await waitFor(() => {
       expect(screen.getByText('Click to check for updates')).toBeInTheDocument();
     });
@@ -629,7 +679,7 @@ describe('PackagesPage', () => {
   it('checks for updates on updates tab', async () => {
     const user = userEvent.setup();
     render(<PackagesPage />);
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /check for updates/i })).toBeInTheDocument();
     });
@@ -659,7 +709,7 @@ describe('PackagesPage', () => {
 
     const user = userEvent.setup();
     render(<PackagesPage />);
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
 
     await waitFor(() => {
       expect(screen.getByText('1 providers unsupported')).toBeInTheDocument();
@@ -688,7 +738,7 @@ describe('PackagesPage', () => {
 
     const user = userEvent.setup();
     render(<PackagesPage />);
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
 
     await waitFor(() => {
       expect(screen.getByText('1 providers partially supported')).toBeInTheDocument();
@@ -709,7 +759,7 @@ describe('PackagesPage', () => {
     const user = userEvent.setup();
     render(<PackagesPage />);
 
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /common.update/i })).toBeInTheDocument();
     });
@@ -721,42 +771,34 @@ describe('PackagesPage', () => {
     });
   });
 
-  it('passes selected version through pin action from package detail dialog', async () => {
-    const user = userEvent.setup();
+  it('passes selected version through pin action from package detail sheet', async () => {
     render(<PackagesPage />);
-
-    await user.click(screen.getByTestId('select-installed'));
 
     expect(mockPackageDetailsDialogProps).toBeTruthy();
     const onPin = mockPackageDetailsDialogProps?.onPin as
-      | ((name: string, version?: string) => Promise<void>)
+      | ((name: string, version?: string, provider?: string) => Promise<void>)
       | undefined;
     expect(onPin).toBeDefined();
 
-    await onPin?.('typescript', '4.9.0');
+    // The detail sheet always supplies the provider when pinning; the page is
+    // expected to forward it into the scoped package key.
+    await onPin?.('typescript', '4.9.0', 'npm');
 
     expect(mockPinPackage).toHaveBeenCalledWith('npm:typescript', '4.9.0');
   });
 
-  it('evaluates installed/current version by provider-aware package identity in detail dialog', async () => {
-    mockSearchResults = [
-      {
-        name: 'typescript',
-        provider: 'pip',
-        description: 'python wrapper',
-        latest_version: '1.0.0',
-      },
-    ];
-
-    const user = userEvent.setup();
+  it('forwards install action through detail sheet with provider context', async () => {
     render(<PackagesPage />);
 
-    await user.click(screen.getByText(/Search Results/));
-    await user.click(screen.getByTestId('select-search'));
-
     expect(mockPackageDetailsDialogProps).toBeTruthy();
-    expect(mockPackageDetailsDialogProps?.isInstalled).toBe(false);
-    expect(mockPackageDetailsDialogProps?.currentVersion).toBeUndefined();
+    const onInstall = mockPackageDetailsDialogProps?.onInstall as
+      | ((name: string, version?: string, provider?: string) => Promise<void>)
+      | undefined;
+    expect(onInstall).toBeDefined();
+
+    await onInstall?.('typescript', '4.9.0', 'npm');
+
+    expect(mockInstallPackages).toHaveBeenCalledWith(['npm:typescript@4.9.0']);
   });
 
   it('switches to dependencies tab', async () => {
@@ -811,7 +853,7 @@ describe('PackagesPage', () => {
 
     const user = userEvent.setup();
     render(<PackagesPage />);
-    await user.click(screen.getByText(/Updates/));
+    await user.click(screen.getByRole('tab', { name: /Updates/ }));
 
     await waitFor(() => {
       expect(screen.getByTitle(longName)).toBeInTheDocument();

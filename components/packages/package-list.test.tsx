@@ -7,6 +7,8 @@ const mockPush = jest.fn();
 const mockTogglePackageSelection = jest.fn();
 const mockSelectAllPackages = jest.fn();
 const mockClearPackageSelection = jest.fn();
+const mockOpenDetailSheet = jest.fn();
+const mockSetFocusedRowKey = jest.fn();
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -44,14 +46,23 @@ jest.mock("@/components/providers/locale-provider", () => ({
   }),
 }));
 
-jest.mock("@/lib/stores/packages", () => ({
-  usePackageStore: () => ({
-    selectedPackages: [],
-    togglePackageSelection: mockTogglePackageSelection,
-    selectAllPackages: mockSelectAllPackages,
-    clearPackageSelection: mockClearPackageSelection,
-  }),
-}));
+jest.mock("@/lib/stores/packages", () => {
+  const usePackageStore = (selector?: (s: Record<string, unknown>) => unknown) => {
+    // Lazy ref reads avoid jest hoist-order issues with the outer mock fns.
+    const storeState = {
+      selectedPackages: [] as string[],
+      togglePackageSelection: mockTogglePackageSelection,
+      selectAllPackages: mockSelectAllPackages,
+      clearPackageSelection: mockClearPackageSelection,
+      density: 'comfortable',
+      openDetailSheet: mockOpenDetailSheet,
+      setFocusedRowKey: mockSetFocusedRowKey,
+      focusedRowKey: null as string | null,
+    };
+    return selector ? selector(storeState as unknown as Record<string, unknown>) : storeState;
+  };
+  return { usePackageStore };
+});
 
 const mockSearchPackages: PackageSummary[] = [
   { name: "numpy", provider: "pip", description: "Numerical Python", latest_version: "1.24.0" },
@@ -255,7 +266,7 @@ describe("PackageList", () => {
     expect(mockSelectAllPackages).toHaveBeenCalled();
   });
 
-  it("uses package detail routing as the primary click action for search results", async () => {
+  it("opens the detail sheet as the primary click action for search results", async () => {
     const user = userEvent.setup();
     const onSelect = jest.fn();
 
@@ -264,6 +275,14 @@ describe("PackageList", () => {
     await user.click(screen.getByText("numpy"));
 
     expect(onSelect).not.toHaveBeenCalled();
-    expect(mockPush).toHaveBeenCalledWith("/packages/detail?name=numpy&provider=pip");
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockOpenDetailSheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        packageName: "numpy",
+        provider: "pip",
+        initialTab: "overview",
+      }),
+    );
+    expect(mockSetFocusedRowKey).toHaveBeenCalledWith("pip:numpy");
   });
 });

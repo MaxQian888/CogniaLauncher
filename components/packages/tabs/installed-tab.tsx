@@ -3,6 +3,9 @@
 import { Skeleton } from '@/components/ui/skeleton';
 import { InstalledFilterBar, useInstalledFilter } from '@/components/packages/installed-filter-bar';
 import { PackageList } from '@/components/packages/package-list';
+import { VirtualizedDataTable } from '@/components/packages/list/virtualized-data-table';
+import { usePackageStore } from '@/lib/stores/packages';
+import { applyChipFilters } from '@/lib/package-chip-filters';
 import type { InstalledPackage, PackageSummary, ProviderInfo } from '@/lib/tauri';
 
 export interface InstalledTabProps {
@@ -35,6 +38,17 @@ export function InstalledTab({
   onBookmark,
 }: InstalledTabProps) {
   const { filter, setFilter, filteredPackages } = useInstalledFilter(packages);
+  const viewMode = usePackageStore((s) => s.viewMode);
+  const activeChips = usePackageStore((s) => s.activeChips);
+
+  const chipFilteredPackages = applyChipFilters(filteredPackages, {
+    activeChips,
+    pinnedPackages,
+    bookmarkedPackages,
+    installedPackages: packages,
+    updates: [],
+    source: 'installed',
+  });
 
   return (
     <>
@@ -50,9 +64,22 @@ export function InstalledTab({
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
+      ) : viewMode === 'table' ? (
+        <VirtualizedDataTable
+          packages={chipFilteredPackages}
+          type="installed"
+          pinnedPackages={pinnedPackages}
+          bookmarkedPackages={bookmarkedPackages}
+          onUninstall={onUninstall}
+          onSelect={onSelect}
+          onResolveDependencies={onResolveDependencies}
+          onPin={onPin}
+          onUnpin={onUnpin}
+          onBookmark={onBookmark}
+        />
       ) : (
         <PackageList
-          packages={filteredPackages}
+          packages={chipFilteredPackages}
           type="installed"
           pinnedPackages={pinnedPackages}
           bookmarkedPackages={bookmarkedPackages}

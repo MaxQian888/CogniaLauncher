@@ -5,7 +5,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PackageList } from '@/components/packages/package-list';
+import { VirtualizedDataTable } from '@/components/packages/list/virtualized-data-table';
 import { useLocale } from '@/components/providers/locale-provider';
+import { usePackageStore } from '@/lib/stores/packages';
+import { applyChipFilters } from '@/lib/package-chip-filters';
 import type { PackageSummary, InstalledPackage } from '@/lib/tauri';
 
 export interface SearchRequest {
@@ -165,24 +168,91 @@ export function SearchResultsTab({
         </Card>
       ) : null}
 
-      {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 w-full" />
-          ))}
-        </div>
-      ) : (
-        <PackageList
-          packages={searchResults}
-          type="search"
-          installing={installing}
-          resolvingDependencyKey={resolvingDependencyKey}
-          onInstall={onInstall}
-          onSelect={onSelect}
-          onResolveDependencies={onResolveDependencies}
-          showSelectAll={false}
-        />
-      )}
+      <SearchResultsBody
+        loading={loading}
+        searchResults={searchResults}
+        installing={installing}
+        resolvingDependencyKey={resolvingDependencyKey}
+        onInstall={onInstall}
+        onSelect={onSelect}
+        onResolveDependencies={onResolveDependencies}
+      />
     </div>
+  );
+}
+
+interface SearchResultsBodyProps {
+  loading: boolean;
+  searchResults: PackageSummary[];
+  installing: string[];
+  resolvingDependencyKey: string | null;
+  onInstall: (name: string) => void;
+  onSelect: (pkg: PackageSummary | InstalledPackage) => void;
+  onResolveDependencies: (pkg: PackageSummary | InstalledPackage, source: 'installed' | 'search') => void;
+}
+
+function SearchResultsBody({
+  loading,
+  searchResults,
+  installing,
+  resolvingDependencyKey,
+  onInstall,
+  onSelect,
+  onResolveDependencies,
+}: SearchResultsBodyProps) {
+  const viewMode = usePackageStore((s) => s.viewMode);
+  const activeChips = usePackageStore((s) => s.activeChips);
+  const pinnedPackages = usePackageStore((s) => s.pinnedPackages);
+  const bookmarkedPackages = usePackageStore((s) => s.bookmarkedPackages);
+  const installedPackages = usePackageStore((s) => s.installedPackages);
+  const availableUpdates = usePackageStore((s) => s.availableUpdates);
+
+  if (loading) {
+    return (
+      <div className="space-y-2">
+        {[1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-16 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  const filtered = applyChipFilters(searchResults, {
+    activeChips,
+    pinnedPackages,
+    bookmarkedPackages,
+    installedPackages,
+    updates: availableUpdates,
+    source: 'search',
+  });
+
+  if (viewMode === 'table') {
+    return (
+      <VirtualizedDataTable
+        packages={filtered}
+        type="search"
+        installing={installing}
+        pinnedPackages={pinnedPackages}
+        bookmarkedPackages={bookmarkedPackages}
+        onInstall={onInstall}
+        onSelect={onSelect}
+        onResolveDependencies={onResolveDependencies}
+      />
+    );
+  }
+
+  return (
+    <PackageList
+      packages={filtered}
+      type="search"
+      installing={installing}
+      resolvingDependencyKey={resolvingDependencyKey}
+      pinnedPackages={pinnedPackages}
+      bookmarkedPackages={bookmarkedPackages}
+      onInstall={onInstall}
+      onSelect={onSelect}
+      onResolveDependencies={onResolveDependencies}
+      showSelectAll={false}
+    />
   );
 }
