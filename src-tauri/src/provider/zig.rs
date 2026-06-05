@@ -1882,6 +1882,7 @@ mod tests {
                 name: "zig".into(),
                 version: Some("0.99.0".into()),
                 force: false,
+                ..Default::default()
             })
             .await;
         assert!(result.is_err());
@@ -1902,6 +1903,7 @@ mod tests {
                 name: "zig".into(),
                 version: None,
                 force: false,
+                ..Default::default()
             })
             .await;
         assert!(result.is_err());
@@ -1920,6 +1922,7 @@ mod tests {
                 name: "zig".into(),
                 version: Some("0.13.0".into()),
                 force: false,
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -1944,6 +1947,7 @@ mod tests {
                 name: "zig".into(),
                 version: Some("0.13.0".into()),
                 force: false,
+                ..Default::default()
             })
             .await
             .unwrap();

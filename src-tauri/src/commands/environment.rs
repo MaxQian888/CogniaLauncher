@@ -1070,6 +1070,7 @@ pub async fn env_install(
         version: Some(version.clone()),
         global: true,
         force: false,
+        ..Default::default()
     };
 
     // Check cancellation before starting install

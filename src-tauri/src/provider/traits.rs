@@ -64,12 +64,39 @@ pub struct InstalledPackage {
     pub is_global: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InstallRequest {
     pub name: String,
     pub version: Option<String>,
     pub global: bool,
     pub force: bool,
+    /// Installation scope ("user" | "machine" | "project") for providers
+    /// that support scoped installs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Target architecture (e.g. "x64", "arm64") for providers that support it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<String>,
+    /// Custom installation directory for providers that support it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_location: Option<String>,
+    /// Extra CLI arguments resolved from persisted install options
+    /// (operation-appropriate: install vs update args).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_args: Vec<String>,
+    /// Opt in to pre-release builds where the provider supports them.
+    #[serde(default)]
+    pub prerelease: bool,
+    /// Run the provider's interactive (windowed) installer when supported.
+    #[serde(default)]
+    pub interactive: bool,
+    /// Run the operation elevated (admin/sudo) — honored by the operation
+    /// queue's elevation wrapper.
+    #[serde(default)]
+    pub run_elevated: bool,
+    /// Skip artifact integrity checks (queue retry mode).
+    #[serde(default)]
+    pub skip_integrity: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,11 +109,17 @@ pub struct InstallReceipt {
     pub installed_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UninstallRequest {
     pub name: String,
     pub version: Option<String>,
     pub force: bool,
+    /// Extra CLI arguments resolved from persisted install options.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_args: Vec<String>,
+    /// Run the operation elevated (admin/sudo).
+    #[serde(default)]
+    pub run_elevated: bool,
 }
 
 #[derive(Debug, Clone, Default)]

@@ -42,13 +42,29 @@ pub struct Orchestrator {
     registry: Arc<RwLock<ProviderRegistry>>,
     #[allow(dead_code)]
     settings: Settings,
+    /// Snapshot of persisted per-package install options, applied to every
+    /// install/uninstall request the orchestrator builds.
+    install_options: Option<crate::core::install_options::InstallOptionsStore>,
 }
 
 impl Orchestrator {
     const VERSION_VERIFY_RETRIES: usize = 3;
     const VERSION_VERIFY_DELAY_MS: u64 = 500;
     pub fn new(registry: Arc<RwLock<ProviderRegistry>>, settings: Settings) -> Self {
-        Self { registry, settings }
+        Self {
+            registry,
+            settings,
+            install_options: None,
+        }
+    }
+
+    /// Attach an install-options snapshot applied to every built request.
+    pub fn with_install_options(
+        mut self,
+        install_options: crate::core::install_options::InstallOptionsStore,
+    ) -> Self {
+        self.install_options = Some(install_options);
+        self
     }
 
     pub async fn plan_install(&self, packages: &[String]) -> CogniaResult<InstallPlan> {
@@ -279,7 +295,7 @@ impl Orchestrator {
                 return Err(err);
             }
 
-            let request = InstallRequest {
+            let mut request = InstallRequest {
                 name: planned.name.clone(),
                 version: if planned.version == "*" {
                     None
@@ -288,7 +304,16 @@ impl Orchestrator {
                 },
                 global: true,
                 force: false,
+                ..Default::default()
             };
+            if let Some(options) = &self.install_options {
+                options
+                    .effective(&planned.provider, &planned.name)
+                    .apply_to_install_request(
+                        &mut request,
+                        crate::core::install_options::InstallOptionsOperation::Install,
+                    );
+            }
 
             match provider.install(request).await {
                 Ok(mut receipt) => {
@@ -388,14 +413,19 @@ impl Orchestrator {
                 .await
                 .unwrap_or_else(|_| "unknown".to_string());
 
-            match provider
-                .uninstall(crate::provider::UninstallRequest {
-                    name: spec.name.clone(),
-                    version: None,
-                    force: false,
-                })
-                .await
-            {
+            let mut request = crate::provider::UninstallRequest {
+                name: spec.name.clone(),
+                version: None,
+                force: false,
+                ..Default::default()
+            };
+            if let Some(options) = &self.install_options {
+                options
+                    .effective(provider.id(), &spec.name)
+                    .apply_to_uninstall_request(&mut request);
+            }
+
+            match provider.uninstall(request).await {
                 Ok(()) => {
                     let _ = HistoryManager::record_uninstall(
                         &spec.name,

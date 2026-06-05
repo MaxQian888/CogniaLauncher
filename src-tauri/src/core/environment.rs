@@ -632,6 +632,7 @@ impl EnvironmentManager {
                 version: Some(version.to_string()),
                 global: true,
                 force: false,
+                ..Default::default()
             })
             .await?;
 
@@ -653,6 +654,7 @@ impl EnvironmentManager {
                 name: logical,
                 version: Some(version.to_string()),
                 force: false,
+                ..Default::default()
             })
             .await?;
 
@@ -839,6 +841,7 @@ impl EnvironmentManager {
                     name: logical.clone(),
                     version: Some(version.clone()),
                     force: false,
+                    ..Default::default()
                 })
                 .await
             {

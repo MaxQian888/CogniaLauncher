@@ -133,6 +133,13 @@ pub struct BatchManager {
     max_parallel: usize,
     max_retries: u32,
     cancel_token: Option<CancellationToken>,
+    /// Snapshot of the package pin store; batch_update consults it so pinned
+    /// and ignored packages are skipped (with a reported reason) and gated
+    /// packages update only within their allowed range.
+    pin_store: Option<crate::core::package_pins::PinStore>,
+    /// Snapshot of persisted per-package install options, applied to every
+    /// install/update/uninstall request this manager builds.
+    install_options: Option<Arc<crate::core::install_options::InstallOptionsStore>>,
 }
 
 impl BatchManager {
@@ -145,7 +152,24 @@ impl BatchManager {
             max_parallel: if max_parallel > 0 { max_parallel } else { 4 },
             max_retries,
             cancel_token: None,
+            pin_store: None,
+            install_options: None,
         }
+    }
+
+    /// Attach a pin-store snapshot consulted during batch_update.
+    pub fn with_pin_store(mut self, pin_store: crate::core::package_pins::PinStore) -> Self {
+        self.pin_store = Some(pin_store);
+        self
+    }
+
+    /// Attach an install-options snapshot applied to every built request.
+    pub fn with_install_options(
+        mut self,
+        install_options: crate::core::install_options::InstallOptionsStore,
+    ) -> Self {
+        self.install_options = Some(Arc::new(install_options));
+        self
     }
 
     /// Set a cancellation token for this batch manager
@@ -284,7 +308,12 @@ impl BatchManager {
                 });
 
                 match self
-                    .install_single(spec, request.global, request.force)
+                    .install_single(
+                        spec,
+                        request.global,
+                        request.force,
+                        crate::core::install_options::InstallOptionsOperation::Install,
+                    )
                     .await
                 {
                     Ok(item) => {
@@ -433,6 +462,10 @@ impl BatchManager {
         let start_time = std::time::Instant::now();
         let registry = self.registry.read().await;
 
+        // Explicitly selected packages override soft (Pinning) pins —
+        // winget --include-pinned semantics. Blocking and Gating still apply.
+        let explicit_selection = packages.is_some();
+
         // Get list of packages to update
         let to_update: Vec<PackageSpec> = if let Some(pkgs) = packages {
             pkgs.iter().map(|p| PackageSpec::parse(p)).collect()
@@ -486,6 +519,79 @@ impl BatchManager {
 
             match update_available {
                 Ok(Some((current, latest, provider))) => {
+                    // Pin / ignore enforcement (reported, never silent).
+                    let mut target_version = latest.clone();
+                    if let Some(pins) = &self.pin_store {
+                        use crate::core::package_pins::PinDecision;
+
+                        if pins.is_update_ignored(&provider, &spec.name, &latest) {
+                            skipped.push(BatchItemSkipped {
+                                name: spec.name.clone(),
+                                reason: format!("update to {} is ignored", latest),
+                            });
+                            continue;
+                        }
+
+                        match pins.evaluate_update(
+                            &provider,
+                            &spec.name,
+                            &latest,
+                            explicit_selection,
+                        ) {
+                            PinDecision::Allowed | PinDecision::GatedAllowed => {}
+                            PinDecision::BlockedHard => {
+                                skipped.push(BatchItemSkipped {
+                                    name: spec.name.clone(),
+                                    reason: "pinned (blocking)".into(),
+                                });
+                                continue;
+                            }
+                            PinDecision::BlockedSoft => {
+                                skipped.push(BatchItemSkipped {
+                                    name: spec.name.clone(),
+                                    reason: "pinned".into(),
+                                });
+                                continue;
+                            }
+                            PinDecision::GatedBlocked => {
+                                // Latest escapes the gate: fall back to the
+                                // highest in-range version newer than current.
+                                let registry = self.registry.read().await;
+                                let candidates: Vec<String> = match registry.get(&provider) {
+                                    Some(p) => p
+                                        .get_versions(&spec.name)
+                                        .await
+                                        .map(|versions| {
+                                            versions.into_iter().map(|v| v.version).collect()
+                                        })
+                                        .unwrap_or_default(),
+                                    None => Vec::new(),
+                                };
+                                drop(registry);
+
+                                match pins.effective_latest_allowed(
+                                    &provider,
+                                    &spec.name,
+                                    &current,
+                                    &candidates,
+                                ) {
+                                    Some(effective) => target_version = effective,
+                                    None => {
+                                        skipped.push(BatchItemSkipped {
+                                            name: spec.name.clone(),
+                                            reason: format!(
+                                                "pinned (gated: no update within allowed range, latest is {})",
+                                                latest
+                                            ),
+                                        });
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let latest = target_version;
+
                     on_progress(BatchProgress::Installing {
                         package: spec.name.clone(),
                         current: idx + 1,
@@ -498,7 +604,15 @@ impl BatchManager {
                         provider: Some(provider.clone()),
                     };
 
-                    match self.install_single(&spec, true, true).await {
+                    match self
+                        .install_single(
+                            &spec,
+                            true,
+                            true,
+                            crate::core::install_options::InstallOptionsOperation::Update,
+                        )
+                        .await
+                    {
                         Ok(mut item) => {
                             item.action = format!("updated {} -> {}", current, latest);
                             let _ = HistoryManager::record_update(
@@ -571,9 +685,18 @@ impl BatchManager {
         let results: Vec<_> = stream::iter(specs.into_iter().enumerate())
             .map(|(idx, spec)| {
                 let registry = registry.clone();
+                let install_options = self.install_options.clone();
                 async move {
-                    let result =
-                        Self::install_with_retry(registry, &spec, global, force, max_retries).await;
+                    let result = Self::install_with_retry(
+                        registry,
+                        &spec,
+                        global,
+                        force,
+                        max_retries,
+                        install_options,
+                        crate::core::install_options::InstallOptionsOperation::Install,
+                    )
+                    .await;
                     (idx, spec, result)
                 }
             })
@@ -606,6 +729,8 @@ impl BatchManager {
         global: bool,
         force: bool,
         max_retries: u32,
+        install_options: Option<Arc<crate::core::install_options::InstallOptionsStore>>,
+        operation: crate::core::install_options::InstallOptionsOperation,
     ) -> Result<BatchItemResult, BatchItemError> {
         let mut last_error = String::new();
 
@@ -636,12 +761,18 @@ impl BatchManager {
                 }
             };
 
-            let request = InstallRequest {
+            let mut request = InstallRequest {
                 name: spec.name.clone(),
                 version: spec.version.clone(),
                 global,
                 force,
+                ..Default::default()
             };
+            if let Some(options) = &install_options {
+                options
+                    .effective(provider.id(), &spec.name)
+                    .apply_to_install_request(&mut request, operation);
+            }
 
             match provider.install(request).await {
                 Ok(receipt) => {
@@ -676,8 +807,18 @@ impl BatchManager {
         spec: &PackageSpec,
         global: bool,
         force: bool,
+        operation: crate::core::install_options::InstallOptionsOperation,
     ) -> Result<BatchItemResult, BatchItemError> {
-        Self::install_with_retry(self.registry.clone(), spec, global, force, self.max_retries).await
+        Self::install_with_retry(
+            self.registry.clone(),
+            spec,
+            global,
+            force,
+            self.max_retries,
+            self.install_options.clone(),
+            operation,
+        )
+        .await
     }
 
     async fn uninstall_single(
@@ -726,11 +867,17 @@ impl BatchManager {
             .and_then(|packages| packages.first().map(|pkg| pkg.version.clone()))
             .unwrap_or_else(|| "unknown".to_string());
 
-        let request = UninstallRequest {
+        let mut request = UninstallRequest {
             name: spec.name.clone(),
             version: None,
             force,
+            ..Default::default()
         };
+        if let Some(options) = &self.install_options {
+            options
+                .effective(provider.id(), &spec.name)
+                .apply_to_uninstall_request(&mut request);
+        }
 
         match provider.uninstall(request).await {
             Ok(_) => Ok(BatchItemResult {

@@ -1286,6 +1286,7 @@ host_fn!(pub cognia_pkg_install(user_data: HostContext; input: String) -> String
             version: install.version,
             force: false,
             global: true,
+            ..Default::default()
         };
 
         if let Some(provider_id) = &install.provider {
@@ -1421,6 +1422,7 @@ host_fn!(pub cognia_pkg_uninstall(user_data: HostContext; input: String) -> Stri
             name: req.name.clone(),
             version: req.version,
             force: false,
+            ..Default::default()
         };
 
         if let Some(provider_id) = &req.provider {
@@ -1688,6 +1690,7 @@ host_fn!(pub cognia_env_install_version(user_data: HostContext; input: String) -
                         version: Some(req.version.clone()),
                         force: false,
                         global: true,
+                        ..Default::default()
                     };
                     provider.install(install_req).await
                         .map_err(|e| ExtismError::msg(e.to_string()))?;
@@ -4777,6 +4780,7 @@ host_fn!(pub cognia_batch_install(user_data: HostContext; input: String) -> Stri
                     parallel: true,
                     force: false,
                     global: true,
+                    ..Default::default()
                 },
                 |_| {},
             )

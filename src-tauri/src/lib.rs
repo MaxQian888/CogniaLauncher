@@ -270,6 +270,14 @@ pub fn run() {
             let settings = app.state::<SharedSettings>().inner().clone();
             let tray_state = app.state::<SharedTrayState>().inner().clone();
             let custom_detection = app.state::<SharedCustomDetectionManager>().inner().clone();
+            let package_pin_store = app
+                .state::<core::package_pins::SharedPinStore>()
+                .inner()
+                .clone();
+            let install_options_store = app
+                .state::<core::install_options::SharedInstallOptionsStore>()
+                .inner()
+                .clone();
 
             // Get config directory for custom detection rules
             let config_dir = app.path().app_config_dir().unwrap_or_default();
@@ -295,6 +303,28 @@ pub fn run() {
                     }
                     Err(e) => {
                         info!("Using default settings: {}", e);
+                    }
+                }
+
+                // Hydrate the package pin store (migrating legacy settings pins
+                // on first run) and the per-package install options store.
+                {
+                    let settings_guard = settings.read().await;
+                    match core::package_pins::PinStore::load_or_migrate(&settings_guard).await {
+                        Ok(loaded) => {
+                            let mut guard = package_pin_store.write().await;
+                            *guard = loaded;
+                        }
+                        Err(e) => info!("Using empty package pin store: {}", e),
+                    }
+                    drop(settings_guard);
+
+                    match core::install_options::InstallOptionsStore::load().await {
+                        Ok(loaded) => {
+                            let mut guard = install_options_store.write().await;
+                            *guard = loaded;
+                        }
+                        Err(e) => info!("Using empty install options store: {}", e),
                     }
                 }
 
@@ -671,6 +701,10 @@ pub fn run() {
         .manage(Arc::new(RwLock::new(HashMap::new())) as CancellationTokens)
         .manage(Arc::new(RwLock::new(core::session_pin::SessionPinStore::default()))
             as core::session_pin::SharedSessionPinStore)
+        .manage(Arc::new(RwLock::new(core::package_pins::PinStore::default()))
+            as core::package_pins::SharedPinStore)
+        .manage(Arc::new(RwLock::new(core::install_options::InstallOptionsStore::default()))
+            as core::install_options::SharedInstallOptionsStore)
         .manage(Arc::new(RwLock::new(TrayState::default())) as SharedTrayState)
         .manage(Arc::new(RwLock::new(CustomDetectionManager::new(
             std::path::Path::new(""),
@@ -870,6 +904,18 @@ pub fn run() {
             commands::batch::get_install_history,
             commands::batch::get_package_history,
             commands::batch::clear_install_history,
+            // Package pin commands (three-tier pins + ignored updates)
+            commands::package_pins::pin_set,
+            commands::package_pins::pin_remove,
+            commands::package_pins::pin_list,
+            commands::package_pins::ignored_update_add,
+            commands::package_pins::ignored_update_remove,
+            commands::package_pins::ignored_update_list,
+            // Per-package install options commands
+            commands::install_options::install_options_get,
+            commands::install_options::install_options_set,
+            commands::install_options::install_options_reset,
+            commands::install_options::install_options_list_overrides,
             // Health check commands
             commands::health_check::health_check_all,
             commands::health_check::health_check_environment,

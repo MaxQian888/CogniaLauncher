@@ -28,7 +28,7 @@ fn emit_batch_progress(app_handle: &AppHandle, progress: &BatchProgress) {
     let _ = app_handle.emit("batch-progress", progress);
 }
 
-fn parse_package_scope_key(raw: &str) -> (Option<String>, String) {
+pub(crate) fn parse_package_scope_key(raw: &str) -> (Option<String>, String) {
     let trimmed = raw.trim();
     if let Some((provider, name)) = trimmed.split_once(':') {
         if !provider.is_empty() && !provider.contains('@') {
@@ -81,10 +81,13 @@ pub async fn batch_install(
     app_handle: AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    install_options: State<'_, crate::core::install_options::SharedInstallOptionsStore>,
 ) -> Result<BatchResult, String> {
     let settings_ref = settings.inner().clone();
     let settings = settings.read().await.clone();
-    let manager = BatchManager::new(registry.inner().clone(), settings);
+    let options_snapshot = install_options.read().await.clone();
+    let manager = BatchManager::new(registry.inner().clone(), settings)
+        .with_install_options(options_snapshot);
 
     let request = BatchInstallRequest {
         packages,
@@ -122,10 +125,13 @@ pub async fn batch_uninstall(
     app_handle: AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    install_options: State<'_, crate::core::install_options::SharedInstallOptionsStore>,
 ) -> Result<BatchResult, String> {
     let settings_ref = settings.inner().clone();
     let settings = settings.read().await.clone();
-    let manager = BatchManager::new(registry.inner().clone(), settings);
+    let options_snapshot = install_options.read().await.clone();
+    let manager = BatchManager::new(registry.inner().clone(), settings)
+        .with_install_options(options_snapshot);
 
     let result = manager
         .batch_uninstall(packages, force.unwrap_or(false), |progress| {
@@ -154,10 +160,13 @@ pub async fn batch_update(
     app_handle: AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<BatchResult, String> {
     let settings_ref = settings.inner().clone();
     let settings = settings.read().await.clone();
-    let manager = BatchManager::new(registry.inner().clone(), settings);
+    let pin_snapshot = pin_store.read().await.clone();
+    let manager =
+        BatchManager::new(registry.inner().clone(), settings).with_pin_store(pin_snapshot);
 
     let result = manager
         .batch_update(packages, |progress| {
@@ -519,6 +528,38 @@ pub struct UpdateCheckResult {
     pub latest_version: String,
     pub provider: String,
     pub update_type: String, // "major", "minor", "patch"
+    /// For gated packages: the highest in-range version the pin allows.
+    /// `None` means the true latest is directly allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_version: Option<String>,
+    /// Pin kind that shaped this entry (currently only `gating`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_kind: Option<crate::core::package_pins::PinKind>,
+}
+
+/// An update suppressed by a pin — reported, never silently dropped.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdatePinnedEntry {
+    pub name: String,
+    pub current_version: String,
+    pub latest_version: String,
+    pub provider: String,
+    pub pin_kind: crate::core::package_pins::PinKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gated_version_pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// An update suppressed by the ignore list — reported, never silently dropped.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateIgnoredEntry {
+    pub name: String,
+    pub current_version: String,
+    pub latest_version: String,
+    pub provider: String,
+    /// The matching ignore entry ("*" = whole package).
+    pub ignored_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -529,6 +570,12 @@ pub struct UpdateCheckSummary {
     pub errors: Vec<UpdateCheckError>,
     pub provider_outcomes: Vec<UpdateCheckProviderOutcome>,
     pub coverage: UpdateCheckCoverage,
+    /// Updates excluded by pins (with kind/pattern so the UI can explain why).
+    #[serde(default)]
+    pub pinned: Vec<UpdatePinnedEntry>,
+    /// Updates excluded by the ignored-updates list.
+    #[serde(default)]
+    pub ignored: Vec<UpdateIgnoredEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -598,6 +645,8 @@ fn to_update_check_result(
             update.provider
         },
         update_type: classify_update_type(&update.current_version, &update.latest_version),
+        effective_version: None,
+        pin_kind: None,
     }
 }
 
@@ -666,6 +715,8 @@ async fn fallback_check_updates_with_versions(
                             latest_version: latest.version.clone(),
                             provider: provider_id.to_string(),
                             update_type: classify_update_type(&pkg.version, &latest.version),
+                            effective_version: None,
+                            pin_kind: None,
                         });
                     }
                 }
@@ -694,9 +745,15 @@ pub async fn check_updates(
     app_handle: AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<UpdateCheckSummary, String> {
     use futures::stream::{self, StreamExt};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // check_updates is a reporting surface: pinned/ignored updates are always
+    // classified into their own buckets (never silently dropped). The
+    // explicit-upgrade override for soft pins applies in batch_update only.
+    let pin_snapshot = pin_store.read().await.clone();
 
     let max_concurrent = {
         let s = settings.read().await;
@@ -758,6 +815,8 @@ pub async fn check_updates(
             errors: Vec::new(),
             provider_outcomes: Vec::new(),
             coverage: UpdateCheckCoverage::default(),
+            pinned: Vec::new(),
+            ignored: Vec::new(),
         });
     }
 
@@ -1051,6 +1110,114 @@ pub async fn check_updates(
             .then_with(|| a.latest_version.cmp(&b.latest_version))
     });
 
+    // Pin / ignore classification: every found update lands in exactly one of
+    // `updates` (allowed, possibly range-limited), `pinned` or `ignored`.
+    let provider_lookup: std::collections::HashMap<String, Arc<dyn crate::provider::Provider>> =
+        providers
+            .iter()
+            .map(|(id, provider)| (id.clone(), Arc::clone(provider)))
+            .collect();
+
+    let mut allowed_updates = Vec::new();
+    let mut pinned_entries: Vec<UpdatePinnedEntry> = Vec::new();
+    let mut ignored_entries: Vec<UpdateIgnoredEntry> = Vec::new();
+
+    for mut update in sorted_updates {
+        if pin_snapshot.is_update_ignored(&update.provider, &update.name, &update.latest_version) {
+            let ignored_version = pin_snapshot
+                .ignored
+                .iter()
+                .find(|entry| {
+                    entry.package
+                        == crate::provider::node_base::normalize_node_package_name(&update.name)
+                        && (entry.provider.is_empty()
+                            || entry.provider
+                                == crate::provider::node_base::normalize_node_provider_id(
+                                    &update.provider,
+                                ))
+                        && (entry.ignored_version == "*"
+                            || entry.ignored_version == update.latest_version.trim())
+                })
+                .map(|entry| entry.ignored_version.clone())
+                .unwrap_or_else(|| "*".to_string());
+            ignored_entries.push(UpdateIgnoredEntry {
+                name: update.name,
+                current_version: update.current_version,
+                latest_version: update.latest_version,
+                provider: update.provider,
+                ignored_version,
+            });
+            continue;
+        }
+
+        use crate::core::package_pins::{PinDecision, PinKind};
+        match pin_snapshot.evaluate_update(
+            &update.provider,
+            &update.name,
+            &update.latest_version,
+            false,
+        ) {
+            PinDecision::Allowed => allowed_updates.push(update),
+            PinDecision::GatedAllowed => {
+                update.pin_kind = Some(PinKind::Gating);
+                allowed_updates.push(update);
+            }
+            PinDecision::GatedBlocked => {
+                // The true latest escapes the gate — look for the highest
+                // in-range release that still improves on current.
+                let candidates: Vec<String> = match provider_lookup.get(&update.provider) {
+                    Some(provider) => provider
+                        .get_versions(&update.name)
+                        .await
+                        .map(|versions| versions.into_iter().map(|v| v.version).collect())
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                let effective = pin_snapshot.effective_latest_allowed(
+                    &update.provider,
+                    &update.name,
+                    &update.current_version,
+                    &candidates,
+                );
+
+                let pin = pin_snapshot.find_pin(&update.provider, &update.name);
+                match effective {
+                    Some(effective_version) => {
+                        update.update_type =
+                            classify_update_type(&update.current_version, &effective_version);
+                        update.effective_version = Some(effective_version);
+                        update.pin_kind = Some(PinKind::Gating);
+                        allowed_updates.push(update);
+                    }
+                    None => {
+                        pinned_entries.push(UpdatePinnedEntry {
+                            name: update.name,
+                            current_version: update.current_version,
+                            latest_version: update.latest_version,
+                            provider: update.provider,
+                            pin_kind: PinKind::Gating,
+                            gated_version_pattern: pin
+                                .and_then(|p| p.gated_version_pattern.clone()),
+                            note: pin.and_then(|p| p.note.clone()),
+                        });
+                    }
+                }
+            }
+            PinDecision::BlockedHard | PinDecision::BlockedSoft => {
+                let pin = pin_snapshot.find_pin(&update.provider, &update.name);
+                pinned_entries.push(UpdatePinnedEntry {
+                    name: update.name,
+                    current_version: update.current_version,
+                    latest_version: update.latest_version,
+                    provider: update.provider,
+                    pin_kind: pin.map(|p| p.kind).unwrap_or(PinKind::Pinning),
+                    gated_version_pattern: pin.and_then(|p| p.gated_version_pattern.clone()),
+                    note: pin.and_then(|p| p.note.clone()),
+                });
+            }
+        }
+    }
+
     let mut sorted_errors = final_errors;
     sorted_errors.sort_by(|a, b| {
         a.provider
@@ -1071,18 +1238,20 @@ pub async fn check_updates(
             total: total_providers,
             current_package: None,
             current_provider: None,
-            found_updates: sorted_updates.len(),
+            found_updates: allowed_updates.len(),
             errors: sorted_errors.len(),
         },
     );
 
     Ok(UpdateCheckSummary {
-        updates: sorted_updates,
+        updates: allowed_updates,
         total_checked,
         total_providers,
         errors: sorted_errors,
         provider_outcomes: sorted_outcomes,
         coverage,
+        pinned: pinned_entries,
+        ignored: ignored_entries,
     })
 }
 
@@ -1092,12 +1261,29 @@ pub async fn package_pin(
     name: String,
     version: Option<String>,
     settings: State<'_, SharedSettings>,
+    pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<(), String> {
     let (provider, package_name) = parse_package_scope_key(&name);
     let scoped_key = provider
         .as_ref()
         .map(|provider_id| format!("{provider_id}:{package_name}"))
         .unwrap_or_else(|| package_name.to_string());
+
+    // Legacy shim: write-through to the tiered pin store as a soft pin.
+    {
+        let mut store = pin_store.write().await;
+        store.set_pin(crate::core::package_pins::PackagePin {
+            provider: provider.clone().unwrap_or_default(),
+            package: package_name.clone(),
+            kind: crate::core::package_pins::PinKind::Pinning,
+            gated_version_pattern: None,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            note: version
+                .as_ref()
+                .map(|v| format!("pinned at version {}", v)),
+        });
+        store.save().await.map_err(|e| e.to_string())?;
+    }
 
     let mut settings_guard = settings.write().await;
     settings_guard
@@ -1122,12 +1308,21 @@ pub async fn package_pin(
 pub async fn package_unpin(
     name: String,
     settings: State<'_, SharedSettings>,
+    pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<(), String> {
     let (provider, package_name) = parse_package_scope_key(&name);
     let scoped_key = provider
         .as_ref()
         .map(|provider_id| format!("{provider_id}:{package_name}"))
         .unwrap_or_else(|| package_name.to_string());
+
+    // Legacy shim: write-through removal in the tiered pin store.
+    {
+        let mut store = pin_store.write().await;
+        if store.remove_pin(provider.as_deref().unwrap_or(""), &package_name) {
+            store.save().await.map_err(|e| e.to_string())?;
+        }
+    }
 
     let mut settings_guard = settings.write().await;
     settings_guard
@@ -1150,14 +1345,22 @@ pub async fn package_unpin(
 /// Get list of pinned packages
 #[tauri::command]
 pub async fn get_pinned_packages(
-    settings: State<'_, SharedSettings>,
+    pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<Vec<(String, Option<String>)>, String> {
-    let settings = settings.read().await;
-    Ok(settings
-        .provider_settings
-        .pinned_packages
+    // Legacy shim: project the tiered pin store into the old
+    // (scoped_key, version) tuple shape consumed by existing frontend code.
+    let store = pin_store.read().await;
+    Ok(store
+        .pins
         .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .map(|pin| {
+            let key = if pin.provider.is_empty() {
+                pin.package.clone()
+            } else {
+                format!("{}:{}", pin.provider, pin.package)
+            };
+            (key, None)
+        })
         .collect())
 }
 
@@ -1190,6 +1393,7 @@ pub async fn package_rollback(
             name: package_name.clone(),
             version: None,
             force: true,
+            ..Default::default()
         })
         .await;
 
@@ -1211,6 +1415,7 @@ pub async fn package_rollback(
             version: Some(to_version.clone()),
             global: true,
             force: true,
+            ..Default::default()
         })
         .await;
 

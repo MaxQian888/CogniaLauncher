@@ -767,6 +767,7 @@ async fn cmd_install(
                 version: spec.version.clone(),
                 global: true,
                 force,
+                ..Default::default()
             })
             .await
         {
@@ -976,6 +977,7 @@ async fn cmd_uninstall(
                 name: spec.name.clone(),
                 version: spec.version.clone(),
                 force,
+                ..Default::default()
             })
             .await
         {
@@ -1719,6 +1721,7 @@ async fn cmd_env_install(
         version: Some(version.clone()),
         global: true,
         force: false,
+        ..Default::default()
     };
     match provider.install(request).await {
         Ok(receipt) => {

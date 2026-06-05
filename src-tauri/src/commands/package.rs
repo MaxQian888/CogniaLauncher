@@ -252,9 +252,12 @@ pub async fn package_install(
     app_handle: tauri::AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    install_options: State<'_, crate::core::install_options::SharedInstallOptionsStore>,
 ) -> Result<Vec<String>, String> {
     let cloned_settings = settings.read().await.clone();
-    let orchestrator = Orchestrator::new(registry.inner().clone(), cloned_settings);
+    let options_snapshot = install_options.read().await.clone();
+    let orchestrator = Orchestrator::new(registry.inner().clone(), cloned_settings)
+        .with_install_options(options_snapshot);
 
     let receipts = orchestrator
         .install(&packages)
@@ -373,9 +376,12 @@ pub async fn package_uninstall(
     app_handle: tauri::AppHandle,
     registry: State<'_, SharedRegistry>,
     settings: State<'_, SharedSettings>,
+    install_options: State<'_, crate::core::install_options::SharedInstallOptionsStore>,
 ) -> Result<(), String> {
     let cloned_settings = settings.read().await.clone();
-    let orchestrator = Orchestrator::new(registry.inner().clone(), cloned_settings);
+    let options_snapshot = install_options.read().await.clone();
+    let orchestrator = Orchestrator::new(registry.inner().clone(), cloned_settings)
+        .with_install_options(options_snapshot);
     orchestrator
         .uninstall(&packages)
         .await
