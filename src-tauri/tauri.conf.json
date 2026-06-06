@@ -471,6 +471,102 @@
             }
           }
         },
+        "manifest": {
+          "description": "Declarative manifest lifecycle (cognia.toml + cognia.lock)",
+          "subcommands": {
+            "dump": {
+              "description": "Write installed packages into the manifest",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "versions",
+                  "long": "versions",
+                  "description": "Record exact installed versions"
+                },
+                {
+                  "name": "merge",
+                  "long": "merge",
+                  "description": "Merge into the existing manifest"
+                }
+              ]
+            },
+            "check": {
+              "description": "Diff the manifest against the installed state (exit 1 on drift)",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "profile",
+                  "long": "profile",
+                  "takesValue": true,
+                  "description": "Manifest profile overlay"
+                }
+              ]
+            },
+            "apply": {
+              "description": "Install missing manifest entries (respects the lock)",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "update",
+                  "long": "update",
+                  "description": "Re-resolve latest versions and rewrite the lock"
+                },
+                {
+                  "name": "dry-run",
+                  "long": "dry-run",
+                  "description": "Plan without executing"
+                }
+              ]
+            },
+            "cleanup": {
+              "description": "List or remove packages absent from the manifest",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "force",
+                  "long": "force",
+                  "description": "Actually uninstall (default is a dry-run listing)"
+                }
+              ]
+            },
+            "update": {
+              "description": "Update manifest packages (stay-in-range; --bump rewrites pins)",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "bump",
+                  "long": "bump",
+                  "description": "Also rewrite exact manifest pins to the new versions"
+                }
+              ]
+            }
+          }
+        },
         "profiles": {
           "description": "Manage environment profiles",
           "subcommands": {

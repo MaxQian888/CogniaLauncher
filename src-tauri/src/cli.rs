@@ -54,6 +54,7 @@ const SUBCOMMANDS: &[&str] = &[
     "doctor",
     "providers",
     "backup",
+    "manifest",
     "profiles",
     "envvar",
     "log",
@@ -61,6 +62,7 @@ const SUBCOMMANDS: &[&str] = &[
     "wsl",
 ];
 
+const MANIFEST_SUBCOMMANDS: &[&str] = &["dump", "check", "apply", "cleanup", "update"];
 const ENV_SUBCOMMANDS: &[&str] = &["list", "install", "use", "detect", "remove", "resolve"];
 const CONFIG_SUBCOMMANDS: &[&str] = &["get", "set", "list", "reset", "export", "import"];
 const BACKUP_SUBCOMMANDS: &[&str] = &["list", "create", "restore", "delete"];
@@ -174,6 +176,7 @@ pub fn handle_cli(app: &tauri::AppHandle) -> Option<i32> {
             "doctor" => cmd_doctor(&ctx, &subcmd.matches, json_mode).await,
             "providers" => cmd_providers(&ctx, &subcmd.matches, json_mode).await,
             "backup" => cmd_backup(&ctx, &subcmd.matches, json_mode).await,
+            "manifest" => cmd_manifest(&ctx, &subcmd.matches, json_mode).await,
             "profiles" => cmd_profiles(&ctx, &subcmd.matches, json_mode).await,
             "envvar" => cmd_envvar(&ctx, &subcmd.matches, json_mode).await,
             "log" => cmd_log(&ctx, &subcmd.matches, json_mode).await,
@@ -4961,6 +4964,348 @@ async fn cmd_wsl(_ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_mo
                 format!("Unknown wsl subcommand: {}", other),
             ),
         }
+    }
+}
+
+// ── manifest ─────────────────────────────────────────────────────
+
+async fn cmd_manifest(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    use crate::core::manifest_engine::{
+        resolve_scope, ApplyOptions, CleanupOptions, DumpOptions, ManifestEngine, ManifestScope,
+    };
+
+    const COMMAND: &str = "manifest";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                format!(
+                    "manifest subcommand required ({})",
+                    MANIFEST_SUBCOMMANDS.join(", ")
+                ),
+            );
+        }
+    };
+
+    let args = &subcmd.matches.args;
+    // A positional dir selects project scope; omitting it targets the
+    // machine-global manifest.
+    let scope = match get_string(args, "dir") {
+        Some(dir) => ManifestScope::Project { dir },
+        None => ManifestScope::Global,
+    };
+
+    let paths = match resolve_scope(&scope, &ctx.settings).await {
+        Ok(paths) => paths,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+
+    let engine = ManifestEngine::new(ctx.registry.clone(), ctx.settings.clone());
+
+    let load_manifest = || async {
+        crate::config::manifest::Manifest::load(std::path::Path::new(&paths.manifest_path)).await
+    };
+    let load_lock = || async {
+        if paths.lock_exists {
+            crate::config::lockfile::Lockfile::load(std::path::Path::new(&paths.lock_path)).await
+        } else {
+            Ok(crate::config::lockfile::Lockfile::new())
+        }
+    };
+
+    match subcmd.name.as_str() {
+        "dump" => {
+            let existing = if paths.manifest_exists {
+                match load_manifest().await {
+                    Ok(manifest) => Some(manifest),
+                    Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+                }
+            } else {
+                None
+            };
+            let manifest = engine
+                .dump(
+                    existing,
+                    DumpOptions {
+                        providers: None,
+                        include_versions: get_flag(args, "versions"),
+                        merge: get_flag(args, "merge"),
+                    },
+                )
+                .await;
+            if let Err(err) = manifest
+                .save(std::path::Path::new(&paths.manifest_path))
+                .await
+            {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({
+                        "path": paths.manifest_path,
+                        "packages": manifest.packages.len(),
+                    }),
+                ));
+            } else {
+                println!(
+                    "Wrote {} package(s) to {}",
+                    manifest.packages.len(),
+                    paths.manifest_path
+                );
+            }
+            EXIT_OK
+        }
+        "check" => {
+            if !paths.manifest_exists {
+                return runtime_error(
+                    COMMAND,
+                    json_mode,
+                    format!("Manifest not found at {}", paths.manifest_path),
+                );
+            }
+            let manifest = match load_manifest().await {
+                Ok(manifest) => manifest,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let lock = if paths.lock_exists {
+                match load_lock().await {
+                    Ok(lock) => Some(lock),
+                    Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+                }
+            } else {
+                None
+            };
+            let profile = get_string(args, "profile");
+            let report = engine
+                .check(&manifest, lock.as_ref(), profile.as_deref())
+                .await;
+
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&report).unwrap_or_default(),
+                ));
+            } else {
+                println!(
+                    "satisfied {} | missing {} | outdated {} | extraneous {} | incompatible {}",
+                    report.satisfied,
+                    report.missing,
+                    report.outdated,
+                    report.extraneous,
+                    report.incompatible
+                );
+                for entry in &report.entries {
+                    println!(
+                        "  [{:?}] {}{} {}",
+                        entry.status,
+                        entry
+                            .provider
+                            .as_deref()
+                            .map(|p| format!("{}:", p))
+                            .unwrap_or_default(),
+                        entry.name,
+                        entry.installed_version.as_deref().unwrap_or("-"),
+                    );
+                }
+            }
+            // Drift (missing/outdated) exits non-zero for CI gating.
+            if report.drift {
+                EXIT_ERROR
+            } else {
+                EXIT_OK
+            }
+        }
+        "apply" => {
+            if !paths.manifest_exists {
+                return runtime_error(
+                    COMMAND,
+                    json_mode,
+                    format!("Manifest not found at {}", paths.manifest_path),
+                );
+            }
+            let manifest = match load_manifest().await {
+                Ok(manifest) => manifest,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let mut lock = match load_lock().await {
+                Ok(lock) => lock,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let report = match engine
+                .apply(
+                    &manifest,
+                    &mut lock,
+                    ApplyOptions {
+                        update: get_flag(args, "update"),
+                        profile: None,
+                        dry_run: get_flag(args, "dry-run"),
+                    },
+                )
+                .await
+            {
+                Ok(report) => report,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if report.lock_written {
+                if let Err(err) = lock.save(std::path::Path::new(&paths.lock_path)).await {
+                    return runtime_error(COMMAND, json_mode, err.to_string());
+                }
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&report).unwrap_or_default(),
+                ));
+            } else if report.dry_run {
+                println!("Planned {} operation(s):", report.planned.len());
+                for spec in &report.planned {
+                    println!("  {}", spec);
+                }
+            } else {
+                let (ok, failed) = report
+                    .result
+                    .as_ref()
+                    .map(|r| (r.successful.len(), r.failed.len()))
+                    .unwrap_or((0, 0));
+                println!("Applied: {} succeeded, {} failed", ok, failed);
+                for err in &report.environment_errors {
+                    eprintln!("environment error: {}", err);
+                }
+            }
+            let failed = report
+                .result
+                .as_ref()
+                .map(|r| !r.failed.is_empty())
+                .unwrap_or(false);
+            if failed || !report.environment_errors.is_empty() {
+                EXIT_ERROR
+            } else {
+                EXIT_OK
+            }
+        }
+        "cleanup" => {
+            if !paths.manifest_exists {
+                return runtime_error(
+                    COMMAND,
+                    json_mode,
+                    format!("Manifest not found at {}", paths.manifest_path),
+                );
+            }
+            let manifest = match load_manifest().await {
+                Ok(manifest) => manifest,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let report = match engine
+                .cleanup(
+                    &manifest,
+                    CleanupOptions {
+                        force: get_flag(args, "force"),
+                        profile: None,
+                    },
+                )
+                .await
+            {
+                Ok(report) => report,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&report).unwrap_or_default(),
+                ));
+            } else if report.dry_run {
+                println!(
+                    "{} cleanup candidate(s) (re-run with --force to remove):",
+                    report.candidates.len()
+                );
+                for candidate in &report.candidates {
+                    println!(
+                        "  {}:{} {}",
+                        candidate.provider, candidate.name, candidate.version
+                    );
+                }
+            } else {
+                println!("Removed {} package(s)", report.removed.len());
+                for err in &report.errors {
+                    eprintln!("cleanup error: {}", err);
+                }
+            }
+            if report.errors.is_empty() {
+                EXIT_OK
+            } else {
+                EXIT_ERROR
+            }
+        }
+        "update" => {
+            if !paths.manifest_exists {
+                return runtime_error(
+                    COMMAND,
+                    json_mode,
+                    format!("Manifest not found at {}", paths.manifest_path),
+                );
+            }
+            let mut manifest = match load_manifest().await {
+                Ok(manifest) => manifest,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let mut lock = match load_lock().await {
+                Ok(lock) => lock,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            let bump = get_flag(args, "bump");
+            let report = match engine.update(&mut manifest, &mut lock, bump, None).await {
+                Ok(report) => report,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if report.lock_written {
+                if let Err(err) = lock.save(std::path::Path::new(&paths.lock_path)).await {
+                    return runtime_error(COMMAND, json_mode, err.to_string());
+                }
+                if bump {
+                    if let Err(err) = manifest
+                        .save(std::path::Path::new(&paths.manifest_path))
+                        .await
+                    {
+                        return runtime_error(COMMAND, json_mode, err.to_string());
+                    }
+                }
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&report).unwrap_or_default(),
+                ));
+            } else {
+                let (ok, failed) = report
+                    .result
+                    .as_ref()
+                    .map(|r| (r.successful.len(), r.failed.len()))
+                    .unwrap_or((0, 0));
+                println!("Updated: {} succeeded, {} failed", ok, failed);
+            }
+            let failed = report
+                .result
+                .as_ref()
+                .map(|r| !r.failed.is_empty())
+                .unwrap_or(false);
+            if failed {
+                EXIT_ERROR
+            } else {
+                EXIT_OK
+            }
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!("Unknown manifest subcommand: {}", other),
+        ),
     }
 }
 

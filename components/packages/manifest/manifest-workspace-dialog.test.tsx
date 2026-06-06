@@ -1,0 +1,175 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ManifestWorkspaceDialog } from "./manifest-workspace-dialog";
+
+const mockManifestPaths = jest.fn();
+const mockManifestDump = jest.fn();
+const mockManifestCheck = jest.fn();
+const mockManifestApply = jest.fn();
+const mockManifestCleanup = jest.fn();
+const mockManifestUpdate = jest.fn();
+const mockManifestLockRead = jest.fn();
+
+jest.mock("@/lib/tauri", () => ({
+  manifestPaths: (...args: unknown[]) => mockManifestPaths(...args),
+  manifestDump: (...args: unknown[]) => mockManifestDump(...args),
+  manifestCheck: (...args: unknown[]) => mockManifestCheck(...args),
+  manifestApply: (...args: unknown[]) => mockManifestApply(...args),
+  manifestCleanup: (...args: unknown[]) => mockManifestCleanup(...args),
+  manifestUpdate: (...args: unknown[]) => mockManifestUpdate(...args),
+  manifestLockRead: (...args: unknown[]) => mockManifestLockRead(...args),
+}));
+
+jest.mock("@/components/providers/locale-provider", () => ({
+  useLocale: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+  }),
+}));
+
+jest.mock("sonner", () => ({
+  toast: { error: jest.fn(), success: jest.fn() },
+}));
+
+const samplePaths = {
+  manifest_path: "D:/state/cognia.global.toml",
+  lock_path: "D:/state/cognia.global.lock",
+  manifest_exists: true,
+  lock_exists: true,
+};
+
+describe("ManifestWorkspaceDialog", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockManifestPaths.mockResolvedValue(samplePaths);
+  });
+
+  it("opens from the trigger and resolves scope paths", async () => {
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-workspace-dialog")).toBeInTheDocument();
+    });
+    expect(mockManifestPaths).toHaveBeenCalledWith({ kind: "global" });
+    expect(screen.getByText(/cognia\.global\.toml/)).toBeInTheDocument();
+  });
+
+  it("runs a check and renders the status table", async () => {
+    mockManifestCheck.mockResolvedValue({
+      entries: [
+        {
+          name: "typescript",
+          provider: "npm",
+          required_version: "5.4.5",
+          installed_version: null,
+          locked_version: null,
+          status: "missing",
+          optional: false,
+        },
+        {
+          name: "ripgrep",
+          provider: "cargo",
+          required_version: null,
+          installed_version: "14.1.0",
+          locked_version: null,
+          status: "satisfied",
+          optional: false,
+        },
+      ],
+      satisfied: 1,
+      missing: 1,
+      outdated: 0,
+      extraneous: 0,
+      incompatible: 0,
+      drift: true,
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-check")).toBeEnabled();
+    });
+    await user.click(screen.getByTestId("manifest-check"));
+
+    await waitFor(() => {
+      expect(screen.getByText("typescript")).toBeInTheDocument();
+    });
+    expect(screen.getByText("ripgrep")).toBeInTheDocument();
+    expect(
+      screen.getByText("packages.manifest.status.missing"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("packages.manifest.status.satisfied"),
+    ).toBeInTheDocument();
+  });
+
+  it("cleanup force stays disabled until a preview lists candidates", async () => {
+    mockManifestCleanup.mockResolvedValue({
+      candidates: [{ name: "stray", version: "1.0.0", provider: "npm" }],
+      removed: [],
+      errors: [],
+      dry_run: true,
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await user.click(screen.getByRole("tab", { name: /tabCleanup/ }));
+
+    const forceButton = screen.getByTestId("manifest-cleanup-force");
+    expect(forceButton).toBeDisabled();
+
+    await user.click(screen.getByTestId("manifest-cleanup-dry"));
+    await waitFor(() => {
+      expect(screen.getByText("stray")).toBeInTheDocument();
+    });
+    expect(forceButton).toBeEnabled();
+    expect(mockManifestCleanup).toHaveBeenCalledWith(
+      { kind: "global" },
+      { force: false },
+    );
+  });
+
+  it("renders lock entries with checksum provenance badges", async () => {
+    mockManifestLockRead.mockResolvedValue({
+      lockfile_version: 1,
+      generated_at: "2026-06-06T00:00:00Z",
+      generated_by: "CogniaLauncher/0.1.0",
+      environments: {},
+      packages: [
+        {
+          name: "typescript",
+          version: "5.4.5",
+          provider: "npm",
+          checksum: { sha256: "abc" },
+          checksum_source: "api",
+          resolved_at: "2026-06-06T00:00:00Z",
+        },
+        {
+          name: "stray",
+          version: "1.0.0",
+          provider: "winget",
+          checksum: null,
+          resolved_at: "2026-06-06T00:00:00Z",
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await user.click(screen.getByRole("tab", { name: /tabLock/ }));
+    await user.click(screen.getByTestId("manifest-lock-read"));
+
+    await waitFor(() => {
+      expect(screen.getByText("typescript")).toBeInTheDocument();
+    });
+    // Verified checksum shows its source; absent checksum is stated honestly.
+    expect(screen.getByText("api")).toBeInTheDocument();
+    expect(screen.getByText("packages.manifest.noChecksum")).toBeInTheDocument();
+  });
+});

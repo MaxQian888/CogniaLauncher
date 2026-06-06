@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn test_manifest_filename_constant() {
-    assert_eq!(MANIFEST_FILENAME, "CogniaLauncher.yaml");
+    assert_eq!(MANIFEST_FILENAME, "cognia.toml");
+    assert_eq!(GLOBAL_MANIFEST_FILENAME, "cognia.global.toml");
 }
 
 #[test]
@@ -19,6 +20,7 @@ fn test_manifest_default() {
     assert!(m.hooks.post_install.is_empty());
     assert!(m.hooks.pre_update.is_empty());
     assert!(m.hooks.post_update.is_empty());
+    assert!(m.meta.is_empty());
 }
 
 #[test]
@@ -52,95 +54,99 @@ fn test_hooks_config_default() {
 
 #[test]
 fn test_parse_simple_manifest() {
-    let yaml = r#"
-project:
-  name: test-project
-  version: 1.0.0
+    // TOML: top-level keys (packages) must precede table headers.
+    let toml_src = r#"
+packages = [
+  "git",
+  { name = "docker", optional = true },
+]
 
-environments:
-  node:
-    version: ">=18.0.0"
-  python:
-    version: "~3.11"
+[project]
+name = "test-project"
+version = "1.0.0"
 
-packages:
-  - git
-  - name: docker
-    optional: true
+[environments]
+node = { version = ">=18.0.0" }
+python = { version = "~3.11" }
 "#;
 
-    let manifest: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
     assert_eq!(manifest.project.name, Some("test-project".to_string()));
     assert_eq!(manifest.project.version, Some("1.0.0".to_string()));
     assert_eq!(manifest.environments.len(), 2);
     assert_eq!(manifest.packages.len(), 2);
+    assert_eq!(manifest.manifest_version, 1);
+}
+
+/// The legacy cognia.toml schema (plain-string environments, string-array
+/// packages) must keep parsing after the rich-schema unification.
+#[test]
+fn test_parse_legacy_cognia_toml_schema() {
+    let legacy = r#"
+packages = ["typescript", "eslint"]
+
+[project]
+name = "legacy-project"
+version = "0.1.0"
+
+[environments]
+node = "20"
+python = "3.12"
+"#;
+
+    let m: Manifest = toml::from_str(legacy).unwrap();
+    assert_eq!(m.project.name, Some("legacy-project".to_string()));
+    assert_eq!(m.get_environment_version("node"), Some("20"));
+    assert_eq!(m.get_environment_version("python"), Some("3.12"));
+    assert_eq!(m.packages.len(), 2);
+    assert_eq!(m.packages[0].name(), "typescript");
+    assert!(m.packages[0].version().is_none());
 }
 
 #[test]
 fn test_parse_full_manifest() {
-    let yaml = r#"
-project:
-  name: full-project
-  version: 2.0.0
-  description: A full test project
+    let toml_src = r#"
+manifest_version = 1
+packages = [
+  "git",
+  { name = "docker", version = ">=24.0", provider = "brew", optional = true, platforms = ["macos", "linux"] },
+]
 
-environments:
-  node:
-    version: "20.0.0"
-    provider: nvm
-    components:
-      - npm
-    targets:
-      - x86_64
-  rust:
-    version: "1.75.0"
+[project]
+name = "full-project"
+version = "2.0.0"
+description = "A full test project"
 
-packages:
-  - git
-  - name: docker
-    version: ">=24.0"
-    provider: brew
-    optional: true
-    platforms:
-      - macos
-      - linux
+[environments]
+node = { version = "20.0.0", provider = "nvm", components = ["npm"], targets = ["x86_64"] }
+rust = { version = "1.75.0" }
 
-custom_packages:
-  - name: mytool
-    source:
-      github: owner/mytool
-      asset_pattern: "mytool-*-linux.tar.gz"
-    version: "1.0.0"
-    binaries:
-      - mytool
-    checksum:
-      sha256: abc123
-    post_install:
-      - chmod +x mytool
+[[custom_packages]]
+name = "mytool"
+version = "1.0.0"
+binaries = ["mytool"]
+post_install = ["chmod +x mytool"]
 
-platforms:
-  windows:
-    packages:
-      - name: winget-tool
-        provider: winget
+[custom_packages.source]
+github = "owner/mytool"
+asset_pattern = "mytool-*-linux.tar.gz"
 
-profiles:
-  ci:
-    packages:
-      - lint-tool
+[custom_packages.checksum]
+sha256 = "abc123"
 
-hooks:
-  post_install:
-    - run: "echo done"
-      platforms:
-        - linux
-  pre_update:
-    - run: "echo pre"
-  post_update:
-    - run: "echo post"
+[platforms.windows]
+packages = [{ name = "winget-tool", provider = "winget" }]
+
+[profiles.ci]
+packages = ["lint-tool"]
+
+[hooks]
+post_install = [{ run = "echo done", platforms = ["linux"] }]
+pre_update = [{ run = "echo pre" }]
+post_update = [{ run = "echo post" }]
 "#;
 
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     assert_eq!(m.project.name, Some("full-project".to_string()));
     assert_eq!(
         m.project.description,
@@ -186,23 +192,21 @@ hooks:
 
 #[test]
 fn test_parse_empty_manifest() {
-    let yaml = "{}";
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str("").unwrap();
     assert!(m.project.name.is_none());
     assert!(m.environments.is_empty());
     assert!(m.packages.is_empty());
+    assert_eq!(m.manifest_version, 1);
 }
 
 #[test]
 fn test_get_environment_version_found() {
-    let yaml = r#"
-environments:
-  node:
-    version: "20.0.0"
-  python:
-    version: "3.12"
+    let toml_src = r#"
+[environments]
+node = "20.0.0"
+python = { version = "3.12" }
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     assert_eq!(m.get_environment_version("node"), Some("20.0.0"));
     assert_eq!(m.get_environment_version("python"), Some("3.12"));
 }
@@ -216,33 +220,26 @@ fn test_get_environment_version_not_found() {
 
 #[test]
 fn test_get_effective_packages_base_only() {
-    let yaml = r#"
-packages:
-  - git
-  - name: docker
-    optional: true
+    let toml_src = r#"
+packages = ["git", { name = "docker", optional = true }]
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     let pkgs = m.get_effective_packages("linux", None);
     assert_eq!(pkgs.len(), 2);
 }
 
 #[test]
 fn test_get_effective_packages_with_platform() {
-    let yaml = r#"
-packages:
-  - git
+    let toml_src = r#"
+packages = ["git"]
 
-platforms:
-  windows:
-    packages:
-      - winget-tool
-  linux:
-    packages:
-      - apt-tool
-      - snap-tool
+[platforms.windows]
+packages = ["winget-tool"]
+
+[platforms.linux]
+packages = ["apt-tool", "snap-tool"]
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
 
     let linux_pkgs = m.get_effective_packages("linux", None);
     assert_eq!(linux_pkgs.len(), 3); // git + apt-tool + snap-tool
@@ -256,20 +253,16 @@ platforms:
 
 #[test]
 fn test_get_effective_packages_with_profile() {
-    let yaml = r#"
-packages:
-  - git
+    let toml_src = r#"
+packages = ["git"]
 
-profiles:
-  ci:
-    packages:
-      - lint-tool
-  dev:
-    packages:
-      - debug-tool
-      - test-tool
+[profiles.ci]
+packages = ["lint-tool"]
+
+[profiles.dev]
+packages = ["debug-tool", "test-tool"]
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
 
     let ci_pkgs = m.get_effective_packages("linux", Some("ci"));
     assert_eq!(ci_pkgs.len(), 2); // git + lint-tool
@@ -283,21 +276,16 @@ profiles:
 
 #[test]
 fn test_get_effective_packages_with_both() {
-    let yaml = r#"
-packages:
-  - git
+    let toml_src = r#"
+packages = ["git"]
 
-platforms:
-  linux:
-    packages:
-      - apt-tool
+[platforms.linux]
+packages = ["apt-tool"]
 
-profiles:
-  ci:
-    packages:
-      - lint-tool
+[profiles.ci]
+packages = ["lint-tool"]
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     let pkgs = m.get_effective_packages("linux", Some("ci"));
     assert_eq!(pkgs.len(), 3); // git + apt-tool + lint-tool
 }
@@ -369,47 +357,88 @@ fn test_package_dep_simple_always_supports_platform() {
 
 #[test]
 fn test_serialize_deserialize_roundtrip() {
-    let yaml = r#"
-project:
-  name: roundtrip-test
-  version: 1.0.0
+    let toml_src = r#"
+packages = [
+  "git",
+  { name = "docker", version = "24.0", provider = "brew", optional = true, platforms = ["macos"] },
+]
 
-environments:
-  node:
-    version: "20.0.0"
+[project]
+name = "roundtrip-test"
+version = "1.0.0"
 
-packages:
-  - git
-  - name: docker
-    version: "24.0"
-    provider: brew
-    optional: true
-    platforms:
-      - macos
+[environments]
+node = "20.0.0"
 "#;
-    let original: Manifest = serde_yaml::from_str(yaml).unwrap();
-    let serialized = serde_yaml::to_string(&original).unwrap();
-    let parsed: Manifest = serde_yaml::from_str(&serialized).unwrap();
+    let original: Manifest = toml::from_str(toml_src).unwrap();
+    let serialized = toml::to_string_pretty(&original).unwrap();
+    let parsed: Manifest = toml::from_str(&serialized).unwrap();
 
     assert_eq!(parsed.project.name, Some("roundtrip-test".to_string()));
     assert_eq!(parsed.environments.len(), 1);
     assert_eq!(parsed.packages.len(), 2);
     assert_eq!(parsed.get_environment_version("node"), Some("20.0.0"));
+
+    // Mixed Simple/Detailed entries survive the roundtrip losslessly.
+    assert_eq!(parsed.packages[0].name(), "git");
+    assert!(matches!(parsed.packages[0], PackageDep::Simple(_)));
+    assert_eq!(parsed.packages[1].name(), "docker");
+    assert_eq!(parsed.packages[1].version(), Some("24.0"));
+}
+
+#[test]
+fn test_environment_spec_serializes_plain_string_when_minimal() {
+    let mut m = Manifest::default();
+    m.environments.insert(
+        "node".to_string(),
+        EnvironmentSpec {
+            version: "20.11.0".to_string(),
+            provider: None,
+            components: Vec::new(),
+            targets: Vec::new(),
+        },
+    );
+    let serialized = toml::to_string_pretty(&m).unwrap();
+    assert!(
+        serialized.contains(r#"node = "20.11.0""#),
+        "minimal env specs should serialize as plain strings, got:\n{}",
+        serialized
+    );
+}
+
+#[test]
+fn test_meta_bookmarks_roundtrip() {
+    let toml_src = r#"
+packages = ["git"]
+
+[meta]
+bookmarks = ["npm:typescript"]
+"#;
+    let m: Manifest = toml::from_str(toml_src).unwrap();
+    assert_eq!(m.meta.bookmarks, vec!["npm:typescript".to_string()]);
+
+    let serialized = toml::to_string_pretty(&m).unwrap();
+    let parsed: Manifest = toml::from_str(&serialized).unwrap();
+    assert_eq!(parsed.meta.bookmarks, vec!["npm:typescript".to_string()]);
 }
 
 #[test]
 fn test_custom_package_source_fields() {
-    let yaml = r#"
-custom_packages:
-  - name: tool-a
-    source:
-      github: owner/tool-a
-      asset_pattern: "tool-a-*.tar.gz"
-  - name: tool-b
-    source:
-      url: https://example.com/tool-b.zip
+    let toml_src = r#"
+[[custom_packages]]
+name = "tool-a"
+
+[custom_packages.source]
+github = "owner/tool-a"
+asset_pattern = "tool-a-*.tar.gz"
+
+[[custom_packages]]
+name = "tool-b"
+
+[custom_packages.source]
+url = "https://example.com/tool-b.zip"
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     assert_eq!(m.custom_packages.len(), 2);
 
     let a = &m.custom_packages[0];
@@ -427,12 +456,11 @@ custom_packages:
 
 #[test]
 fn test_environment_spec_defaults() {
-    let yaml = r#"
-environments:
-  node:
-    version: "20.0.0"
+    let toml_src = r#"
+[environments]
+node = { version = "20.0.0" }
 "#;
-    let m: Manifest = serde_yaml::from_str(yaml).unwrap();
+    let m: Manifest = toml::from_str(toml_src).unwrap();
     let node = m.environments.get("node").unwrap();
     assert_eq!(node.version, "20.0.0");
     assert!(node.provider.is_none());

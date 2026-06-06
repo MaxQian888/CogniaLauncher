@@ -1,0 +1,153 @@
+/**
+ * Declarative manifest + lockfile types — IPC contracts mirroring
+ * src-tauri/src/config/{manifest,lockfile} and core/manifest_engine.rs.
+ */
+
+// ============================================================================
+// Scope
+// ============================================================================
+
+export type ManifestScope =
+  | { kind: 'project'; dir: string }
+  | { kind: 'global' }
+  | { kind: 'custom'; manifest_path: string };
+
+export interface ManifestPaths {
+  manifest_path: string;
+  lock_path: string;
+  manifest_exists: boolean;
+  lock_exists: boolean;
+}
+
+// ============================================================================
+// Manifest document
+// ============================================================================
+
+export interface ManifestProjectInfo {
+  name?: string | null;
+  version?: string | null;
+  description?: string | null;
+}
+
+export interface ManifestEnvironmentSpec {
+  version: string;
+  provider?: string | null;
+  components?: string[];
+  targets?: string[];
+}
+
+export interface ManifestDetailedPackageDep {
+  name: string;
+  version?: string | null;
+  provider?: string | null;
+  optional?: boolean;
+  platforms?: string[];
+}
+
+/** `"name"` shorthand or a detailed table. */
+export type ManifestPackageDep = string | ManifestDetailedPackageDep;
+
+export interface ManifestDocument {
+  manifest_version: number;
+  project: ManifestProjectInfo;
+  environments: Record<string, ManifestEnvironmentSpec | string>;
+  packages: ManifestPackageDep[];
+  meta?: { bookmarks?: string[] };
+}
+
+// ============================================================================
+// Lockfile document
+// ============================================================================
+
+export type ChecksumSource = 'provider' | 'api' | 'artifact' | 'computed';
+
+export interface LockedPackage {
+  name: string;
+  version: string;
+  provider: string;
+  checksum?: { sha256?: string | null; sha512?: string | null } | null;
+  checksum_source?: ChecksumSource | null;
+  source?: { github?: string | null; tag?: string | null; url?: string | null } | null;
+  artifacts?: Record<string, { url: string; checksum: { sha256?: string | null; sha512?: string | null } }>;
+  resolved_at: string;
+}
+
+export interface LockfileDocument {
+  lockfile_version: number;
+  generated_at: string;
+  generated_by: string;
+  environments: Record<string, { version: string; provider: string; resolved_at: string }>;
+  packages: LockedPackage[];
+  dependency_graph_hash?: string | null;
+}
+
+// ============================================================================
+// Lifecycle reports
+// ============================================================================
+
+export type CheckEntryStatus =
+  | 'satisfied'
+  | 'missing'
+  | 'outdated'
+  | 'extraneous'
+  | 'incompatible';
+
+export interface ManifestCheckEntry {
+  name: string;
+  provider: string | null;
+  required_version: string | null;
+  installed_version: string | null;
+  locked_version: string | null;
+  status: CheckEntryStatus;
+  reason?: string | null;
+  optional: boolean;
+}
+
+export interface ManifestCheckReport {
+  entries: ManifestCheckEntry[];
+  satisfied: number;
+  missing: number;
+  outdated: number;
+  extraneous: number;
+  incompatible: number;
+  drift: boolean;
+}
+
+export interface ManifestDumpOptions {
+  providers?: string[] | null;
+  include_versions?: boolean;
+  merge?: boolean;
+}
+
+export interface ManifestApplyOptions {
+  update?: boolean;
+  profile?: string | null;
+  dry_run?: boolean;
+}
+
+export interface ManifestApplyReport {
+  planned: string[];
+  result: import('./tauri').BatchResult | null;
+  environments_applied: string[];
+  environment_errors: string[];
+  lock_written: boolean;
+  dry_run: boolean;
+}
+
+export interface ManifestCleanupOptions {
+  force?: boolean;
+  profile?: string | null;
+}
+
+export interface ManifestCleanupCandidate {
+  name: string;
+  version: string;
+  provider: string;
+}
+
+export interface ManifestCleanupReport {
+  candidates: ManifestCleanupCandidate[];
+  removed: string[];
+  errors: string[];
+  dry_run: boolean;
+}

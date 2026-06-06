@@ -1,5 +1,6 @@
 export * from './use-install-options';
 export * from './use-installed-filter';
+export * from './use-manifest';
 export * from './use-operation-queue';
 export * from './use-package-export';
 export * from './use-package-pins';

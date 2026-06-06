@@ -937,6 +937,16 @@ pub fn run() {
             commands::install_options::install_options_set,
             commands::install_options::install_options_reset,
             commands::install_options::install_options_list_overrides,
+            // Manifest lifecycle commands (dump/check/apply/cleanup/update)
+            commands::manifest::manifest_paths,
+            commands::manifest::manifest_dump,
+            commands::manifest::manifest_check,
+            commands::manifest::manifest_apply,
+            commands::manifest::manifest_cleanup,
+            commands::manifest::manifest_update,
+            commands::manifest::manifest_lock_read,
+            commands::manifest::manifest_export_classic,
+            commands::manifest::manifest_import_classic,
             // Operation queue commands
             commands::queue::queue_enqueue,
             commands::queue::queue_list,

@@ -10,6 +10,7 @@ import { BatchOperations } from '@/components/packages/batch-operations';
 import { DependencyTree } from '@/components/packages/dependency-tree';
 import { PackageComparisonDialog } from '@/components/packages/package-comparison-dialog';
 import { ExportImportDialog } from '@/components/packages/export-import-dialog';
+import { ManifestWorkspaceDialog } from '@/components/packages/manifest';
 import { ProviderStatusBadge } from '@/components/packages/provider-status-badge';
 import { PackageOperationPanel } from '@/components/packages/shared/package-operation-panel';
 import { PackageOperationProvider } from '@/components/packages/shared/package-operation-context';
@@ -867,6 +868,7 @@ function PackagesDesktopPage() {
               onRefresh={() => { void fetchProviders(true); }}
             />
             <ExportImportDialog onImport={handleImportPackages} />
+            <ManifestWorkspaceDialog />
             {selectedPackages.length >= 2 && (
               <Button
                 variant="outline"

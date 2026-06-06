@@ -23,7 +23,7 @@ impl Manifest {
 
     pub async fn load(path: &Path) -> CogniaResult<Self> {
         let content = fs::read_file_string(path).await?;
-        let manifest: Manifest = serde_yaml::from_str(&content)
+        let manifest: Manifest = toml::from_str(&content)
             .map_err(|e| CogniaError::Parse(format!("Failed to parse manifest: {}", e)))?;
         Ok(manifest)
     }
@@ -40,7 +40,7 @@ impl Manifest {
     }
 
     pub async fn save(&self, path: &Path) -> CogniaResult<()> {
-        let content = serde_yaml::to_string(self)
+        let content = toml::to_string_pretty(self)
             .map_err(|e| CogniaError::Config(format!("Failed to serialize manifest: {}", e)))?;
         fs::write_file_atomic(path, content.as_bytes()).await?;
         Ok(())

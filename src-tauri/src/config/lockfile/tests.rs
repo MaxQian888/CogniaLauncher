@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn test_lockfile_filename_constant() {
-    assert_eq!(LOCKFILE_FILENAME, "CogniaLauncher-lock.yaml");
+    assert_eq!(LOCKFILE_FILENAME, "cognia.lock");
+    assert_eq!(GLOBAL_LOCKFILE_FILENAME, "cognia.global.lock");
 }
 
 #[test]
@@ -247,13 +248,48 @@ fn test_serialize_deserialize() {
     lockfile.lock_environment("node", "20.0.0", "nvm");
     lockfile.lock_package(LockedPackage::new("git", "2.43.0", "apt"));
 
-    let yaml = serde_yaml::to_string(&lockfile).unwrap();
-    let parsed: Lockfile = serde_yaml::from_str(&yaml).unwrap();
+    let toml_str = toml::to_string_pretty(&lockfile).unwrap();
+    let parsed: Lockfile = toml::from_str(&toml_str).unwrap();
 
     assert_eq!(parsed.get_environment_version("node"), Some("20.0.0"));
     assert_eq!(parsed.lockfile_version, 1);
     assert_eq!(parsed.packages.len(), 1);
     assert_eq!(parsed.get_package("git").unwrap().version, "2.43.0");
+}
+
+#[test]
+fn test_checksum_source_roundtrip() {
+    let mut lockfile = Lockfile::new();
+    let mut pkg =
+        LockedPackage::new("rg", "14.0.3", "github").with_checksum(Some("abc".to_string()));
+    pkg.checksum_source = Some(ChecksumSource::Api);
+    lockfile.lock_package(pkg);
+
+    let toml_str = toml::to_string_pretty(&lockfile).unwrap();
+    assert!(toml_str.contains("checksum_source = \"api\""));
+
+    let parsed: Lockfile = toml::from_str(&toml_str).unwrap();
+    assert_eq!(
+        parsed.get_package("rg").unwrap().checksum_source,
+        Some(ChecksumSource::Api)
+    );
+}
+
+#[test]
+fn test_save_sorts_packages_deterministically() {
+    // The sort happens in save(); verify the comparator ordering here.
+    let mut lockfile = Lockfile::new();
+    lockfile.lock_package(LockedPackage::new("zlib", "1.0.0", "apt"));
+    lockfile.lock_package(LockedPackage::new("bat", "0.24.0", "cargo"));
+    lockfile.lock_package(LockedPackage::new("alpha", "2.0.0", "apt"));
+
+    let mut sorted = lockfile.clone();
+    sorted
+        .packages
+        .sort_by(|a, b| a.provider.cmp(&b.provider).then_with(|| a.name.cmp(&b.name)));
+
+    let order: Vec<&str> = sorted.packages.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(order, vec!["alpha", "zlib", "bat"]);
 }
 
 #[test]
@@ -281,8 +317,8 @@ fn test_serialize_deserialize_with_all_fields() {
     lockfile.lock_package(pkg);
     lockfile.update_hash();
 
-    let yaml = serde_yaml::to_string(&lockfile).unwrap();
-    let parsed: Lockfile = serde_yaml::from_str(&yaml).unwrap();
+    let toml_str = toml::to_string_pretty(&lockfile).unwrap();
+    let parsed: Lockfile = toml::from_str(&toml_str).unwrap();
 
     assert!(parsed.dependency_graph_hash.is_some());
     let p = parsed.get_package("rg").unwrap();

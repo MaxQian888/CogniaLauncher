@@ -1,0 +1,964 @@
+//! Declarative manifest lifecycle engine (Homebrew-bundle-inspired).
+//!
+//! Four verbs over `cognia.toml` + `cognia.lock`:
+//!
+//! - **dump**: reverse-engineer a manifest from the currently installed
+//!   packages (provider filter, optional exact versions, merge into an
+//!   existing manifest)
+//! - **check**: read-only diff between manifest intent and installed state —
+//!   satisfied / missing / outdated / extraneous / incompatible, never
+//!   silently dropping entries
+//! - **apply**: install what's missing. Locked versions are respected by
+//!   default (cargo build semantics); `update = true` re-resolves and
+//!   rewrites the lock (cargo update semantics). Environments delegate to
+//!   `EnvironmentManager` — version switching is never reimplemented here.
+//! - **cleanup**: uninstall installed packages absent from the manifest.
+//!   Dry-run by default; `force = true` actually removes (brew bundle
+//!   cleanup semantics).
+//!
+//! Scope: a manifest is either project-local (searched upward from a
+//! directory), machine-global (app state dir), or a custom path.
+
+use crate::config::lockfile::{
+    Lockfile, LockedPackage, GLOBAL_LOCKFILE_FILENAME, LOCKFILE_FILENAME,
+};
+use crate::config::manifest::{
+    DetailedPackageDep, Manifest, ManifestMeta, PackageDep, GLOBAL_MANIFEST_FILENAME,
+    MANIFEST_FILENAME,
+};
+use crate::config::Settings;
+use crate::core::batch::{BatchManager, BatchResult};
+use crate::core::environment::EnvironmentManager;
+use crate::error::CogniaResult;
+use crate::platform::env::current_platform;
+use crate::platform::fs;
+use crate::provider::{InstalledFilter, InstalledPackage, ProviderRegistry, UninstallRequest};
+use crate::resolver::{Version, VersionConstraint};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+
+// ---------------------------------------------------------------------------
+// Scope resolution
+// ---------------------------------------------------------------------------
+
+/// Where the manifest + lock live.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ManifestScope {
+    /// Searched upward from `dir` (defaults to cwd at the command layer).
+    Project { dir: String },
+    /// Machine-wide manifest in the app state directory.
+    Global,
+    /// Explicit manifest path; the lock sits next to it.
+    Custom { manifest_path: String },
+}
+
+/// Resolved on-disk locations for a scope.
+#[derive(Debug, Clone, Serialize)]
+pub struct ManifestPaths {
+    pub manifest_path: String,
+    pub lock_path: String,
+    pub manifest_exists: bool,
+    pub lock_exists: bool,
+}
+
+pub async fn resolve_scope(
+    scope: &ManifestScope,
+    settings: &Settings,
+) -> CogniaResult<ManifestPaths> {
+    let (manifest_path, lock_path): (PathBuf, PathBuf) = match scope {
+        ManifestScope::Project { dir } => {
+            let start = PathBuf::from(dir);
+            // An existing manifest upward wins; otherwise target `dir` itself.
+            let manifest = Manifest::find_manifest(&start)
+                .unwrap_or_else(|| start.join(MANIFEST_FILENAME));
+            let lock = manifest
+                .parent()
+                .map(|parent| parent.join(LOCKFILE_FILENAME))
+                .unwrap_or_else(|| PathBuf::from(LOCKFILE_FILENAME));
+            (manifest, lock)
+        }
+        ManifestScope::Global => {
+            let state_dir = settings.get_state_dir();
+            (
+                state_dir.join(GLOBAL_MANIFEST_FILENAME),
+                state_dir.join(GLOBAL_LOCKFILE_FILENAME),
+            )
+        }
+        ManifestScope::Custom { manifest_path } => {
+            let manifest = PathBuf::from(manifest_path);
+            let lock = manifest
+                .parent()
+                .map(|parent| parent.join(LOCKFILE_FILENAME))
+                .unwrap_or_else(|| PathBuf::from(LOCKFILE_FILENAME));
+            (manifest, lock)
+        }
+    };
+
+    Ok(ManifestPaths {
+        manifest_exists: fs::exists(&manifest_path).await,
+        lock_exists: fs::exists(&lock_path).await,
+        manifest_path: manifest_path.to_string_lossy().to_string(),
+        lock_path: lock_path.to_string_lossy().to_string(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Report types (IPC data structs: bare snake_case)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckEntryStatus {
+    /// Installed and satisfies the manifest constraint.
+    Satisfied,
+    /// In the manifest but not installed.
+    Missing,
+    /// Installed but the version violates the manifest constraint.
+    Outdated,
+    /// Installed (globally) but absent from the manifest.
+    Extraneous,
+    /// In the manifest but not applicable here (platform filter).
+    Incompatible,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckEntry {
+    pub name: String,
+    pub provider: Option<String>,
+    pub required_version: Option<String>,
+    pub installed_version: Option<String>,
+    pub locked_version: Option<String>,
+    pub status: CheckEntryStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub optional: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckReport {
+    pub entries: Vec<CheckEntry>,
+    pub satisfied: usize,
+    pub missing: usize,
+    pub outdated: usize,
+    pub extraneous: usize,
+    pub incompatible: usize,
+    /// True when anything needs action (missing or outdated).
+    pub drift: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DumpOptions {
+    /// Restrict to these provider ids (None = all package-surface providers).
+    #[serde(default)]
+    pub providers: Option<Vec<String>>,
+    /// Record exact installed versions instead of unconstrained entries.
+    #[serde(default)]
+    pub include_versions: bool,
+    /// Merge into the existing manifest instead of replacing its packages.
+    #[serde(default)]
+    pub merge: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApplyOptions {
+    /// Re-resolve latest versions and rewrite the lock (cargo-update
+    /// semantics). Default false: locked versions are respected.
+    #[serde(default)]
+    pub update: bool,
+    /// Manifest profile overlay (extra package layer).
+    #[serde(default)]
+    pub profile: Option<String>,
+    /// Plan without executing.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApplyReport {
+    /// Specs that were (or would be) installed.
+    pub planned: Vec<String>,
+    pub result: Option<BatchResult>,
+    /// Environment versions applied (env_type -> version).
+    pub environments_applied: Vec<String>,
+    pub environment_errors: Vec<String>,
+    pub lock_written: bool,
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CleanupOptions {
+    /// Actually uninstall; default is a dry-run listing.
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanupReport {
+    /// Installed packages not covered by the manifest.
+    pub candidates: Vec<CleanupCandidate>,
+    /// Names actually removed (force runs only).
+    pub removed: Vec<String>,
+    pub errors: Vec<String>,
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanupCandidate {
+    pub name: String,
+    pub version: String,
+    pub provider: String,
+}
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+
+pub struct ManifestEngine {
+    registry: Arc<RwLock<ProviderRegistry>>,
+    settings: Settings,
+}
+
+fn current_platform_key() -> String {
+    format!("{:?}", current_platform()).to_lowercase()
+}
+
+fn dep_spec_string(dep: &PackageDep, locked: Option<&LockedPackage>, update: bool) -> String {
+    let name = dep.name();
+    let provider = dep.provider();
+    // Respect the lock unless an update was requested; fall back to the
+    // manifest's own version pin.
+    let version = if update {
+        dep.version().filter(|v| is_exact_version(v))
+    } else {
+        locked
+            .map(|l| l.version.as_str())
+            .or_else(|| dep.version().filter(|v| is_exact_version(v)))
+    };
+
+    let mut spec = String::new();
+    if let Some(provider) = provider {
+        spec.push_str(provider);
+        spec.push(':');
+    }
+    spec.push_str(name);
+    if let Some(version) = version {
+        spec.push('@');
+        spec.push_str(version);
+    }
+    spec
+}
+
+/// Whether a manifest version string is an exact version (installable as-is)
+/// rather than a range constraint.
+fn is_exact_version(value: &str) -> bool {
+    let v = value.trim();
+    !v.is_empty()
+        && !v.contains('*')
+        && !v.starts_with('^')
+        && !v.starts_with('~')
+        && !v.starts_with('>')
+        && !v.starts_with('<')
+        && !v.starts_with('=')
+        && v != "latest"
+}
+
+/// Whether `installed` satisfies the manifest `constraint` string.
+/// Unparseable constraints fall back to exact string comparison.
+fn version_satisfies(constraint: &str, installed: &str) -> bool {
+    match (
+        constraint.parse::<VersionConstraint>(),
+        installed.parse::<Version>(),
+    ) {
+        (Ok(parsed_constraint), Ok(parsed_version)) => parsed_constraint.matches(&parsed_version),
+        _ => constraint.trim() == installed.trim(),
+    }
+}
+
+impl ManifestEngine {
+    pub fn new(registry: Arc<RwLock<ProviderRegistry>>, settings: Settings) -> Self {
+        Self { registry, settings }
+    }
+
+    /// Collect installed packages across package-surface providers.
+    async fn collect_installed(
+        &self,
+        provider_filter: Option<&[String]>,
+    ) -> Vec<InstalledPackage> {
+        let registry = self.registry.read().await;
+        let mut installed = Vec::new();
+
+        for provider_id in registry.list() {
+            if let Some(filter) = provider_filter {
+                if !filter.iter().any(|id| id == provider_id) {
+                    continue;
+                }
+            }
+            let Some(info) = registry.get_provider_info(provider_id) else {
+                continue;
+            };
+            // Only package-surface providers participate (skip pure version
+            // managers — their "packages" are runtime versions).
+            if !info.appears_in_packages || !info.enabled {
+                continue;
+            }
+            let Some(provider) = registry.get(provider_id) else {
+                continue;
+            };
+            if !provider.is_available().await {
+                continue;
+            }
+            if let Ok(packages) = provider
+                .list_installed(InstalledFilter {
+                    global_only: true,
+                    name_filter: None,
+                })
+                .await
+            {
+                installed.extend(packages);
+            }
+        }
+
+        installed
+    }
+
+    /// Reverse-engineer a manifest from the installed state.
+    pub async fn dump(&self, existing: Option<Manifest>, options: DumpOptions) -> Manifest {
+        let installed = self
+            .collect_installed(options.providers.as_deref())
+            .await;
+
+        let mut manifest = if options.merge {
+            existing.unwrap_or_default()
+        } else {
+            let mut fresh = Manifest::default();
+            if let Some(existing) = existing {
+                // Replacing packages still preserves non-package sections.
+                fresh.project = existing.project;
+                fresh.environments = existing.environments;
+                fresh.custom_packages = existing.custom_packages;
+                fresh.platforms = existing.platforms;
+                fresh.profiles = existing.profiles;
+                fresh.hooks = existing.hooks;
+                fresh.meta = existing.meta;
+            }
+            fresh
+        };
+
+        let mut seen: std::collections::HashSet<String> = manifest
+            .packages
+            .iter()
+            .map(|dep| {
+                format!(
+                    "{}/{}",
+                    dep.provider().unwrap_or("").to_lowercase(),
+                    dep.name().to_lowercase()
+                )
+            })
+            .collect();
+
+        let mut additions: Vec<PackageDep> = Vec::new();
+        for pkg in installed {
+            let key = format!(
+                "{}/{}",
+                pkg.provider.to_lowercase(),
+                pkg.name.to_lowercase()
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            additions.push(PackageDep::Detailed(DetailedPackageDep {
+                name: pkg.name,
+                version: options.include_versions.then_some(pkg.version),
+                provider: Some(pkg.provider),
+                optional: false,
+                platforms: Vec::new(),
+            }));
+        }
+        additions.sort_by(|a, b| {
+            a.provider()
+                .unwrap_or("")
+                .cmp(b.provider().unwrap_or(""))
+                .then_with(|| a.name().cmp(b.name()))
+        });
+        manifest.packages.extend(additions);
+        manifest
+    }
+
+    /// Read-only diff between manifest intent and installed state.
+    pub async fn check(
+        &self,
+        manifest: &Manifest,
+        lock: Option<&Lockfile>,
+        profile: Option<&str>,
+    ) -> CheckReport {
+        let platform = current_platform_key();
+        let deps = manifest.get_effective_packages(&platform, profile);
+        let installed = self.collect_installed(None).await;
+
+        // installed lookup: (provider, name) and name-only fallback
+        let mut by_provider_name: HashMap<String, &InstalledPackage> = HashMap::new();
+        let mut by_name: HashMap<String, &InstalledPackage> = HashMap::new();
+        for pkg in &installed {
+            by_provider_name.insert(
+                format!(
+                    "{}/{}",
+                    pkg.provider.to_lowercase(),
+                    pkg.name.to_lowercase()
+                ),
+                pkg,
+            );
+            by_name.entry(pkg.name.to_lowercase()).or_insert(pkg);
+        }
+
+        let mut entries = Vec::new();
+        let mut covered: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for dep in &deps {
+            let name = dep.name();
+            let provider = dep.provider();
+            let locked = lock.and_then(|l| l.get_package(name));
+
+            // Platform-incompatible entries are reported, never dropped.
+            if !dep.supports_platform(&platform) {
+                entries.push(CheckEntry {
+                    name: name.to_string(),
+                    provider: provider.map(str::to_string),
+                    required_version: dep.version().map(str::to_string),
+                    installed_version: None,
+                    locked_version: locked.map(|l| l.version.clone()),
+                    status: CheckEntryStatus::Incompatible,
+                    reason: Some(format!("not applicable on platform '{}'", platform)),
+                    optional: dep.is_optional(),
+                });
+                continue;
+            }
+
+            let found = match provider {
+                Some(provider) => by_provider_name
+                    .get(&format!("{}/{}", provider.to_lowercase(), name.to_lowercase()))
+                    .copied(),
+                None => by_name.get(&name.to_lowercase()).copied(),
+            };
+
+            match found {
+                Some(pkg) => {
+                    covered.insert(format!(
+                        "{}/{}",
+                        pkg.provider.to_lowercase(),
+                        pkg.name.to_lowercase()
+                    ));
+                    // The effective requirement: locked exact version when
+                    // present, else the manifest constraint.
+                    let requirement = locked
+                        .map(|l| l.version.clone())
+                        .or_else(|| dep.version().map(str::to_string));
+                    let status = match &requirement {
+                        Some(required) if !version_satisfies(required, &pkg.version) => {
+                            CheckEntryStatus::Outdated
+                        }
+                        _ => CheckEntryStatus::Satisfied,
+                    };
+                    entries.push(CheckEntry {
+                        name: name.to_string(),
+                        provider: provider.map(str::to_string),
+                        required_version: dep.version().map(str::to_string),
+                        installed_version: Some(pkg.version.clone()),
+                        locked_version: locked.map(|l| l.version.clone()),
+                        status,
+                        reason: None,
+                        optional: dep.is_optional(),
+                    });
+                }
+                None => {
+                    entries.push(CheckEntry {
+                        name: name.to_string(),
+                        provider: provider.map(str::to_string),
+                        required_version: dep.version().map(str::to_string),
+                        installed_version: None,
+                        locked_version: locked.map(|l| l.version.clone()),
+                        status: CheckEntryStatus::Missing,
+                        reason: None,
+                        optional: dep.is_optional(),
+                    });
+                }
+            }
+        }
+
+        // Installed-but-unmanaged packages (cleanup candidates).
+        for pkg in &installed {
+            let key = format!(
+                "{}/{}",
+                pkg.provider.to_lowercase(),
+                pkg.name.to_lowercase()
+            );
+            if covered.contains(&key) {
+                continue;
+            }
+            // Name-only manifest entries cover any provider.
+            let name_covered = deps
+                .iter()
+                .any(|dep| dep.provider().is_none() && dep.name().eq_ignore_ascii_case(&pkg.name));
+            if name_covered {
+                continue;
+            }
+            entries.push(CheckEntry {
+                name: pkg.name.clone(),
+                provider: Some(pkg.provider.clone()),
+                required_version: None,
+                installed_version: Some(pkg.version.clone()),
+                locked_version: None,
+                status: CheckEntryStatus::Extraneous,
+                reason: None,
+                optional: false,
+            });
+        }
+
+        let count = |status: CheckEntryStatus| {
+            entries
+                .iter()
+                .filter(|entry| entry.status == status)
+                .count()
+        };
+        let missing = count(CheckEntryStatus::Missing);
+        let outdated = count(CheckEntryStatus::Outdated);
+        CheckReport {
+            satisfied: count(CheckEntryStatus::Satisfied),
+            extraneous: count(CheckEntryStatus::Extraneous),
+            incompatible: count(CheckEntryStatus::Incompatible),
+            drift: missing > 0 || outdated > 0,
+            missing,
+            outdated,
+            entries,
+        }
+    }
+
+    /// Install missing/outdated manifest entries and (re)write the lock.
+    pub async fn apply(
+        &self,
+        manifest: &Manifest,
+        lock: &mut Lockfile,
+        options: ApplyOptions,
+    ) -> CogniaResult<ApplyReport> {
+        let report = self
+            .check(manifest, Some(lock), options.profile.as_deref())
+            .await;
+
+        // Plan: every missing or outdated, non-optional, compatible entry.
+        let platform = current_platform_key();
+        let deps = manifest.get_effective_packages(&platform, options.profile.as_deref());
+        let mut planned: Vec<String> = Vec::new();
+        for entry in &report.entries {
+            let actionable = matches!(
+                entry.status,
+                CheckEntryStatus::Missing | CheckEntryStatus::Outdated
+            );
+            if !actionable || entry.optional {
+                continue;
+            }
+            let Some(dep) = deps.iter().find(|dep| {
+                dep.name() == entry.name
+                    && dep.provider().map(str::to_string) == entry.provider
+            }) else {
+                continue;
+            };
+            let locked = lock.get_package(dep.name());
+            planned.push(dep_spec_string(dep, locked, options.update));
+        }
+
+        // Environments delegate to the EnvironmentManager (never reimplement
+        // version switching here).
+        let mut environments_applied = Vec::new();
+        let mut environment_errors = Vec::new();
+        if !options.dry_run && !manifest.environments.is_empty() {
+            let env_manager = EnvironmentManager::new(self.registry.clone());
+            for (env_type, spec) in &manifest.environments {
+                let result = async {
+                    env_manager
+                        .install_version(env_type, &spec.version, spec.provider.as_deref())
+                        .await?;
+                    env_manager
+                        .set_global_version(env_type, &spec.version, spec.provider.as_deref())
+                        .await
+                }
+                .await;
+                match result {
+                    Ok(()) => environments_applied.push(format!("{}@{}", env_type, spec.version)),
+                    Err(err) => {
+                        environment_errors.push(format!("{}: {}", env_type, err));
+                    }
+                }
+            }
+        }
+
+        if options.dry_run || planned.is_empty() {
+            return Ok(ApplyReport {
+                planned,
+                result: None,
+                environments_applied,
+                environment_errors,
+                lock_written: false,
+                dry_run: options.dry_run,
+            });
+        }
+
+        // Execute through the BatchManager (pins + install options enforced).
+        let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
+        let result = manager
+            .batch_install(
+                crate::core::batch::BatchInstallRequest {
+                    packages: planned.clone(),
+                    dry_run: false,
+                    parallel: true,
+                    force: options.update,
+                    global: true,
+                },
+                |_| {},
+            )
+            .await?;
+
+        // Record realized versions in the lock.
+        for item in &result.successful {
+            lock.lock_package(LockedPackage::new(
+                &item.name,
+                &item.version,
+                &item.provider,
+            ));
+        }
+        lock.update_hash();
+
+        Ok(ApplyReport {
+            planned,
+            result: Some(result),
+            environments_applied,
+            environment_errors,
+            lock_written: true,
+            dry_run: false,
+        })
+    }
+
+    /// Uninstall installed packages not covered by the manifest.
+    /// Dry-run by default — `force = true` actually removes.
+    pub async fn cleanup(
+        &self,
+        manifest: &Manifest,
+        options: CleanupOptions,
+    ) -> CogniaResult<CleanupReport> {
+        let report = self
+            .check(manifest, None, options.profile.as_deref())
+            .await;
+
+        let candidates: Vec<CleanupCandidate> = report
+            .entries
+            .iter()
+            .filter(|entry| entry.status == CheckEntryStatus::Extraneous)
+            .map(|entry| CleanupCandidate {
+                name: entry.name.clone(),
+                version: entry.installed_version.clone().unwrap_or_default(),
+                provider: entry.provider.clone().unwrap_or_default(),
+            })
+            .collect();
+
+        if !options.force {
+            return Ok(CleanupReport {
+                candidates,
+                removed: Vec::new(),
+                errors: Vec::new(),
+                dry_run: true,
+            });
+        }
+
+        let mut removed = Vec::new();
+        let mut errors = Vec::new();
+        {
+            let registry = self.registry.read().await;
+            for candidate in &candidates {
+                let Some(provider) = registry.get(&candidate.provider) else {
+                    errors.push(format!(
+                        "{}: provider '{}' not found",
+                        candidate.name, candidate.provider
+                    ));
+                    continue;
+                };
+                match provider
+                    .uninstall(UninstallRequest {
+                        name: candidate.name.clone(),
+                        version: None,
+                        force: false,
+                        ..Default::default()
+                    })
+                    .await
+                {
+                    Ok(()) => removed.push(candidate.name.clone()),
+                    Err(err) => errors.push(format!("{}: {}", candidate.name, err)),
+                }
+            }
+        }
+
+        Ok(CleanupReport {
+            candidates,
+            removed,
+            errors,
+            dry_run: false,
+        })
+    }
+
+    /// Update manifest packages: stay-in-range by default (rewrite lock only);
+    /// `bump = true` also rewrites exact manifest pins to the realized versions
+    /// (mise --bump semantics).
+    pub async fn update(
+        &self,
+        manifest: &mut Manifest,
+        lock: &mut Lockfile,
+        bump: bool,
+        packages: Option<Vec<String>>,
+    ) -> CogniaResult<ApplyReport> {
+        let platform = current_platform_key();
+        let deps = manifest.get_effective_packages(&platform, None);
+
+        let mut planned = Vec::new();
+        for dep in &deps {
+            if let Some(filter) = &packages {
+                if !filter.iter().any(|name| name == dep.name()) {
+                    continue;
+                }
+            }
+            if !dep.supports_platform(&platform) || dep.is_optional() {
+                continue;
+            }
+            // Updates always re-resolve (ignore the lock); the manifest's own
+            // exact pin still applies unless bumping.
+            let version = if bump {
+                None
+            } else {
+                dep.version().filter(|v| is_exact_version(v))
+            };
+            let mut spec = String::new();
+            if let Some(provider) = dep.provider() {
+                spec.push_str(provider);
+                spec.push(':');
+            }
+            spec.push_str(dep.name());
+            if let Some(version) = version {
+                spec.push('@');
+                spec.push_str(version);
+            }
+            planned.push(spec);
+        }
+
+        if planned.is_empty() {
+            return Ok(ApplyReport {
+                planned,
+                result: None,
+                environments_applied: Vec::new(),
+                environment_errors: Vec::new(),
+                lock_written: false,
+                dry_run: false,
+            });
+        }
+
+        let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
+        let result = manager.batch_update(Some(planned.clone()), |_| {}).await?;
+
+        for item in &result.successful {
+            lock.lock_package(LockedPackage::new(
+                &item.name,
+                &item.version,
+                &item.provider,
+            ));
+            if bump {
+                // Rewrite exact manifest pins to the realized version.
+                for dep in manifest.packages.iter_mut() {
+                    if dep.name().eq_ignore_ascii_case(&item.name) {
+                        if let PackageDep::Detailed(detailed) = dep {
+                            if detailed
+                                .version
+                                .as_deref()
+                                .map(is_exact_version)
+                                .unwrap_or(false)
+                            {
+                                detailed.version = Some(item.version.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lock.update_hash();
+
+        Ok(ApplyReport {
+            planned,
+            result: Some(result),
+            environments_applied: Vec::new(),
+            environment_errors: Vec::new(),
+            lock_written: true,
+            dry_run: false,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Classic JSON export <-> manifest converters (lossless for the legacy
+// ExportedPackageList shape: packages[{name,version,provider}] + bookmarks)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportedPackageEntry {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedPackageList {
+    pub version: String,
+    pub exported_at: String,
+    pub packages: Vec<ExportedPackageEntry>,
+    #[serde(default)]
+    pub bookmarks: Vec<String>,
+}
+
+pub fn exported_list_to_manifest(list: &ExportedPackageList) -> Manifest {
+    let mut manifest = Manifest::default();
+    for entry in &list.packages {
+        manifest.packages.push(PackageDep::Detailed(DetailedPackageDep {
+            name: entry.name.clone(),
+            version: entry.version.clone(),
+            provider: entry.provider.clone(),
+            optional: false,
+            platforms: Vec::new(),
+        }));
+    }
+    manifest.meta = ManifestMeta {
+        bookmarks: list.bookmarks.clone(),
+    };
+    manifest
+}
+
+pub fn manifest_to_exported_list(manifest: &Manifest, exported_at: &str) -> ExportedPackageList {
+    ExportedPackageList {
+        version: "1.0".to_string(),
+        exported_at: exported_at.to_string(),
+        packages: manifest
+            .packages
+            .iter()
+            .map(|dep| ExportedPackageEntry {
+                name: dep.name().to_string(),
+                version: dep.version().map(str::to_string),
+                provider: dep.provider().map(str::to_string),
+            })
+            .collect(),
+        bookmarks: manifest.meta.bookmarks.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dep_spec_string_respects_lock_unless_updating() {
+        let dep = PackageDep::Detailed(DetailedPackageDep {
+            name: "typescript".to_string(),
+            version: Some("^5.0.0".to_string()),
+            provider: Some("npm".to_string()),
+            optional: false,
+            platforms: Vec::new(),
+        });
+        let locked = LockedPackage::new("typescript", "5.4.5", "npm");
+
+        // Locked version wins by default (cargo build semantics)
+        assert_eq!(
+            dep_spec_string(&dep, Some(&locked), false),
+            "npm:typescript@5.4.5"
+        );
+        // Update ignores the lock; the range constraint is not installable
+        // as an exact pin, so the spec is unversioned (provider resolves latest)
+        assert_eq!(dep_spec_string(&dep, Some(&locked), true), "npm:typescript");
+
+        // Exact manifest pins survive updates
+        let pinned = PackageDep::Detailed(DetailedPackageDep {
+            name: "eslint".to_string(),
+            version: Some("9.0.0".to_string()),
+            provider: None,
+            optional: false,
+            platforms: Vec::new(),
+        });
+        assert_eq!(dep_spec_string(&pinned, None, true), "eslint@9.0.0");
+    }
+
+    #[test]
+    fn is_exact_version_classification() {
+        assert!(is_exact_version("1.2.3"));
+        assert!(is_exact_version("v1.2.3"));
+        assert!(!is_exact_version("^1.2.3"));
+        assert!(!is_exact_version("~1.2"));
+        assert!(!is_exact_version(">=1.0"));
+        assert!(!is_exact_version("1.2.*"));
+        assert!(!is_exact_version("latest"));
+        assert!(!is_exact_version(""));
+    }
+
+    #[test]
+    fn version_satisfies_constraints_and_falls_back_to_string_eq() {
+        assert!(version_satisfies(">=1.0.0", "1.2.3"));
+        assert!(!version_satisfies(">=2.0.0", "1.2.3"));
+        assert!(version_satisfies("1.2.3", "1.2.3"));
+        // Unparseable installed version -> exact string comparison
+        assert!(version_satisfies("nightly", "nightly"));
+        assert!(!version_satisfies("nightly", "stable"));
+    }
+
+    #[test]
+    fn exported_list_roundtrips_through_manifest() {
+        let list = ExportedPackageList {
+            version: "1.0".to_string(),
+            exported_at: "2026-06-06T00:00:00Z".to_string(),
+            packages: vec![
+                ExportedPackageEntry {
+                    name: "typescript".to_string(),
+                    version: Some("5.4.5".to_string()),
+                    provider: Some("npm".to_string()),
+                },
+                ExportedPackageEntry {
+                    name: "ripgrep".to_string(),
+                    version: None,
+                    provider: None,
+                },
+            ],
+            bookmarks: vec!["npm:typescript".to_string()],
+        };
+
+        let manifest = exported_list_to_manifest(&list);
+        assert_eq!(manifest.packages.len(), 2);
+        assert_eq!(manifest.meta.bookmarks, vec!["npm:typescript".to_string()]);
+
+        let roundtrip = manifest_to_exported_list(&manifest, &list.exported_at);
+        assert_eq!(roundtrip.packages.len(), 2);
+        assert_eq!(roundtrip.packages[0].name, "typescript");
+        assert_eq!(roundtrip.packages[0].version, Some("5.4.5".to_string()));
+        assert_eq!(roundtrip.packages[0].provider, Some("npm".to_string()));
+        assert_eq!(roundtrip.packages[1].version, None);
+        assert_eq!(roundtrip.bookmarks, vec!["npm:typescript".to_string()]);
+    }
+
+    #[test]
+    fn manifest_scope_serde_shapes() {
+        let project: ManifestScope =
+            serde_json::from_str(r#"{"kind":"project","dir":"D:/work"}"#).unwrap();
+        assert!(matches!(project, ManifestScope::Project { .. }));
+        let global: ManifestScope = serde_json::from_str(r#"{"kind":"global"}"#).unwrap();
+        assert!(matches!(global, ManifestScope::Global));
+        let custom: ManifestScope =
+            serde_json::from_str(r#"{"kind":"custom","manifest_path":"/x/cognia.toml"}"#).unwrap();
+        assert!(matches!(custom, ManifestScope::Custom { .. }));
+    }
+}

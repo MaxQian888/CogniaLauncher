@@ -1,0 +1,554 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useLocale } from "@/components/providers/locale-provider";
+import { useManifest } from "@/hooks/packages/use-manifest";
+import {
+  FileText,
+  Loader2,
+  Download,
+  ClipboardCheck,
+  PlayCircle,
+  Trash2,
+  Lock,
+  ArrowUpCircle,
+  ShieldCheck,
+  ShieldQuestion,
+} from "lucide-react";
+import { toast } from "sonner";
+import type {
+  CheckEntryStatus,
+  ManifestApplyReport,
+  ManifestCleanupReport,
+  ManifestScope,
+} from "@/types/manifest";
+
+const STATUS_VARIANT: Record<
+  CheckEntryStatus,
+  "default" | "secondary" | "destructive" | "outline"
+> = {
+  satisfied: "secondary",
+  missing: "destructive",
+  outdated: "default",
+  extraneous: "outline",
+  incompatible: "outline",
+};
+
+/**
+ * Declarative manifest workspace: dump / check / apply / cleanup / lock over
+ * cognia.toml + cognia.lock, scoped to the machine (global) or a project dir.
+ */
+export function ManifestWorkspaceDialog({
+  trigger,
+}: {
+  trigger?: React.ReactNode;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  const {
+    scope,
+    paths,
+    checkReport,
+    lockfile,
+    busy,
+    changeScope,
+    refreshPaths,
+    dump,
+    check,
+    apply,
+    cleanup,
+    update,
+    readLock,
+  } = useManifest({ kind: "global" });
+
+  const [projectDir, setProjectDir] = useState("");
+  const [includeVersions, setIncludeVersions] = useState(true);
+  const [mergeDump, setMergeDump] = useState(false);
+  const [respectLock, setRespectLock] = useState(true);
+  const [applyReport, setApplyReport] = useState<ManifestApplyReport | null>(null);
+  const [cleanupReport, setCleanupReport] = useState<ManifestCleanupReport | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      void refreshPaths();
+    }
+  }, [open, refreshPaths]);
+
+  const handleScopeKindChange = useCallback(
+    async (kind: string) => {
+      const next: ManifestScope =
+        kind === "project"
+          ? { kind: "project", dir: projectDir || "." }
+          : { kind: "global" };
+      await changeScope(next);
+    },
+    [changeScope, projectDir],
+  );
+
+  const handleDump = async () => {
+    const manifest = await dump({
+      include_versions: includeVersions,
+      merge: mergeDump,
+    });
+    if (manifest) {
+      toast.success(
+        t("packages.manifest.dumpSuccess", {
+          count: manifest.packages.length,
+        }),
+      );
+    }
+  };
+
+  const handleApply = async (dryRun: boolean) => {
+    const report = await apply({ update: !respectLock, dry_run: dryRun });
+    if (report) {
+      setApplyReport(report);
+      if (!report.dry_run) {
+        toast.success(
+          t("packages.manifest.applySuccess", {
+            count: report.result?.successful.length ?? 0,
+          }),
+        );
+      }
+    }
+  };
+
+  const handleCleanup = async (force: boolean) => {
+    const report = await cleanup({ force });
+    if (report) {
+      setCleanupReport(report);
+      if (!report.dry_run) {
+        toast.success(
+          t("packages.manifest.cleanupSuccess", {
+            count: report.removed.length,
+          }),
+        );
+      }
+    }
+  };
+
+  const handleUpdate = async (bump: boolean) => {
+    const report = await update(bump);
+    if (report) {
+      setApplyReport(report);
+      toast.success(
+        t("packages.manifest.updateSuccess", {
+          count: report.result?.successful.length ?? 0,
+        }),
+      );
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {trigger ?? (
+          <Button variant="outline" size="sm" data-testid="manifest-workspace-trigger">
+            <FileText className="mr-1.5 h-4 w-4" />
+            {t("packages.manifest.title")}
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent
+        className="flex max-h-[85vh] flex-col overflow-hidden sm:max-w-2xl"
+        data-testid="manifest-workspace-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>{t("packages.manifest.title")}</DialogTitle>
+          <DialogDescription>
+            {t("packages.manifest.description")}
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Scope selector */}
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <div className="flex items-center gap-2">
+            <Select value={scope.kind} onValueChange={handleScopeKindChange}>
+              <SelectTrigger className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="global">
+                  {t("packages.manifest.scopeGlobal")}
+                </SelectItem>
+                <SelectItem value="project">
+                  {t("packages.manifest.scopeProject")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            {scope.kind === "project" && (
+              <Input
+                value={projectDir}
+                onChange={(e) => setProjectDir(e.target.value)}
+                onBlur={() =>
+                  void changeScope({ kind: "project", dir: projectDir || "." })
+                }
+                placeholder={t("packages.manifest.projectDirPlaceholder")}
+                className="flex-1"
+              />
+            )}
+          </div>
+          {paths && (
+            <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+              <span className="break-all">
+                {paths.manifest_path}
+                {!paths.manifest_exists && ` · ${t("packages.manifest.notCreated")}`}
+              </span>
+              <span className="break-all">
+                {paths.lock_path}
+                {!paths.lock_exists && ` · ${t("packages.manifest.notCreated")}`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <Tabs defaultValue="check" className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="dump">
+              <Download className="mr-1 h-3.5 w-3.5" />
+              {t("packages.manifest.tabDump")}
+            </TabsTrigger>
+            <TabsTrigger value="check">
+              <ClipboardCheck className="mr-1 h-3.5 w-3.5" />
+              {t("packages.manifest.tabCheck")}
+            </TabsTrigger>
+            <TabsTrigger value="apply">
+              <PlayCircle className="mr-1 h-3.5 w-3.5" />
+              {t("packages.manifest.tabApply")}
+            </TabsTrigger>
+            <TabsTrigger value="cleanup">
+              <Trash2 className="mr-1 h-3.5 w-3.5" />
+              {t("packages.manifest.tabCleanup")}
+            </TabsTrigger>
+            <TabsTrigger value="lock">
+              <Lock className="mr-1 h-3.5 w-3.5" />
+              {t("packages.manifest.tabLock")}
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Dump */}
+          <TabsContent value="dump" className="flex flex-col gap-3 pt-3">
+            <p className="text-sm text-muted-foreground">
+              {t("packages.manifest.dumpDescription")}
+            </p>
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="dump-versions"
+                  checked={includeVersions}
+                  onCheckedChange={(checked) => setIncludeVersions(checked === true)}
+                />
+                <Label htmlFor="dump-versions">
+                  {t("packages.manifest.includeVersions")}
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="dump-merge"
+                  checked={mergeDump}
+                  onCheckedChange={(checked) => setMergeDump(checked === true)}
+                />
+                <Label htmlFor="dump-merge">{t("packages.manifest.merge")}</Label>
+              </div>
+            </div>
+            <Button onClick={handleDump} disabled={busy} data-testid="manifest-dump">
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("packages.manifest.dumpAction")}
+            </Button>
+          </TabsContent>
+
+          {/* Check */}
+          <TabsContent value="check" className="flex min-h-0 flex-col gap-3 pt-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                {t("packages.manifest.checkDescription")}
+              </p>
+              <Button
+                size="sm"
+                onClick={() => void check()}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-check"
+              >
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {t("packages.manifest.checkAction")}
+              </Button>
+            </div>
+            {checkReport && (
+              <>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant="secondary">
+                    {t("packages.manifest.statSatisfied", { count: checkReport.satisfied })}
+                  </Badge>
+                  <Badge variant="destructive">
+                    {t("packages.manifest.statMissing", { count: checkReport.missing })}
+                  </Badge>
+                  <Badge>
+                    {t("packages.manifest.statOutdated", { count: checkReport.outdated })}
+                  </Badge>
+                  <Badge variant="outline">
+                    {t("packages.manifest.statExtraneous", { count: checkReport.extraneous })}
+                  </Badge>
+                  <Badge variant="outline">
+                    {t("packages.manifest.statIncompatible", { count: checkReport.incompatible })}
+                  </Badge>
+                </div>
+                <ScrollArea className="min-h-0 flex-1 rounded-md border">
+                  <div className="flex flex-col gap-1 p-2">
+                    {checkReport.entries.map((entry, index) => (
+                      <div
+                        key={`${entry.provider ?? ""}:${entry.name}:${index}`}
+                        className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-accent"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm">{entry.name}</span>
+                          {entry.provider && (
+                            <Badge variant="outline" className="shrink-0 text-xs">
+                              {entry.provider}
+                            </Badge>
+                          )}
+                          {entry.optional && (
+                            <Badge variant="secondary" className="shrink-0 text-xs">
+                              {t("packages.manifest.optional")}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {entry.installed_version ?? "—"}
+                            {entry.required_version
+                              ? ` / ${entry.required_version}`
+                              : ""}
+                          </span>
+                          <Badge variant={STATUS_VARIANT[entry.status]} className="text-xs">
+                            {t(`packages.manifest.status.${entry.status}`)}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </>
+            )}
+          </TabsContent>
+
+          {/* Apply */}
+          <TabsContent value="apply" className="flex flex-col gap-3 pt-3">
+            <p className="text-sm text-muted-foreground">
+              {t("packages.manifest.applyDescription")}
+            </p>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="respect-lock"
+                checked={respectLock}
+                onCheckedChange={(checked) => setRespectLock(checked === true)}
+              />
+              <Label htmlFor="respect-lock">
+                {t("packages.manifest.respectLock")}
+              </Label>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleApply(true)}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-apply-dry"
+              >
+                {t("packages.manifest.applyDryRun")}
+              </Button>
+              <Button
+                onClick={() => void handleApply(false)}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-apply"
+              >
+                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {t("packages.manifest.applyAction")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void handleUpdate(false)}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-update"
+              >
+                <ArrowUpCircle className="mr-1 h-3.5 w-3.5" />
+                {t("packages.manifest.updateAction")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void handleUpdate(true)}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-update-bump"
+              >
+                {t("packages.manifest.bumpAction")}
+              </Button>
+            </div>
+            {applyReport && (
+              <div className="rounded-md border p-3 text-sm">
+                <p>
+                  {applyReport.dry_run
+                    ? t("packages.manifest.applyPlanned", {
+                        count: applyReport.planned.length,
+                      })
+                    : t("packages.manifest.applyDone", {
+                        ok: applyReport.result?.successful.length ?? 0,
+                        failed: applyReport.result?.failed.length ?? 0,
+                      })}
+                </p>
+                {applyReport.planned.length > 0 && (
+                  <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                    {applyReport.planned.join("  ")}
+                  </p>
+                )}
+                {applyReport.environment_errors.length > 0 && (
+                  <p className="mt-1 text-xs text-destructive">
+                    {applyReport.environment_errors.join("; ")}
+                  </p>
+                )}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Cleanup */}
+          <TabsContent value="cleanup" className="flex flex-col gap-3 pt-3">
+            <p className="text-sm text-muted-foreground">
+              {t("packages.manifest.cleanupDescription")}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleCleanup(false)}
+                disabled={busy || !paths?.manifest_exists}
+                data-testid="manifest-cleanup-dry"
+              >
+                {t("packages.manifest.cleanupPreview")}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void handleCleanup(true)}
+                disabled={
+                  busy ||
+                  !paths?.manifest_exists ||
+                  !cleanupReport ||
+                  cleanupReport.candidates.length === 0
+                }
+                data-testid="manifest-cleanup-force"
+              >
+                {t("packages.manifest.cleanupForce")}
+              </Button>
+            </div>
+            {cleanupReport && (
+              <ScrollArea className="max-h-[30vh] rounded-md border">
+                <div className="flex flex-col gap-1 p-2">
+                  {cleanupReport.candidates.length === 0 ? (
+                    <p className="p-2 text-sm text-muted-foreground">
+                      {t("packages.manifest.cleanupNothing")}
+                    </p>
+                  ) : (
+                    cleanupReport.candidates.map((candidate) => (
+                      <div
+                        key={`${candidate.provider}:${candidate.name}`}
+                        className="flex items-center justify-between gap-2 rounded px-2 py-1.5"
+                      >
+                        <span className="truncate text-sm">{candidate.name}</span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {candidate.provider} · {candidate.version}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                  {cleanupReport.errors.map((error, index) => (
+                    <p key={index} className="px-2 text-xs text-destructive">
+                      {error}
+                    </p>
+                  ))}
+                </div>
+              </ScrollArea>
+            )}
+          </TabsContent>
+
+          {/* Lock */}
+          <TabsContent value="lock" className="flex min-h-0 flex-col gap-3 pt-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                {t("packages.manifest.lockDescription")}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void readLock()}
+                disabled={busy}
+                data-testid="manifest-lock-read"
+              >
+                {t("packages.manifest.lockRead")}
+              </Button>
+            </div>
+            {lockfile ? (
+              <ScrollArea className="min-h-0 flex-1 rounded-md border">
+                <div className="flex flex-col gap-1 p-2">
+                  <p className="px-2 text-xs text-muted-foreground">
+                    {t("packages.manifest.lockGenerated", {
+                      by: lockfile.generated_by,
+                      at: lockfile.generated_at,
+                    })}
+                  </p>
+                  {lockfile.packages.map((pkg) => (
+                    <div
+                      key={`${pkg.provider}:${pkg.name}`}
+                      className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-accent"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm">{pkg.name}</span>
+                        <Badge variant="outline" className="shrink-0 text-xs">
+                          {pkg.provider}
+                        </Badge>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-xs">{pkg.version}</span>
+                        {pkg.checksum?.sha256 ? (
+                          <Badge variant="secondary" className="gap-1 text-xs">
+                            <ShieldCheck className="h-3 w-3" />
+                            {pkg.checksum_source ?? "sha256"}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="gap-1 text-xs text-muted-foreground">
+                            <ShieldQuestion className="h-3 w-3" />
+                            {t("packages.manifest.noChecksum")}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("packages.manifest.lockEmpty")}
+              </p>
+            )}
+          </TabsContent>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
+  );
+}

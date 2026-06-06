@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const LOCKFILE_FILENAME: &str = "CogniaLauncher-lock.yaml";
+/// Lock filename next to the project manifest.
+pub const LOCKFILE_FILENAME: &str = "cognia.lock";
+/// Machine-scope lock filename (lives in the app state directory).
+pub const GLOBAL_LOCKFILE_FILENAME: &str = "cognia.global.lock";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Lockfile {
@@ -13,7 +16,23 @@ pub struct Lockfile {
     pub environments: HashMap<String, LockedEnvironment>,
     #[serde(default)]
     pub packages: Vec<LockedPackage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependency_graph_hash: Option<String>,
+}
+
+/// Where a recorded checksum came from — drives the "verified" vs
+/// "provider cannot supply a checksum" UI distinction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChecksumSource {
+    /// Reported by the provider itself.
+    Provider,
+    /// Fetched from a registry API (PyPI / npm registry / crates.io).
+    Api,
+    /// Taken from a release artifact descriptor (GitHub/GitLab releases).
+    Artifact,
+    /// Computed locally from a downloaded file.
+    Computed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,23 +47,34 @@ pub struct LockedPackage {
     pub name: String,
     pub version: String,
     pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum: Option<ChecksumInfo>,
+    /// Provenance of `checksum`; absent when no checksum is obtainable
+    /// (most shell-out providers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checksum_source: Option<ChecksumSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<LockedSource>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub artifacts: HashMap<String, LockedArtifact>,
     pub resolved_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChecksumInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha512: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockedSource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
 }
 

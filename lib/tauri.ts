@@ -1756,6 +1756,85 @@ export async function listenOperationQueueChanged(
   );
 }
 
+// Declarative manifest + lockfile lifecycle
+export type {
+  ManifestApplyOptions,
+  ManifestApplyReport,
+  ManifestCheckReport,
+  ManifestCleanupOptions,
+  ManifestCleanupReport,
+  ManifestDocument,
+  ManifestDumpOptions,
+  ManifestPaths,
+  ManifestScope,
+  LockfileDocument,
+} from "@/types/manifest";
+
+export const manifestPaths = (scope: import("@/types/manifest").ManifestScope) =>
+  invoke<import("@/types/manifest").ManifestPaths>("manifest_paths", { scope });
+export const manifestDump = (
+  scope: import("@/types/manifest").ManifestScope,
+  options?: import("@/types/manifest").ManifestDumpOptions,
+) =>
+  invoke<import("@/types/manifest").ManifestDocument>("manifest_dump", {
+    scope,
+    options,
+  });
+export const manifestCheck = (
+  scope: import("@/types/manifest").ManifestScope,
+  profile?: string,
+) =>
+  invoke<import("@/types/manifest").ManifestCheckReport>("manifest_check", {
+    scope,
+    profile,
+  });
+export const manifestApply = (
+  scope: import("@/types/manifest").ManifestScope,
+  options?: import("@/types/manifest").ManifestApplyOptions,
+) =>
+  invoke<import("@/types/manifest").ManifestApplyReport>("manifest_apply", {
+    scope,
+    options,
+  });
+export const manifestCleanup = (
+  scope: import("@/types/manifest").ManifestScope,
+  options?: import("@/types/manifest").ManifestCleanupOptions,
+) =>
+  invoke<import("@/types/manifest").ManifestCleanupReport>("manifest_cleanup", {
+    scope,
+    options,
+  });
+export const manifestUpdate = (
+  scope: import("@/types/manifest").ManifestScope,
+  bump?: boolean,
+  packages?: string[],
+) =>
+  invoke<import("@/types/manifest").ManifestApplyReport>("manifest_update", {
+    scope,
+    bump,
+    packages,
+  });
+export const manifestLockRead = (scope: import("@/types/manifest").ManifestScope) =>
+  invoke<import("@/types/manifest").LockfileDocument | null>(
+    "manifest_lock_read",
+    { scope },
+  );
+export const manifestExportClassic = (
+  scope: import("@/types/manifest").ManifestScope,
+) =>
+  invoke<import("@/types/packages").ExportedPackageList>(
+    "manifest_export_classic",
+    { scope },
+  );
+export const manifestImportClassic = (
+  scope: import("@/types/manifest").ManifestScope,
+  list: import("@/types/packages").ExportedPackageList,
+) =>
+  invoke<import("@/types/manifest").ManifestDocument>(
+    "manifest_import_classic",
+    { scope, list },
+  );
+
 export async function listenOperationProgress(
   callback: (event: import("@/types/operations").OperationProgressEvent) => void,
 ): Promise<UnlistenFn> {
