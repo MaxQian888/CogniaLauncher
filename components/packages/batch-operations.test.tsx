@@ -3,10 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { BatchOperations } from "./batch-operations";
 import type { BatchResult } from "@/lib/tauri";
 
-const mockListenBatchProgress = jest.fn();
+const mockEnqueueInstall = jest.fn();
+const mockEnqueueUninstall = jest.fn();
+const mockEnqueueUpdate = jest.fn();
 
-jest.mock("@/lib/tauri", () => ({
-  listenBatchProgress: (...args: unknown[]) => mockListenBatchProgress(...args),
+jest.mock("@/hooks/packages/use-operation-queue", () => ({
+  useOperationQueue: () => ({
+    enqueueInstall: (...args: unknown[]) => mockEnqueueInstall(...args),
+    enqueueUninstall: (...args: unknown[]) => mockEnqueueUninstall(...args),
+    enqueueUpdate: (...args: unknown[]) => mockEnqueueUpdate(...args),
+  }),
 }));
 
 jest.mock("@/components/providers/locale-provider", () => ({
@@ -21,8 +27,8 @@ jest.mock("@/components/providers/locale-provider", () => ({
         "packages.selected": `${params?.count ?? 0} selected`,
         "packages.dryRun": "Dry run",
         "packages.forceOption": "Force",
-        "packages.parallelOption": "Parallel",
         "packages.globalInstallOption": "Global",
+        "packages.batchPin": "Pin",
         "packages.processing": "Processing...",
         "packages.processingDesc": "Please wait",
         "packages.packagesLabel": "Packages",
@@ -49,13 +55,13 @@ const mockBatchResult: BatchResult = {
     {
       name: "package1",
       version: "1.0.0",
-      action: "installed",
+      action: "would_install",
       provider: "pip",
     },
     {
       name: "package2",
       version: "1.0.0",
-      action: "installed",
+      action: "would_install",
       provider: "pip",
     },
   ],
@@ -75,14 +81,15 @@ const defaultProps = {
 describe("BatchOperations", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockListenBatchProgress.mockResolvedValue(jest.fn());
+    mockEnqueueInstall.mockResolvedValue([{ id: "op-1" }]);
+    mockEnqueueUninstall.mockResolvedValue([{ id: "op-2" }]);
+    mockEnqueueUpdate.mockResolvedValue([{ id: "op-3" }]);
   });
 
   it("renders floating action bar when packages are selected", () => {
     render(<BatchOperations {...defaultProps} />);
 
     expect(screen.getByText("2 selected")).toBeInTheDocument();
-    // Check action buttons exist
     const buttons = screen.getAllByRole("button");
     expect(buttons.length).toBeGreaterThan(0);
   });
@@ -110,7 +117,7 @@ describe("BatchOperations", () => {
     expect(scrollArea).not.toHaveClass("h-[200px]");
   });
 
-  it("shows dry run and force options in dialog", async () => {
+  it("shows dry run, force and global options for install", async () => {
     const user = userEvent.setup();
     render(<BatchOperations {...defaultProps} />);
 
@@ -118,11 +125,12 @@ describe("BatchOperations", () => {
 
     expect(screen.getByLabelText("Dry run")).toBeInTheDocument();
     expect(screen.getByLabelText("Force")).toBeInTheDocument();
-    expect(screen.getByLabelText("Parallel")).toBeInTheDocument();
     expect(screen.getByLabelText("Global")).toBeInTheDocument();
+    // Per-batch parallelism is superseded by the queue-level setting.
+    expect(screen.queryByLabelText("Parallel")).not.toBeInTheDocument();
   });
 
-  it("calls onBatchInstall when install is confirmed", async () => {
+  it("enqueues live installs into the operation queue and clears selection", async () => {
     const user = userEvent.setup();
     render(<BatchOperations {...defaultProps} />);
 
@@ -134,66 +142,54 @@ describe("BatchOperations", () => {
     await user.click(dialogInstallButton!);
 
     await waitFor(() => {
-      expect(defaultProps.onBatchInstall).toHaveBeenCalledWith(
+      expect(mockEnqueueInstall).toHaveBeenCalledWith(
         ["package1", "package2"],
-        { dryRun: false, force: false, parallel: true, global: true },
+        { global: true, force: false },
+      );
+    });
+    expect(defaultProps.onBatchInstall).not.toHaveBeenCalled();
+    expect(defaultProps.onClearSelection).toHaveBeenCalled();
+  });
+
+  it("enqueues uninstalls with the force flag", async () => {
+    const user = userEvent.setup();
+    render(<BatchOperations {...defaultProps} />);
+
+    await user.click(screen.getByRole("button", { name: /uninstall/i }));
+    const dialogButton = screen
+      .getAllByRole("button", { name: /uninstall/i })
+      .find((btn) => btn.closest('[role="dialog"]'));
+    await user.click(dialogButton!);
+
+    await waitFor(() => {
+      expect(mockEnqueueUninstall).toHaveBeenCalledWith(
+        ["package1", "package2"],
+        { force: false },
       );
     });
   });
 
-  it("renders stage-aware progress details while batch install is running", async () => {
-    const user = userEvent.setup();
-    let resolveBatch: (value: BatchResult) => void = () => {};
-    const pendingResult = new Promise<BatchResult>((resolve) => {
-      resolveBatch = resolve;
-    });
-    const onBatchInstall = jest.fn().mockReturnValue(pendingResult);
-
-    mockListenBatchProgress.mockImplementation(async (callback) => {
-      const cb = callback as (progress: {
-        type: string;
-        package: string;
-        current: number;
-        total: number;
-      }) => void;
-      cb({ type: "installing", package: "package1", current: 1, total: 2 });
-      return jest.fn();
-    });
-
-    render(<BatchOperations {...defaultProps} onBatchInstall={onBatchInstall} />);
-
-    await user.click(screen.getByRole("button", { name: /^install$/i }));
-    const dialogInstallButton = screen
-      .getAllByRole("button", { name: /install/i })
-      .find((btn) => btn.closest('[role="dialog"]'));
-    await user.click(dialogInstallButton!);
-
-    await waitFor(() => {
-      expect(screen.getByText(/package1/i)).toBeInTheDocument();
-    });
-
-    resolveBatch(mockBatchResult);
-    await waitFor(() => {
-      expect(screen.getByText("Successful")).toBeInTheDocument();
-    });
-  });
-
-  it("shows results after operation completes", async () => {
+  it("runs dry-run installs through the legacy preview path", async () => {
     const user = userEvent.setup();
     render(<BatchOperations {...defaultProps} />);
 
     await user.click(screen.getByRole("button", { name: /^install$/i }));
+    await user.click(screen.getByLabelText("Dry run"));
 
-    const dialogInstallButton = screen
-      .getAllByRole("button", { name: /install/i })
-      .find((btn) => btn.closest('[role="dialog"]'));
-    await user.click(dialogInstallButton!);
+    const previewButton = screen.getByRole("button", { name: /preview/i });
+    await user.click(previewButton);
 
     await waitFor(() => {
-      // mockBatchResult has 2 successful items
-      expect(screen.getByText("2")).toBeInTheDocument();
+      expect(defaultProps.onBatchInstall).toHaveBeenCalledWith(
+        ["package1", "package2"],
+        { dryRun: true, force: false, global: true },
+      );
+    });
+    // Preview result panel renders (2 successful entries)
+    await waitFor(() => {
       expect(screen.getByText("Successful")).toBeInTheDocument();
     });
+    expect(mockEnqueueInstall).not.toHaveBeenCalled();
   });
 
   it("clears selection on clear button click", async () => {
@@ -212,6 +208,17 @@ describe("BatchOperations", () => {
     await user.click(screen.getByRole("button", { name: /uninstall/i }));
 
     expect(screen.getByText("Uninstall Packages")).toBeInTheDocument();
+  });
+
+  it("shows the batch pin action only when onBatchPin is provided", async () => {
+    const onBatchPin = jest.fn();
+    const { rerender } = render(<BatchOperations {...defaultProps} />);
+    expect(screen.queryByTestId("batch-pin-button")).not.toBeInTheDocument();
+
+    rerender(<BatchOperations {...defaultProps} onBatchPin={onBatchPin} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("batch-pin-button"));
+    expect(onBatchPin).toHaveBeenCalledWith(["package1", "package2"]);
   });
 
   it("parses provider from package spec correctly", async () => {
@@ -236,14 +243,11 @@ describe("BatchOperations", () => {
     render(<BatchOperations {...defaultProps} />);
     await user.click(screen.getByRole("button", { name: /^install$/i }));
 
-    // Toggle dry run checkbox
     const dryRunCheckbox = screen.getByLabelText("Dry run");
     await user.click(dryRunCheckbox);
-    // Toggle force checkbox
     const forceCheckbox = screen.getByLabelText("Force");
     await user.click(forceCheckbox);
 
-    // Verify checkboxes are toggled (no crash)
     expect(dryRunCheckbox).toBeInTheDocument();
     expect(forceCheckbox).toBeInTheDocument();
   });

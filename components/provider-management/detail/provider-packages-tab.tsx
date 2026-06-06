@@ -20,6 +20,9 @@ import type {
   ProviderInfo,
 } from "@/types/tauri";
 import { BatchOperations } from "@/components/packages/batch-operations";
+import { PinDialog } from "@/components/packages/pin";
+import { RollbackDialog } from "@/components/packages/shared/rollback-dialog";
+import { usePackagePins } from "@/hooks/packages/use-package-pins";
 import {
   PackageOperationPanel,
 } from "@/components/packages/shared/package-operation-panel";
@@ -43,6 +46,11 @@ interface ProviderPackagesTabProps {
   onPinPackage?: (name: string) => Promise<void>;
   onUnpinPackage?: (name: string) => Promise<void>;
   onRollbackPackage?: (name: string) => Promise<void>;
+  /** Roll back to an explicit version (powers the version picker dialog). */
+  onRollbackPackageVersion?: (name: string, version: string) => Promise<void>;
+  /** Invoked after the tiered pin dialog mutates pins so the page can
+   * refresh its pinned list. */
+  onPinChanged?: () => Promise<void> | void;
   onBatchUninstall?: (names: string[]) => Promise<unknown>;
   onViewPackageDetails?: (name: string) => void;
   preflightSummary?: PackagePreflightSummary | null;
@@ -78,6 +86,8 @@ export function ProviderPackagesTab({
   onPinPackage,
   onUnpinPackage,
   onRollbackPackage,
+  onRollbackPackageVersion,
+  onPinChanged,
   onBatchUninstall,
   onViewPackageDetails,
   preflightSummary,
@@ -89,8 +99,31 @@ export function ProviderPackagesTab({
   const { t } = useLocale();
   const [installingPackages, setInstallingPackages] = useState<Set<string>>(new Set());
   const [uninstallingPackages, setUninstallingPackages] = useState<Set<string>>(new Set());
+  const [rollbackTarget, setRollbackTarget] = useState<string | null>(null);
+  const [batchPinTargets, setBatchPinTargets] = useState<string[] | null>(null);
   const selectedPackages = usePackageStore((state) => state.selectedPackages);
   const clearPackageSelection = usePackageStore((state) => state.clearPackageSelection);
+  const { setPin } = usePackagePins();
+
+  // One tiered pin dialog applied to the whole selection.
+  const handleBatchPinSubmit = useCallback(
+    async (input: { kind: "pinning" | "blocking" | "gating"; gatedVersionPattern?: string; note?: string }) => {
+      const targets = batchPinTargets ?? [];
+      for (const spec of targets) {
+        const { name } = parsePackageSpec(spec);
+        await setPin({
+          name: `${providerId}:${name}`,
+          kind: input.kind,
+          gatedVersionPattern: input.gatedVersionPattern,
+          note: input.note,
+        });
+      }
+      toast.success(t("packages.batchPinApplied", { count: targets.length }));
+      clearPackageSelection();
+      await onPinChanged?.();
+    },
+    [batchPinTargets, providerId, setPin, clearPackageSelection, onPinChanged, t],
+  );
 
   const providers = useMemo(() => [toProviderInfo(providerId)], [providerId]);
   const installing = useMemo(
@@ -215,6 +248,9 @@ export function ProviderPackagesTab({
             total_time_ms: 0,
           };
         }}
+        onBatchPin={
+          onPinPackage ? (packages) => setBatchPinTargets(packages) : undefined
+        }
         onClearSelection={clearPackageSelection}
       />
     ) : null;
@@ -251,9 +287,14 @@ export function ProviderPackagesTab({
     onUnpin: onUnpinPackage
       ? (name) => void onUnpinPackage(name)
       : undefined,
-    onRollback: onRollbackPackage
-      ? (name) => void onRollbackPackage(name)
-      : undefined,
+    // With a version-aware handler the rollback action opens the version
+    // picker; otherwise fall back to the legacy last-version rollback.
+    onRollback: onRollbackPackageVersion
+      ? (name) => setRollbackTarget(name)
+      : onRollbackPackage
+        ? (name) => void onRollbackPackage(name)
+        : undefined,
+    onPinChanged,
     onClearSelection: clearPackageSelection,
     onConfirmPreflight: onConfirmPreflight,
     onDismissPreflight: onDismissPreflight,
@@ -265,6 +306,41 @@ export function ProviderPackagesTab({
         mode="provider"
         features={{ updates: false, batch: Boolean(onBatchUninstall) }}
       />
+      {batchPinTargets ? (
+        <PinDialog
+          open={Boolean(batchPinTargets)}
+          onOpenChange={(open) => {
+            if (!open) setBatchPinTargets(null);
+          }}
+          packageName={t("packages.batchPinTitle", {
+            count: batchPinTargets.length,
+          })}
+          provider={providerId}
+          onSubmit={(input) =>
+            handleBatchPinSubmit({
+              kind: input.kind,
+              gatedVersionPattern: input.gatedVersionPattern,
+              note: input.note,
+            })
+          }
+        />
+      ) : null}
+      {onRollbackPackageVersion && rollbackTarget ? (
+        <RollbackDialog
+          open={Boolean(rollbackTarget)}
+          onOpenChange={(open) => {
+            if (!open) setRollbackTarget(null);
+          }}
+          packageName={rollbackTarget}
+          provider={providerId}
+          currentVersion={
+            installedPackages.find((pkg) => pkg.name === rollbackTarget)?.version
+          }
+          onRollback={async (name, version) => {
+            await onRollbackPackageVersion(name, version);
+          }}
+        />
+      ) : null}
     </PackageOperationProvider>
   );
 }

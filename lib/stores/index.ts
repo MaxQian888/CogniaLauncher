@@ -8,6 +8,7 @@ export * from './git';
 export * from './health-check';
 export * from './log';
 export * from './onboarding';
+export * from './operations';
 export * from './packages';
 export * from './plugin';
 export * from './settings';

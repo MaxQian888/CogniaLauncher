@@ -288,6 +288,7 @@ pub fn run() {
             let mut startup_window_effect = String::new();
             let mut startup_theme = String::new();
             let mut startup_start_minimized = false;
+            let mut operation_queue_snapshot = core::operation_queue::OperationQueueSnapshot::default();
 
             // ═══════════════════════════════════════════════════════════════════
             // CRITICAL PATH (block_on) — only fast, essential operations.
@@ -325,6 +326,11 @@ pub fn run() {
                             *guard = loaded;
                         }
                         Err(e) => info!("Using empty install options store: {}", e),
+                    }
+
+                    match core::operation_queue::OperationQueueSnapshot::load().await {
+                        Ok(loaded) => operation_queue_snapshot = loaded,
+                        Err(e) => info!("Using empty operation queue: {}", e),
                     }
                 }
 
@@ -415,6 +421,21 @@ pub fn run() {
             // PRE-REGISTER MANAGERS as empty/default placeholders.
             // Commands will see empty state until background init completes.
             // ═══════════════════════════════════════════════════════════════════
+            // Global package operation queue: created here (needs AppHandle),
+            // hydrated from the persisted snapshot, scheduler started.
+            let operation_queue = core::operation_queue::OperationQueueManager::new(
+                app.handle().clone(),
+                core::operation_queue::OperationQueueDeps {
+                    registry: registry.clone(),
+                    settings: settings.clone(),
+                    pin_store: package_pin_store.clone(),
+                    install_options: install_options_store.clone(),
+                },
+                operation_queue_snapshot,
+            );
+            operation_queue.start();
+            app.manage(operation_queue);
+
             let download_mgr: SharedDownloadManager = Arc::new(RwLock::new(download::DownloadManager::default()));
             app.manage(download_mgr.clone());
 
@@ -916,6 +937,15 @@ pub fn run() {
             commands::install_options::install_options_set,
             commands::install_options::install_options_reset,
             commands::install_options::install_options_list_overrides,
+            // Operation queue commands
+            commands::queue::queue_enqueue,
+            commands::queue::queue_list,
+            commands::queue::queue_cancel,
+            commands::queue::queue_retry,
+            commands::queue::queue_promote,
+            commands::queue::queue_demote,
+            commands::queue::queue_clear_finished,
+            commands::queue::queue_set_max_parallel,
             // Health check commands
             commands::health_check::health_check_all,
             commands::health_check::health_check_environment,

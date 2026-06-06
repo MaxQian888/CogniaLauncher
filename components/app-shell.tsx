@@ -17,6 +17,10 @@ import { useWindowControls } from "@/hooks/desktop/use-window-controls";
 import { BackgroundImage } from "@/components/layout/background-image";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { LogDrawer } from "@/components/log/log-drawer";
+import {
+  OperationCenterButton,
+  OperationCenterSheet,
+} from "@/components/packages/operations";
 import { CrashRecoveryDialog } from "@/components/crash-recovery-dialog";
 import { FeedbackDialog } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
@@ -297,6 +301,7 @@ export function AppShell({ children }: AppShellProps) {
                   </TooltipTrigger>
                   <TooltipContent>Toggle logs (Ctrl+Shift+L)</TooltipContent>
                 </Tooltip>
+                {isTauriEnv && <OperationCenterButton />}
                 {isTauriEnv && !isFullscreen && (
                   <>
                     <Separator orientation="vertical" className="mx-1 h-4" />
@@ -309,6 +314,7 @@ export function AppShell({ children }: AppShellProps) {
           </SidebarProvider>
         </div>
         <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+        {isTauriEnv && <OperationCenterSheet />}
         <LogDrawer />
         <CrashRecoveryDialog t={t} />
         <FeedbackDialog />

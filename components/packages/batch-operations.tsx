@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,6 +26,7 @@ import {
   XCircle,
   Loader2,
   Package,
+  Pin,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -34,16 +35,17 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
 import { parsePackageSpec } from "@/lib/packages";
-import * as tauri from "@/lib/tauri";
-import type { BatchProgress, BatchResult } from "@/lib/tauri";
+import { useOperationQueue } from "@/hooks/packages/use-operation-queue";
+import type { BatchResult } from "@/lib/tauri";
 import type { BatchOperationsProps, OperationType } from "@/types/packages";
 
 export function BatchOperations({
   selectedPackages,
   allowedOperations = ["install", "update", "uninstall"],
   onBatchInstall,
-  onBatchUninstall,
-  onBatchUpdate,
+  onBatchUninstall: _onBatchUninstall,
+  onBatchUpdate: _onBatchUpdate,
+  onBatchPin,
   onClearSelection,
 }: BatchOperationsProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -52,131 +54,71 @@ export function BatchOperations({
   const [result, setResult] = useState<BatchResult | null>(null);
   const [dryRun, setDryRun] = useState(false);
   const [force, setForce] = useState(false);
-  const [parallel, setParallel] = useState(true);
   const [globalInstall, setGlobalInstall] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const { t } = useLocale();
-
-  useEffect(() => {
-    if (!isDialogOpen) return undefined;
-
-    let unlisten: (() => void) | undefined;
-    tauri
-      .listenBatchProgress((progress) => {
-        setBatchProgress(progress);
-      })
-      .then((dispose) => {
-        unlisten = dispose;
-      })
-      .catch(() => {
-        // Ignore listener registration issues and keep fallback loading UI.
-      });
-
-    return () => {
-      unlisten?.();
-    };
-  }, [isDialogOpen]);
-
-  const processingProgress = useMemo(() => {
-    if (!batchProgress) return undefined;
-    switch (batchProgress.type) {
-      case "starting":
-        return 0;
-      case "resolving":
-      case "installing":
-      case "item_completed":
-        return batchProgress.total > 0
-          ? (batchProgress.current / batchProgress.total) * 100
-          : 0;
-      case "downloading": {
-        const downloadPercent =
-          batchProgress.progress <= 1
-            ? batchProgress.progress * 100
-            : batchProgress.progress;
-        const total = Math.max(batchProgress.total, 1);
-        const base = ((batchProgress.current - 1) / total) * 100;
-        const segment = 100 / total;
-        return Math.min(100, Math.max(0, base + (segment * downloadPercent) / 100));
-      }
-      case "completed":
-        return 100;
-      default:
-        return undefined;
-    }
-  }, [batchProgress]);
-
-  const processingLabel = useMemo(() => {
-    if (!batchProgress) return t("packages.processingDesc");
-    switch (batchProgress.type) {
-      case "starting":
-        return t("packages.processing");
-      case "resolving":
-        return `${t("packages.processing")} · ${batchProgress.package}`;
-      case "downloading":
-        return `${t("packages.processing")} · ${batchProgress.package}`;
-      case "installing":
-        return `${t("packages.processing")} · ${batchProgress.package}`;
-      case "item_completed":
-        return `${t("packages.processing")} · ${batchProgress.package}`;
-      case "completed":
-        return t("packages.done");
-      default:
-        return t("packages.processingDesc");
-    }
-  }, [batchProgress, t]);
+  // Live operations run through the global operation queue (cancel / reorder /
+  // retry live in the operation center); per-batch parallelism is superseded
+  // by the queue-level setting.
+  const { enqueueInstall, enqueueUninstall, enqueueUpdate } =
+    useOperationQueue();
 
   const handleOperation = useCallback(async () => {
-    setIsProcessing(true);
-    setResult(null);
-    setBatchProgress(null);
+    // Dry run keeps the legacy preview path (instant, no queue involvement).
+    if (dryRun && operationType === "install") {
+      setIsProcessing(true);
+      setResult(null);
+      try {
+        const batchResult = await onBatchInstall(selectedPackages, {
+          dryRun: true,
+          force,
+          global: globalInstall,
+        });
+        setResult(batchResult);
+      } catch (error) {
+        console.error("Batch dry run failed:", error);
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
 
-    try {
-      let batchResult: BatchResult;
-
-      switch (operationType) {
-        case "install":
-          batchResult = await onBatchInstall(selectedPackages, {
-            dryRun,
-            force,
-            parallel,
+    // Live runs enqueue into the global operation queue and hand progress,
+    // retry and cancellation over to the operation center.
+    let created = 0;
+    switch (operationType) {
+      case "install":
+        created = (
+          await enqueueInstall(selectedPackages, {
             global: globalInstall,
-          });
-          break;
-        case "uninstall":
-          batchResult = await onBatchUninstall(selectedPackages, force);
-          break;
-        case "update":
-          batchResult = await onBatchUpdate(
-            selectedPackages.length > 0 ? selectedPackages : undefined,
-          );
-          break;
-        default:
-          throw new Error("Unknown operation");
-      }
+            force,
+          })
+        ).length;
+        break;
+      case "uninstall":
+        created = (await enqueueUninstall(selectedPackages, { force })).length;
+        break;
+      case "update":
+        created = (await enqueueUpdate(selectedPackages)).length;
+        break;
+      default:
+        throw new Error("Unknown operation");
+    }
 
-      setResult(batchResult);
-
-      // Clear selection on successful completion (if not dry run)
-      if (!dryRun && batchResult.failed.length === 0) {
-        onClearSelection();
-      }
-    } catch (error) {
-      // Handle error
-      console.error("Batch operation failed:", error);
-    } finally {
-      setIsProcessing(false);
+    if (created > 0) {
+      onClearSelection();
+      setIsDialogOpen(false);
     }
   }, [
     operationType,
     selectedPackages,
     dryRun,
     force,
-    parallel,
     globalInstall,
     onBatchInstall,
-    onBatchUninstall,
-    onBatchUpdate,
+    enqueueInstall,
+    enqueueUninstall,
+    enqueueUpdate,
     onClearSelection,
   ]);
 
@@ -185,10 +127,8 @@ export function BatchOperations({
     setResult(null);
     setDryRun(false);
     setForce(false);
-    setParallel(true);
     setGlobalInstall(true);
     setShowDetails(false);
-    setBatchProgress(null);
     setIsDialogOpen(true);
   }, []);
 
@@ -263,6 +203,17 @@ export function BatchOperations({
                 {t("common.uninstall")}
               </Button>
             ) : null}
+            {onBatchPin ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onBatchPin(selectedPackages)}
+                data-testid="batch-pin-button"
+              >
+                <Pin className="h-4 w-4 mr-1" />
+                {t("packages.batchPin")}
+              </Button>
+            ) : null}
           </div>
 
           <Separator orientation="vertical" className="h-6" />
@@ -331,16 +282,18 @@ export function BatchOperations({
             {/* Options */}
             {!result && !isProcessing && (
               <div className="flex items-center gap-6">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="dryRun"
-                    checked={dryRun}
-                    onCheckedChange={(checked) => setDryRun(checked === true)}
-                  />
-                  <Label htmlFor="dryRun">
-                    {t("packages.dryRun")}
-                  </Label>
-                </div>
+                {operationType === "install" && (
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="dryRun"
+                      checked={dryRun}
+                      onCheckedChange={(checked) => setDryRun(checked === true)}
+                    />
+                    <Label htmlFor="dryRun">
+                      {t("packages.dryRun")}
+                    </Label>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="force"
@@ -352,37 +305,23 @@ export function BatchOperations({
                   </Label>
                 </div>
                 {operationType === "install" && (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="parallel"
-                        checked={parallel}
-                        onCheckedChange={(checked) =>
-                          setParallel(checked === true)
-                        }
-                      />
-                      <Label htmlFor="parallel">
-                        {t("packages.parallelOption")}
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="globalInstall"
-                        checked={globalInstall}
-                        onCheckedChange={(checked) =>
-                          setGlobalInstall(checked === true)
-                        }
-                      />
-                      <Label htmlFor="globalInstall">
-                        {t("packages.globalInstallOption")}
-                      </Label>
-                    </div>
-                  </>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="globalInstall"
+                      checked={globalInstall}
+                      onCheckedChange={(checked) =>
+                        setGlobalInstall(checked === true)
+                      }
+                    />
+                    <Label htmlFor="globalInstall">
+                      {t("packages.globalInstallOption")}
+                    </Label>
+                  </div>
                 )}
               </div>
             )}
 
-            {/* Processing State */}
+            {/* Processing State (dry-run preview only) */}
             {isProcessing && (
               <div className="space-y-4 py-8">
                 <div className="flex flex-col items-center gap-4">
@@ -392,13 +331,10 @@ export function BatchOperations({
                       {t("packages.processing")}
                     </div>
                     <div className="text-sm text-muted-foreground">
-                      {processingLabel}
+                      {t("packages.processingDesc")}
                     </div>
                   </div>
-                  <Progress
-                    value={processingProgress}
-                    className="w-full max-w-xs"
-                  />
+                  <Progress value={undefined} className="w-full max-w-xs" />
                 </div>
               </div>
             )}

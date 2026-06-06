@@ -24,6 +24,7 @@ pub mod manifest;
 pub mod package;
 pub mod package_pins;
 pub mod pipx;
+pub mod queue;
 pub mod plugin;
 pub mod poetry;
 pub mod profiles;

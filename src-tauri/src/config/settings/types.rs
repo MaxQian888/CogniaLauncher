@@ -446,6 +446,13 @@ pub struct GeneralSettings {
     /// Configurable scan parameters and presets
     #[serde(default)]
     pub cache_scan_settings: CacheScanSettings,
+    /// Max concurrent package operations in the operation queue (1-8, default 1)
+    #[serde(default = "default_max_parallel_operations")]
+    pub max_parallel_operations: u32,
+}
+
+fn default_max_parallel_operations() -> u32 {
+    1
 }
 
 impl Default for GeneralSettings {
@@ -468,6 +475,7 @@ impl Default for GeneralSettings {
             external_cache_excluded_providers: Vec::new(),
             custom_cache_entries: Vec::new(),
             cache_scan_settings: CacheScanSettings::default(),
+            max_parallel_operations: default_max_parallel_operations(),
         }
     }
 }

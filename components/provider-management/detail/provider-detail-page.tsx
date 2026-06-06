@@ -75,6 +75,7 @@ export function ProviderDetailPageClient({ providerId }: ProviderDetailPageClien
     pinPackage,
     unpinPackage,
     rollbackToLastVersion,
+    rollbackPackage,
     checkUpdates,
     updatePackage,
     updateAllPackages,
@@ -276,6 +277,10 @@ export function ProviderDetailPageClient({ providerId }: ProviderDetailPageClien
             onPinPackage={pinPackage}
             onUnpinPackage={unpinPackage}
             onRollbackPackage={rollbackToLastVersion}
+            onRollbackPackageVersion={rollbackPackage}
+            onPinChanged={async () => {
+              await refreshPackageSurface();
+            }}
             onRefreshPackages={refreshPackageSurface}
             onViewPackageDetails={handleViewPackageDetails}
             preflightSummary={preflightSummary}

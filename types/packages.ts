@@ -147,6 +147,19 @@ export interface IgnoredUpdatesSectionProps {
   onUnignore: (name: string, ignoredVersion?: string) => Promise<void> | void;
 }
 
+export interface RollbackDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  packageName: string;
+  provider?: string;
+  currentVersion?: string | null;
+  onRollback: (
+    name: string,
+    version: string,
+    provider?: string,
+  ) => Promise<void> | void;
+}
+
 // ============================================================================
 // Install Options UI contracts
 // ============================================================================
@@ -328,6 +341,9 @@ export interface BatchOperationsProps {
     force?: boolean,
   ) => Promise<BatchResult>;
   onBatchUpdate: (packages?: string[]) => Promise<BatchResult>;
+  /** When provided, the floating bar shows a batch-pin action (the parent
+   * opens the tiered pin dialog for the whole selection). */
+  onBatchPin?: (packages: string[]) => void;
   onClearSelection: () => void;
 }
 

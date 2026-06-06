@@ -745,6 +745,7 @@ fn map_process_error(error: process::ProcessError) -> ExtismError {
             ExtismError::msg(format!("Process exited with code {}", code))
         }
         process::ProcessError::Signal => ExtismError::msg("Process terminated by signal"),
+        process::ProcessError::Canceled => ExtismError::msg("Process canceled by user"),
     }
 }
 

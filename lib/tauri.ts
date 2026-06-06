@@ -1714,6 +1714,59 @@ export const installOptionsReset = (provider?: string, packageName?: string) =>
 export const installOptionsListOverrides = () =>
   invoke<string[]>("install_options_list_overrides");
 
+// Operation queue (global install/uninstall/update queue)
+export type {
+  EnqueueRequest,
+  Operation,
+  OperationKind,
+  OperationProgressEvent,
+  OperationQueueChangedEvent,
+  OperationStatus,
+  RetryMode,
+} from "@/types/operations";
+
+export const queueEnqueue = (
+  requests: import("@/types/operations").EnqueueRequest[],
+) => invoke<import("@/types/operations").Operation[]>("queue_enqueue", { requests });
+export const queueList = () =>
+  invoke<import("@/types/operations").Operation[]>("queue_list");
+export const queueCancel = (id: string) =>
+  invoke<boolean>("queue_cancel", { id });
+export const queueRetry = (
+  id: string,
+  mode: import("@/types/operations").RetryMode,
+) => invoke<boolean>("queue_retry", { id, mode });
+export const queuePromote = (id: string) =>
+  invoke<boolean>("queue_promote", { id });
+export const queueDemote = (id: string) =>
+  invoke<boolean>("queue_demote", { id });
+export const queueClearFinished = () =>
+  invoke<number>("queue_clear_finished");
+export const queueSetMaxParallel = (value: number) =>
+  invoke<void>("queue_set_max_parallel", { value });
+
+export async function listenOperationQueueChanged(
+  callback: (event: import("@/types/operations").OperationQueueChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<import("@/types/operations").OperationQueueChangedEvent>(
+    "operation-queue-changed",
+    (event) => {
+      callback(event.payload);
+    },
+  );
+}
+
+export async function listenOperationProgress(
+  callback: (event: import("@/types/operations").OperationProgressEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<import("@/types/operations").OperationProgressEvent>(
+    "operation-progress",
+    (event) => {
+      callback(event.payload);
+    },
+  );
+}
+
 // Package rollback
 export const packageRollback = (name: string, toVersion: string) =>
   invoke<void>("package_rollback", { name, toVersion });

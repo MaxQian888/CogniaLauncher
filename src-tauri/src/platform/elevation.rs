@@ -88,6 +88,85 @@ pub fn run_powershell_elevated(body: &str) -> CogniaResult<ElevatedOutput> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Elevator wrapper detection (operation queue)
+//
+// The queue prepends an elevator prefix via the ambient
+// `platform::process::OperationProcessContext` when an operation requests
+// `run_elevated`. Detection order:
+//  - Windows: gsudo (cached UAC), then sudo (Windows 11 built-in)
+//  - Linux:   pkexec (GUI polkit prompt), then sudo
+//  - macOS:   sudo
+// ---------------------------------------------------------------------------
+
+/// A detected elevation wrapper command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Elevator {
+    /// Program name (e.g. "gsudo", "sudo", "pkexec").
+    pub program: String,
+    /// Arguments inserted between the elevator and the wrapped command.
+    pub leading_args: Vec<String>,
+}
+
+impl Elevator {
+    /// The full prefix prepended to a command line: `[program, ...leading_args]`.
+    pub fn prefix(&self) -> Vec<String> {
+        let mut prefix = vec![self.program.clone()];
+        prefix.extend(self.leading_args.clone());
+        prefix
+    }
+}
+
+/// Candidate elevators for the current platform, in preference order.
+fn platform_candidates() -> Vec<Elevator> {
+    let names: &[&str] = if cfg!(windows) {
+        &["gsudo", "sudo"]
+    } else if cfg!(target_os = "macos") {
+        &["sudo"]
+    } else {
+        &["pkexec", "sudo"]
+    };
+    names
+        .iter()
+        .map(|name| Elevator {
+            program: name.to_string(),
+            leading_args: Vec::new(),
+        })
+        .collect()
+}
+
+/// Detect the first available elevator wrapper on this machine.
+pub async fn detect_elevator() -> Option<Elevator> {
+    for candidate in platform_candidates() {
+        if crate::platform::process::which(&candidate.program)
+            .await
+            .is_some()
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod elevator_tests {
+    use super::*;
+
+    #[test]
+    fn elevator_prefix_combines_program_and_leading_args() {
+        let elevator = Elevator {
+            program: "sudo".to_string(),
+            leading_args: vec!["-n".to_string()],
+        };
+        assert_eq!(elevator.prefix(), vec!["sudo", "-n"]);
+    }
+
+    #[test]
+    fn platform_candidates_are_non_empty_on_desktop() {
+        assert!(!platform_candidates().is_empty());
+    }
+}
+
 #[cfg(not(windows))]
 pub fn run_powershell_elevated(_body: &str) -> CogniaResult<ElevatedOutput> {
     Err(CogniaError::Internal(

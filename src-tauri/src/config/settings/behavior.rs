@@ -696,6 +696,9 @@ impl Settings {
             ["general", "update_check_concurrency"] => {
                 Some(self.general.update_check_concurrency.to_string())
             }
+            ["general", "max_parallel_operations"] => {
+                Some(self.general.max_parallel_operations.to_string())
+            }
             ["network", "timeout"] => Some(self.network.timeout.to_string()),
             ["network", "retries"] => Some(self.network.retries.to_string()),
             ["network", "proxy"] => self.network.proxy.clone(),
@@ -994,6 +997,17 @@ impl Settings {
                     ));
                 }
                 self.general.update_check_concurrency = v;
+            }
+            ["general", "max_parallel_operations"] => {
+                let v: u32 = value.parse().map_err(|_| {
+                    CogniaError::Config("Invalid value for max_parallel_operations".into())
+                })?;
+                if v == 0 || v > 8 {
+                    return Err(CogniaError::Config(
+                        "max_parallel_operations must be 1-8".into(),
+                    ));
+                }
+                self.general.max_parallel_operations = v;
             }
             ["general", "custom_cache_entries"] => {
                 self.general.custom_cache_entries =

@@ -15,6 +15,51 @@ pub enum ProcessError {
     ExitCode(i32),
     #[error("Process terminated by signal")]
     Signal,
+    #[error("Process canceled by user")]
+    Canceled,
+}
+
+// ---------------------------------------------------------------------------
+// Ambient operation context (task-local)
+//
+// The operation queue wraps provider calls in `with_operation_context` so
+// every `execute` issued by the provider on the same task becomes:
+//  - killable: a watch channel flips to true -> the child is killed
+//  - optionally elevated: an elevator prefix (gsudo/sudo/pkexec) is prepended
+// without touching the 55 provider implementations.
+//
+// Limitation: task-locals do not cross `tokio::spawn` boundaries — providers
+// that spawn inner tasks for subprocess work are not covered (documented
+// partial coverage; the common provider pattern awaits `execute` directly).
+// ---------------------------------------------------------------------------
+
+/// Ambient process controls applied to every `execute` within scope.
+#[derive(Debug, Clone)]
+pub struct OperationProcessContext {
+    /// Flips to `true` to kill in-flight children and fail with `Canceled`.
+    pub cancel_rx: tokio::sync::watch::Receiver<bool>,
+    /// Elevator command prefix (e.g. ["gsudo"] / ["sudo"]); prepended to the
+    /// program when present.
+    pub elevation_prefix: Option<Vec<String>>,
+}
+
+tokio::task_local! {
+    static OPERATION_PROCESS_CONTEXT: OperationProcessContext;
+}
+
+/// Run `fut` with an ambient [`OperationProcessContext`]; every `execute`
+/// inside (same task) becomes cancellable / elevated.
+pub async fn with_operation_context<F, T>(context: OperationProcessContext, fut: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    OPERATION_PROCESS_CONTEXT.scope(context, fut).await
+}
+
+fn current_operation_context() -> Option<OperationProcessContext> {
+    OPERATION_PROCESS_CONTEXT
+        .try_with(|context| context.clone())
+        .ok()
 }
 
 pub type ProcessResult<T> = Result<T, ProcessError>;
@@ -78,9 +123,34 @@ pub async fn execute(
     options: Option<ProcessOptions>,
 ) -> ProcessResult<ProcessOutput> {
     let options = options.unwrap_or_default();
+    let context = current_operation_context();
 
-    let mut cmd = Command::new(program);
-    cmd.args(args);
+    // Fast-fail when the operation was already canceled before spawn.
+    if let Some(ctx) = &context {
+        if *ctx.cancel_rx.borrow() {
+            return Err(ProcessError::Canceled);
+        }
+    }
+
+    // Apply the ambient elevation prefix (gsudo/sudo/pkexec) when present.
+    let (effective_program, effective_args): (String, Vec<String>) = match context
+        .as_ref()
+        .and_then(|ctx| ctx.elevation_prefix.clone())
+    {
+        Some(prefix) if !prefix.is_empty() => {
+            let mut combined: Vec<String> = prefix[1..].to_vec();
+            combined.push(program.to_string());
+            combined.extend(args.iter().map(|a| a.to_string()));
+            (prefix[0].clone(), combined)
+        }
+        _ => (
+            program.to_string(),
+            args.iter().map(|a| a.to_string()).collect(),
+        ),
+    };
+
+    let mut cmd = Command::new(&effective_program);
+    cmd.args(&effective_args);
 
     if let Some(cwd) = &options.cwd {
         cmd.current_dir(cwd);
@@ -120,9 +190,21 @@ pub async fn execute(
         })
     });
 
+    let cancel_rx = context.as_ref().map(|ctx| ctx.cancel_rx.clone());
     let status = if let Some(timeout) = options.timeout {
-        match tokio::time::timeout(timeout, child.wait()).await {
-            Ok(result) => result?,
+        match tokio::time::timeout(timeout, wait_child_with_cancel(&mut child, cancel_rx)).await {
+            Ok(result) => match result? {
+                Some(status) => status,
+                None => {
+                    if let Some(task) = stdout_task {
+                        let _ = task.await;
+                    }
+                    if let Some(task) = stderr_task {
+                        let _ = task.await;
+                    }
+                    return Err(ProcessError::Canceled);
+                }
+            },
             Err(_) => {
                 let _ = child.kill().await;
                 let _ = child.wait().await;
@@ -136,7 +218,18 @@ pub async fn execute(
             }
         }
     } else {
-        child.wait().await?
+        match wait_child_with_cancel(&mut child, cancel_rx).await? {
+            Some(status) => status,
+            None => {
+                if let Some(task) = stdout_task {
+                    let _ = task.await;
+                }
+                if let Some(task) = stderr_task {
+                    let _ = task.await;
+                }
+                return Err(ProcessError::Canceled);
+            }
+        }
     };
 
     let stdout = match stdout_task {
@@ -163,6 +256,29 @@ pub async fn execute(
         stderr,
         success,
     })
+}
+
+/// Wait for a child to exit, racing the optional ambient cancel signal.
+/// Returns `Ok(None)` when the child was killed due to cancellation.
+async fn wait_child_with_cancel(
+    child: &mut tokio::process::Child,
+    cancel_rx: Option<tokio::sync::watch::Receiver<bool>>,
+) -> ProcessResult<Option<std::process::ExitStatus>> {
+    match cancel_rx {
+        Some(mut rx) => loop {
+            tokio::select! {
+                status = child.wait() => return Ok(Some(status?)),
+                changed = rx.changed() => {
+                    if changed.is_err() || *rx.borrow() {
+                        let _ = child.kill().await;
+                        let _ = child.wait().await;
+                        return Ok(None);
+                    }
+                }
+            }
+        },
+        None => Ok(Some(child.wait().await?)),
+    }
 }
 
 pub async fn execute_shell(
