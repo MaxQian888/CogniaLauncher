@@ -2306,7 +2306,16 @@
       "lockEmpty": "No lockfile yet — apply the manifest to create one.",
       "noChecksum": "no checksum",
       "profileNone": "No profile",
-      "environmentsSkipped": "Skipped (other platforms): {list}"
+      "environmentsSkipped": "Skipped (other platforms): {list}",
+      "hookFailed": "Manifest hook failed: {error}",
+      "hooksRan": "Hooks: {ok}/{total} succeeded",
+      "trust": {
+        "title": "Trust manifest hooks?",
+        "description": "This manifest declares shell commands that will run during apply/update. Only continue if you trust their source.",
+        "changedDescription": "The manifest's hooks changed since you last trusted them. Review the commands again before continuing.",
+        "confirm": "Trust and run",
+        "cancel": "Cancel"
+      }
     },
     "availableVersion": "Available",
     "unpin": "Unpin",

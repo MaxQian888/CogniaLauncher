@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useManifest } from "@/hooks/packages/use-manifest";
+import { ManifestTrustDialog } from "./manifest-trust-dialog";
 import {
   FileText,
   Loader2,
@@ -43,6 +44,7 @@ import type {
   ManifestApplyReport,
   ManifestCleanupReport,
   ManifestScope,
+  ManifestTrustPrompt,
 } from "@/types/manifest";
 
 const STATUS_VARIANT: Record<
@@ -82,6 +84,7 @@ export function ManifestWorkspaceDialog({
     cleanup,
     update,
     readLock,
+    grantTrust,
   } = useManifest({ kind: "global" });
 
   const [projectDir, setProjectDir] = useState("");
@@ -92,6 +95,12 @@ export function ManifestWorkspaceDialog({
   const [profile, setProfile] = useState("");
   const [applyReport, setApplyReport] = useState<ManifestApplyReport | null>(null);
   const [cleanupReport, setCleanupReport] = useState<ManifestCleanupReport | null>(null);
+  /** Pending trust prompt; non-null opens the trust dialog. */
+  const [trustPrompt, setTrustPrompt] = useState<ManifestTrustPrompt | null>(null);
+  /** Re-runs the operation that was interrupted by the trust prompt. */
+  const [pendingTrustedAction, setPendingTrustedAction] = useState<
+    (() => Promise<void>) | null
+  >(null);
 
   useEffect(() => {
     if (open) {
@@ -134,8 +143,19 @@ export function ManifestWorkspaceDialog({
       profile: effectiveProfile,
     });
     if (report) {
+      // Untrusted hooks interrupt the apply before any side effects: surface
+      // the trust dialog and re-run the same apply after a grant.
+      if (report.trust_required) {
+        setTrustPrompt(report.trust_required);
+        setPendingTrustedAction(() => () => handleApply(dryRun));
+        return;
+      }
       setApplyReport(report);
-      if (!report.dry_run) {
+      if (report.hook_failure) {
+        toast.error(
+          t("packages.manifest.hookFailed", { error: report.hook_failure }),
+        );
+      } else if (!report.dry_run) {
         toast.success(
           t("packages.manifest.applySuccess", {
             count: report.result?.successful.length ?? 0,
@@ -162,13 +182,39 @@ export function ManifestWorkspaceDialog({
   const handleUpdate = async (bump: boolean) => {
     const report = await update(bump);
     if (report) {
+      if (report.trust_required) {
+        setTrustPrompt(report.trust_required);
+        setPendingTrustedAction(() => () => handleUpdate(bump));
+        return;
+      }
       setApplyReport(report);
-      toast.success(
-        t("packages.manifest.updateSuccess", {
-          count: report.result?.successful.length ?? 0,
-        }),
-      );
+      if (report.hook_failure) {
+        toast.error(
+          t("packages.manifest.hookFailed", { error: report.hook_failure }),
+        );
+      } else {
+        toast.success(
+          t("packages.manifest.updateSuccess", {
+            count: report.result?.successful.length ?? 0,
+          }),
+        );
+      }
     }
+  };
+
+  const handleTrustConfirm = async (prompt: ManifestTrustPrompt) => {
+    const granted = await grantTrust(prompt.hooks_hash);
+    const rerun = pendingTrustedAction;
+    setTrustPrompt(null);
+    setPendingTrustedAction(null);
+    if (granted && rerun) {
+      await rerun();
+    }
+  };
+
+  const handleTrustCancel = () => {
+    setTrustPrompt(null);
+    setPendingTrustedAction(null);
   };
 
   return (
@@ -467,6 +513,26 @@ export function ManifestWorkspaceDialog({
                     })}
                   </p>
                 )}
+                {applyReport.hook_failure && (
+                  <p
+                    className="mt-1 text-xs text-destructive"
+                    data-testid="manifest-hook-failure"
+                  >
+                    {applyReport.hook_failure}
+                  </p>
+                )}
+                {(applyReport.hook_outcomes?.length ?? 0) > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("packages.manifest.hooksRan", {
+                      ok: (applyReport.hook_outcomes ?? []).filter(
+                        (o) => o.success && !o.skipped,
+                      ).length,
+                      total: (applyReport.hook_outcomes ?? []).filter(
+                        (o) => !o.skipped,
+                      ).length,
+                    })}
+                  </p>
+                )}
               </div>
             )}
           </TabsContent>
@@ -590,6 +656,12 @@ export function ManifestWorkspaceDialog({
             )}
           </TabsContent>
         </Tabs>
+
+        <ManifestTrustDialog
+          prompt={trustPrompt}
+          onConfirm={(prompt) => void handleTrustConfirm(prompt)}
+          onCancel={handleTrustCancel}
+        />
       </DialogContent>
     </Dialog>
   );

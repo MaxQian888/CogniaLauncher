@@ -8,6 +8,8 @@ pub mod history;
 pub mod install_options;
 pub mod installer;
 pub mod manifest_engine;
+pub mod manifest_hooks;
+pub mod manifest_trust;
 pub mod operation_queue;
 pub mod orchestrator;
 pub mod outdated;

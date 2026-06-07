@@ -62,7 +62,7 @@ const SUBCOMMANDS: &[&str] = &[
     "wsl",
 ];
 
-const MANIFEST_SUBCOMMANDS: &[&str] = &["dump", "check", "apply", "cleanup", "update"];
+const MANIFEST_SUBCOMMANDS: &[&str] = &["dump", "check", "apply", "cleanup", "update", "trust"];
 const ENV_SUBCOMMANDS: &[&str] = &["list", "install", "use", "detect", "remove", "resolve"];
 const CONFIG_SUBCOMMANDS: &[&str] = &["get", "set", "list", "reset", "export", "import"];
 const BACKUP_SUBCOMMANDS: &[&str] = &["list", "create", "restore", "delete"];
@@ -5147,12 +5147,17 @@ async fn cmd_manifest(
                         profile: get_string(args, "profile"),
                         dry_run: get_flag(args, "dry-run"),
                     },
+                    std::path::Path::new(&paths.manifest_path),
+                    matches!(scope, ManifestScope::Global),
                 )
                 .await
             {
                 Ok(report) => report,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
+            if let Some(code) = manifest_trust_exit(COMMAND, json_mode, &report) {
+                return code;
+            }
             if report.lock_written {
                 if let Err(err) = lock.save(std::path::Path::new(&paths.lock_path)).await {
                     return runtime_error(COMMAND, json_mode, err.to_string());
@@ -5178,13 +5183,16 @@ async fn cmd_manifest(
                 for err in &report.environment_errors {
                     eprintln!("environment error: {}", err);
                 }
+                if let Some(failure) = &report.hook_failure {
+                    eprintln!("hook error: {}", failure);
+                }
             }
             let failed = report
                 .result
                 .as_ref()
                 .map(|r| !r.failed.is_empty())
                 .unwrap_or(false);
-            if failed || !report.environment_errors.is_empty() {
+            if failed || !report.environment_errors.is_empty() || report.hook_failure.is_some() {
                 EXIT_ERROR
             } else {
                 EXIT_OK
@@ -5260,10 +5268,23 @@ async fn cmd_manifest(
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
             let bump = get_flag(args, "bump");
-            let report = match engine.update(&mut manifest, &mut lock, bump, None).await {
+            let report = match engine
+                .update(
+                    &mut manifest,
+                    &mut lock,
+                    bump,
+                    None,
+                    std::path::Path::new(&paths.manifest_path),
+                    matches!(scope, ManifestScope::Global),
+                )
+                .await
+            {
                 Ok(report) => report,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
+            if let Some(code) = manifest_trust_exit(COMMAND, json_mode, &report) {
+                return code;
+            }
             if report.lock_written {
                 if let Err(err) = lock.save(std::path::Path::new(&paths.lock_path)).await {
                     return runtime_error(COMMAND, json_mode, err.to_string());
@@ -5289,17 +5310,96 @@ async fn cmd_manifest(
                     .map(|r| (r.successful.len(), r.failed.len()))
                     .unwrap_or((0, 0));
                 println!("Updated: {} succeeded, {} failed", ok, failed);
+                if let Some(failure) = &report.hook_failure {
+                    eprintln!("hook error: {}", failure);
+                }
             }
             let failed = report
                 .result
                 .as_ref()
                 .map(|r| !r.failed.is_empty())
                 .unwrap_or(false);
-            if failed {
+            if failed || report.hook_failure.is_some() {
                 EXIT_ERROR
             } else {
                 EXIT_OK
             }
+        }
+        "trust" => {
+            if !paths.manifest_exists {
+                return runtime_error(
+                    COMMAND,
+                    json_mode,
+                    format!("Manifest not found at {}", paths.manifest_path),
+                );
+            }
+            let manifest = match load_manifest().await {
+                Ok(manifest) => manifest,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            use crate::core::manifest_trust::{
+                canonical_manifest_path, hooks_content_hash, manifest_has_hooks,
+                manifest_hook_commands, TrustRegistry,
+            };
+            if get_flag(args, "revoke") {
+                let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
+                let mut registry = match TrustRegistry::load().await {
+                    Ok(registry) => registry,
+                    Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+                };
+                let removed = registry.revoke(&canonical);
+                if let Err(err) = registry.save().await {
+                    return runtime_error(COMMAND, json_mode, err.to_string());
+                }
+                if json_mode {
+                    print_json(&cli_success_envelope(
+                        COMMAND,
+                        json!({ "revoked": removed, "manifest_path": canonical }),
+                    ));
+                } else if removed {
+                    println!("Trust revoked for {}", canonical);
+                } else {
+                    println!("No trust entry for {}", canonical);
+                }
+                return EXIT_OK;
+            }
+            if !manifest_has_hooks(&manifest) {
+                if json_mode {
+                    print_json(&cli_success_envelope(
+                        COMMAND,
+                        json!({ "trusted": true, "hooks": [] }),
+                    ));
+                } else {
+                    println!("Manifest declares no hooks; nothing to trust.");
+                }
+                return EXIT_OK;
+            }
+            let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
+            let hash = hooks_content_hash(&manifest);
+            let commands = manifest_hook_commands(&manifest);
+            if !json_mode {
+                println!("Trusting hooks declared by {}:", canonical);
+                for command in &commands {
+                    println!("  {}", command);
+                }
+            }
+            let mut registry = match TrustRegistry::load().await {
+                Ok(registry) => registry,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            registry.grant(&canonical, &hash);
+            if let Err(err) = registry.save().await {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "trusted": true, "manifest_path": canonical, "hooks": commands }),
+                ));
+            } else {
+                println!("Trusted. Hooks will run on the next apply/update.");
+            }
+            EXIT_OK
         }
         other => usage_error(
             COMMAND,
@@ -5307,6 +5407,38 @@ async fn cmd_manifest(
             format!("Unknown manifest subcommand: {}", other),
         ),
     }
+}
+
+/// Shared trust-prompt handling for manifest apply/update: when the report
+/// carries `trust_required`, print an instructive error (the CLI is
+/// non-interactive headless — granting goes through `manifest trust`) and
+/// return the exit code to bubble up.
+fn manifest_trust_exit(
+    command: &str,
+    json_mode: bool,
+    report: &crate::core::manifest_engine::ApplyReport,
+) -> Option<i32> {
+    let prompt = report.trust_required.as_ref()?;
+    if json_mode {
+        print_json(&cli_error_envelope(
+            command,
+            "manifest_hooks_untrusted",
+            format!(
+                "manifest hooks are not trusted ({}); run `cognia manifest trust` to review and trust them",
+                prompt.reason
+            ),
+        ));
+    } else {
+        eprintln!(
+            "Manifest hooks are not trusted ({}). The following commands would run:",
+            prompt.reason
+        );
+        for command in &prompt.commands {
+            eprintln!("  {}", command);
+        }
+        eprintln!("Review them, then run `cognia manifest trust` to allow execution.");
+    }
+    Some(EXIT_ERROR)
 }
 
 // ── Tests ────────────────────────────────────────────────────────

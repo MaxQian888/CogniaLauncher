@@ -2306,7 +2306,16 @@
       "lockEmpty": "暂无锁文件 —— 应用清单后将自动创建。",
       "noChecksum": "无校验和",
       "profileNone": "无 profile",
-      "environmentsSkipped": "已跳过（其他平台专用）：{list}"
+      "environmentsSkipped": "已跳过（其他平台专用）：{list}",
+      "hookFailed": "清单 hook 执行失败：{error}",
+      "hooksRan": "Hooks：{ok}/{total} 成功",
+      "trust": {
+        "title": "信任此清单的 hooks？",
+        "description": "此清单声明了将在应用/更新时执行的 shell 命令。请确认来源可信后再继续。",
+        "changedDescription": "自上次信任以来，清单的 hooks 已发生变化。请重新审阅这些命令后再继续。",
+        "confirm": "信任并执行",
+        "cancel": "取消"
+      }
     },
     "availableVersion": "可用版本",
     "unpin": "取消固定",

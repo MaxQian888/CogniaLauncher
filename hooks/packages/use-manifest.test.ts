@@ -9,6 +9,9 @@ const mockManifestCleanup = jest.fn();
 const mockManifestUpdate = jest.fn();
 const mockManifestLockRead = jest.fn();
 const mockManifestListProfiles = jest.fn();
+const mockManifestTrustStatus = jest.fn();
+const mockManifestTrustGrant = jest.fn();
+const mockManifestTrustRevoke = jest.fn();
 
 jest.mock('@/lib/tauri', () => ({
   manifestPaths: (...args: unknown[]) => mockManifestPaths(...args),
@@ -19,6 +22,9 @@ jest.mock('@/lib/tauri', () => ({
   manifestUpdate: (...args: unknown[]) => mockManifestUpdate(...args),
   manifestLockRead: (...args: unknown[]) => mockManifestLockRead(...args),
   manifestListProfiles: (...args: unknown[]) => mockManifestListProfiles(...args),
+  manifestTrustStatus: (...args: unknown[]) => mockManifestTrustStatus(...args),
+  manifestTrustGrant: (...args: unknown[]) => mockManifestTrustGrant(...args),
+  manifestTrustRevoke: (...args: unknown[]) => mockManifestTrustRevoke(...args),
 }));
 
 jest.mock('sonner', () => ({
@@ -140,6 +146,24 @@ describe('useManifest', () => {
       await result.current.refreshProfiles();
     });
     expect(result.current.profiles).toEqual([]);
+  });
+
+  it('grantTrust forwards the hooks hash and reports failures', async () => {
+    mockManifestTrustGrant.mockResolvedValue(undefined);
+
+    const { result } = renderHook(() => useManifest());
+    await act(async () => {
+      expect(await result.current.grantTrust('hash123')).toBe(true);
+    });
+    expect(mockManifestTrustGrant).toHaveBeenCalledWith(
+      { kind: 'global' },
+      'hash123',
+    );
+
+    mockManifestTrustGrant.mockRejectedValue(new Error('stale hash'));
+    await act(async () => {
+      expect(await result.current.grantTrust('hash123')).toBe(false);
+    });
   });
 
   it('readLock stores the lockfile document', async () => {

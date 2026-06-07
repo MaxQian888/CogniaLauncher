@@ -125,6 +125,40 @@ export interface ManifestApplyOptions {
   dry_run?: boolean;
 }
 
+// ============================================================================
+// Hooks & trust (mirrors core/manifest_hooks.rs + core/manifest_trust.rs)
+// ============================================================================
+
+export type ManifestTrustStatus = 'trusted' | 'needs_confirm' | 'changed';
+
+/** Returned by manifest_trust_status for the trust dialog. */
+export interface ManifestTrustStatusReport {
+  manifest_path: string;
+  hooks_present: boolean;
+  hooks_hash: string;
+  commands: string[];
+  status: ManifestTrustStatus;
+}
+
+/** Prompt embedded in an apply report when hooks need a trust grant. */
+export interface ManifestTrustPrompt {
+  manifest_path: string;
+  hooks_hash: string;
+  commands: string[];
+  reason: 'untrusted' | 'changed';
+}
+
+/** Outcome of one executed manifest hook. */
+export interface ManifestHookOutcome {
+  command: string;
+  success: boolean;
+  skipped: boolean;
+  downgraded: boolean;
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
 export interface ManifestApplyReport {
   planned: string[];
   result: import('./tauri').BatchResult | null;
@@ -132,6 +166,12 @@ export interface ManifestApplyReport {
   environment_errors: string[];
   /** Environments declared only for other platforms (info-level). */
   environments_skipped: string[];
+  /** Set when hooks need a trust grant first — the run performed nothing. */
+  trust_required?: ManifestTrustPrompt | null;
+  /** Per-hook outcomes from this run. */
+  hook_outcomes?: ManifestHookOutcome[];
+  /** Set when a non-downgraded hook failed (operation aborted there). */
+  hook_failure?: string | null;
   lock_written: boolean;
   dry_run: boolean;
 }

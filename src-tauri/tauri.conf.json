@@ -576,6 +576,22 @@
                   "description": "Also rewrite exact manifest pins to the new versions"
                 }
               ]
+            },
+            "trust": {
+              "description": "Review and trust the manifest's hooks (required before they run)",
+              "args": [
+                {
+                  "name": "dir",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory (omit for the global manifest)"
+                },
+                {
+                  "name": "revoke",
+                  "long": "revoke",
+                  "description": "Remove the trust grant instead"
+                }
+              ]
             }
           }
         },

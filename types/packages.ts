@@ -746,6 +746,18 @@ export interface HistoryTabProps {
 }
 
 // ============================================================================
+// Manifest: Trust Dialog
+// ============================================================================
+
+export interface ManifestTrustDialogProps {
+  /** The pending prompt; the dialog is open while this is non-null. */
+  prompt: import('./manifest').ManifestTrustPrompt | null;
+  /** Trust the listed hooks and re-run the interrupted operation. */
+  onConfirm: (prompt: import('./manifest').ManifestTrustPrompt) => void;
+  onCancel: () => void;
+}
+
+// ============================================================================
 // Hook: Update Check (dashboard-facing wrapper around usePackageUpdates)
 // ============================================================================
 

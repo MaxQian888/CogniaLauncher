@@ -207,4 +207,8 @@ pub struct HookCommand {
     pub run: String,
     #[serde(default)]
     pub platforms: Vec<String>,
+    /// Failure semantics: default (None) aborts the apply/update; `"warn"`
+    /// downgrades a failure to a logged warning and continues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_failure: Option<String>,
 }

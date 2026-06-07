@@ -1817,6 +1817,20 @@ export const manifestUpdate = (
 export const manifestListProfiles = (
   scope: import("@/types/manifest").ManifestScope,
 ) => invoke<string[]>("manifest_list_profiles", { scope });
+export const manifestTrustStatus = (
+  scope: import("@/types/manifest").ManifestScope,
+) =>
+  invoke<import("@/types/manifest").ManifestTrustStatusReport>(
+    "manifest_trust_status",
+    { scope },
+  );
+export const manifestTrustGrant = (
+  scope: import("@/types/manifest").ManifestScope,
+  hooksHash: string,
+) => invoke<void>("manifest_trust_grant", { scope, hooksHash });
+export const manifestTrustRevoke = (
+  scope: import("@/types/manifest").ManifestScope,
+) => invoke<boolean>("manifest_trust_revoke", { scope });
 export const manifestLockRead = (scope: import("@/types/manifest").ManifestScope) =>
   invoke<import("@/types/manifest").LockfileDocument | null>(
     "manifest_lock_read",

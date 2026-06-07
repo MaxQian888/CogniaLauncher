@@ -15,6 +15,7 @@ import type {
   ManifestDumpOptions,
   ManifestPaths,
   ManifestScope,
+  ManifestTrustStatusReport,
 } from '@/types/manifest';
 
 /**
@@ -165,6 +166,38 @@ export function useManifest(initialScope?: ManifestScope) {
     }
   }, [scope]);
 
+  const trustStatus = useCallback(async (): Promise<ManifestTrustStatusReport | null> => {
+    try {
+      return await tauri.manifestTrustStatus(scope);
+    } catch (error) {
+      toast.error(formatError(error));
+      return null;
+    }
+  }, [scope]);
+
+  /** Grant trust for the hooks content identified by `hooksHash`. */
+  const grantTrust = useCallback(
+    async (hooksHash: string): Promise<boolean> => {
+      try {
+        await tauri.manifestTrustGrant(scope, hooksHash);
+        return true;
+      } catch (error) {
+        toast.error(formatError(error));
+        return false;
+      }
+    },
+    [scope],
+  );
+
+  const revokeTrust = useCallback(async (): Promise<boolean> => {
+    try {
+      return await tauri.manifestTrustRevoke(scope);
+    } catch (error) {
+      toast.error(formatError(error));
+      return false;
+    }
+  }, [scope]);
+
   return {
     scope,
     paths,
@@ -181,5 +214,8 @@ export function useManifest(initialScope?: ManifestScope) {
     cleanup,
     update,
     readLock,
+    trustStatus,
+    grantTrust,
+    revokeTrust,
   };
 }

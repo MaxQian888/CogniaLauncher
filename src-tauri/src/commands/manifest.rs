@@ -244,7 +244,13 @@ pub async fn manifest_apply(
 
     let engine = ManifestEngine::new(registry.inner().clone(), settings_snapshot);
     let report = engine
-        .apply(&manifest, &mut lock, options.unwrap_or_default())
+        .apply(
+            &manifest,
+            &mut lock,
+            options.unwrap_or_default(),
+            Path::new(&paths.manifest_path),
+            matches!(scope, ManifestScope::Global),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -328,7 +334,14 @@ pub async fn manifest_update(
 
     let engine = ManifestEngine::new(registry.inner().clone(), settings_snapshot);
     let report = engine
-        .update(&mut manifest, &mut lock, bump, packages)
+        .update(
+            &mut manifest,
+            &mut lock,
+            bump,
+            packages,
+            Path::new(&paths.manifest_path),
+            matches!(scope, ManifestScope::Global),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -353,6 +366,94 @@ pub async fn manifest_update(
     }
 
     Ok(report)
+}
+
+/// Trust status of a manifest's hooks (for the GUI trust dialog).
+#[derive(Debug, Serialize)]
+pub struct TrustStatusReport {
+    pub manifest_path: String,
+    pub hooks_present: bool,
+    pub hooks_hash: String,
+    pub commands: Vec<String>,
+    pub status: crate::core::manifest_trust::TrustStatus,
+}
+
+/// Read the trust status of the scope's manifest hooks.
+#[tauri::command]
+pub async fn manifest_trust_status(
+    scope: ManifestScope,
+    settings: State<'_, SharedSettings>,
+) -> Result<TrustStatusReport, String> {
+    use crate::core::manifest_trust::{
+        canonical_manifest_path, hooks_content_hash, manifest_has_hooks, manifest_hook_commands,
+        TrustRegistry,
+    };
+    let settings = settings.read().await;
+    let paths = resolve_scope(&scope, &settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !paths.manifest_exists {
+        return Err(format!("Manifest not found at {}", paths.manifest_path));
+    }
+    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
+    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
+    let status = registry.evaluate(&canonical, &manifest, matches!(scope, ManifestScope::Global));
+    Ok(TrustStatusReport {
+        manifest_path: canonical,
+        hooks_present: manifest_has_hooks(&manifest),
+        hooks_hash: hooks_content_hash(&manifest),
+        commands: manifest_hook_commands(&manifest),
+        status,
+    })
+}
+
+/// Grant trust for the manifest's CURRENT hooks content. `hooks_hash` must
+/// match what the manifest hashes to right now — a stale hash (file edited
+/// between prompt and confirm) is rejected so the user re-reviews.
+#[tauri::command]
+pub async fn manifest_trust_grant(
+    scope: ManifestScope,
+    hooks_hash: String,
+    settings: State<'_, SharedSettings>,
+) -> Result<(), String> {
+    use crate::core::manifest_trust::{canonical_manifest_path, hooks_content_hash, TrustRegistry};
+    let settings = settings.read().await;
+    let paths = resolve_scope(&scope, &settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !paths.manifest_exists {
+        return Err(format!("Manifest not found at {}", paths.manifest_path));
+    }
+    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let current_hash = hooks_content_hash(&manifest);
+    if current_hash != hooks_hash {
+        return Err(
+            "Manifest hooks changed since the prompt was shown; review them again".to_string(),
+        );
+    }
+    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
+    let mut registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
+    registry.grant(&canonical, &current_hash);
+    registry.save().await.map_err(|e| e.to_string())
+}
+
+/// Revoke a manifest's trust grant.
+#[tauri::command]
+pub async fn manifest_trust_revoke(
+    scope: ManifestScope,
+    settings: State<'_, SharedSettings>,
+) -> Result<bool, String> {
+    use crate::core::manifest_trust::{canonical_manifest_path, TrustRegistry};
+    let settings = settings.read().await;
+    let paths = resolve_scope(&scope, &settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
+    let mut registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
+    let removed = registry.revoke(&canonical);
+    registry.save().await.map_err(|e| e.to_string())?;
+    Ok(removed)
 }
 
 /// List the profile names declared in the manifest (for the GUI selector).

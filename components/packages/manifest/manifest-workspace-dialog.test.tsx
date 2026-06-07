@@ -10,6 +10,9 @@ const mockManifestCleanup = jest.fn();
 const mockManifestUpdate = jest.fn();
 const mockManifestLockRead = jest.fn();
 const mockManifestListProfiles = jest.fn();
+const mockManifestTrustStatus = jest.fn();
+const mockManifestTrustGrant = jest.fn();
+const mockManifestTrustRevoke = jest.fn();
 
 jest.mock("@/lib/tauri", () => ({
   manifestPaths: (...args: unknown[]) => mockManifestPaths(...args),
@@ -20,6 +23,9 @@ jest.mock("@/lib/tauri", () => ({
   manifestUpdate: (...args: unknown[]) => mockManifestUpdate(...args),
   manifestLockRead: (...args: unknown[]) => mockManifestLockRead(...args),
   manifestListProfiles: (...args: unknown[]) => mockManifestListProfiles(...args),
+  manifestTrustStatus: (...args: unknown[]) => mockManifestTrustStatus(...args),
+  manifestTrustGrant: (...args: unknown[]) => mockManifestTrustGrant(...args),
+  manifestTrustRevoke: (...args: unknown[]) => mockManifestTrustRevoke(...args),
 }));
 
 jest.mock("@/components/providers/locale-provider", () => ({
@@ -158,6 +164,98 @@ describe("ManifestWorkspaceDialog", () => {
     await waitFor(() => {
       expect(screen.getByTestId("manifest-profile-select")).toBeInTheDocument();
     });
+  });
+
+  it("interrupts apply with the trust dialog and re-applies after a grant", async () => {
+    const trustPrompt = {
+      manifest_path: "D:/proj/cognia.toml",
+      hooks_hash: "hash123",
+      commands: ["post_install: npm ci"],
+      reason: "untrusted",
+    };
+    const successReport = {
+      planned: [],
+      result: null,
+      environments_applied: [],
+      environment_errors: [],
+      environments_skipped: [],
+      hook_outcomes: [],
+      hook_failure: null,
+      lock_written: false,
+      dry_run: false,
+    };
+    // First apply: interrupted by the trust gate. Second: succeeds.
+    mockManifestApply
+      .mockResolvedValueOnce({ ...successReport, trust_required: trustPrompt })
+      .mockResolvedValueOnce(successReport);
+    mockManifestTrustGrant.mockResolvedValue(undefined);
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await user.click(screen.getByRole("tab", { name: /tabApply/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-apply")).toBeEnabled();
+    });
+    await user.click(screen.getByTestId("manifest-apply"));
+
+    // Trust dialog lists the hook commands.
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-trust-dialog")).toBeInTheDocument();
+    });
+    expect(screen.getByText("post_install: npm ci")).toBeInTheDocument();
+
+    // Confirming grants trust and re-runs the interrupted apply.
+    await user.click(screen.getByTestId("manifest-trust-confirm"));
+    await waitFor(() => {
+      expect(mockManifestTrustGrant).toHaveBeenCalledWith(
+        { kind: "global" },
+        "hash123",
+      );
+    });
+    await waitFor(() => {
+      expect(mockManifestApply).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.queryByTestId("manifest-trust-dialog"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("cancelling the trust dialog does not grant or re-apply", async () => {
+    mockManifestApply.mockResolvedValue({
+      planned: [],
+      result: null,
+      environments_applied: [],
+      environment_errors: [],
+      environments_skipped: [],
+      trust_required: {
+        manifest_path: "D:/proj/cognia.toml",
+        hooks_hash: "hash123",
+        commands: ["post_install: npm ci"],
+        reason: "changed",
+      },
+      hook_outcomes: [],
+      hook_failure: null,
+      lock_written: false,
+      dry_run: false,
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await user.click(screen.getByRole("tab", { name: /tabApply/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-apply")).toBeEnabled();
+    });
+    await user.click(screen.getByTestId("manifest-apply"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-trust-dialog")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("manifest-trust-cancel"));
+
+    expect(mockManifestTrustGrant).not.toHaveBeenCalled();
+    expect(mockManifestApply).toHaveBeenCalledTimes(1);
   });
 
   it("renders lock entries with checksum provenance badges", async () => {

@@ -29,6 +29,11 @@ use crate::config::manifest::{
 use crate::config::Settings;
 use crate::core::batch::{BatchManager, BatchResult};
 use crate::core::environment::EnvironmentManager;
+use crate::core::manifest_hooks::{run_hooks, HookContext, HookOutcome};
+use crate::core::manifest_trust::{
+    canonical_manifest_path, hooks_content_hash, manifest_has_hooks, manifest_hook_commands,
+    TrustRegistry, TrustStatus,
+};
 use crate::error::CogniaResult;
 use crate::platform::env::current_platform;
 use crate::platform::fs;
@@ -36,7 +41,7 @@ use crate::provider::{InstalledFilter, InstalledPackage, ProviderRegistry, Unins
 use crate::resolver::{Version, VersionConstraint};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -177,6 +182,20 @@ pub struct ApplyOptions {
     pub dry_run: bool,
 }
 
+/// Prompt returned when a manifest's hooks need an explicit trust grant
+/// before they may execute. The apply/update performed NO side effects.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrustPrompt {
+    /// Canonicalized manifest path (the trust registry key).
+    pub manifest_path: String,
+    /// Hash to pass to `manifest_trust_grant`.
+    pub hooks_hash: String,
+    /// Every hook command the manifest declares, for user review.
+    pub commands: Vec<String>,
+    /// "untrusted" (never seen) or "changed" (hooks edited since the grant).
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ApplyReport {
     /// Specs that were (or would be) installed.
@@ -188,8 +207,34 @@ pub struct ApplyReport {
     /// Environments declared only for other platforms (info-level, never
     /// silently dropped).
     pub environments_skipped: Vec<String>,
+    /// Set when hooks require a trust grant first — the run was a no-op.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust_required: Option<TrustPrompt>,
+    /// Per-hook outcomes from this run (post_install / pre_update / post_update).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook_outcomes: Vec<HookOutcome>,
+    /// Set when a non-downgraded hook failed; the operation aborted there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_failure: Option<String>,
     pub lock_written: bool,
     pub dry_run: bool,
+}
+
+impl ApplyReport {
+    fn empty(dry_run: bool) -> Self {
+        Self {
+            planned: Vec::new(),
+            result: None,
+            environments_applied: Vec::new(),
+            environment_errors: Vec::new(),
+            environments_skipped: Vec::new(),
+            trust_required: None,
+            hook_outcomes: Vec::new(),
+            hook_failure: None,
+            lock_written: false,
+            dry_run,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -542,12 +587,42 @@ impl ManifestEngine {
     }
 
     /// Install missing/outdated manifest entries and (re)write the lock.
+    ///
+    /// `manifest_path` locates the manifest on disk (hook cwd + trust key);
+    /// `default_trusted` is set for global-scope manifests (authored locally,
+    /// never prompted).
     pub async fn apply(
         &self,
         manifest: &Manifest,
         lock: &mut Lockfile,
         options: ApplyOptions,
+        manifest_path: &Path,
+        default_trusted: bool,
     ) -> CogniaResult<ApplyReport> {
+        // Trust gate: hooks from an untrusted (or changed) manifest stop the
+        // whole apply BEFORE any side effects. Dry runs never execute hooks,
+        // so planning stays available without a grant.
+        if manifest_has_hooks(manifest) && !options.dry_run {
+            let registry = TrustRegistry::load().await?;
+            let canonical_path = canonical_manifest_path(manifest_path);
+            match registry.evaluate(&canonical_path, manifest, default_trusted) {
+                TrustStatus::Trusted => {}
+                status => {
+                    let mut report = ApplyReport::empty(false);
+                    report.trust_required = Some(TrustPrompt {
+                        hooks_hash: hooks_content_hash(manifest),
+                        commands: manifest_hook_commands(manifest),
+                        reason: match status {
+                            TrustStatus::Changed => "changed".to_string(),
+                            _ => "untrusted".to_string(),
+                        },
+                        manifest_path: canonical_path,
+                    });
+                    return Ok(report);
+                }
+            }
+        }
+
         let report = self
             .check(manifest, Some(lock), options.profile.as_deref())
             .await;
@@ -610,6 +685,9 @@ impl ManifestEngine {
                 environments_applied,
                 environment_errors,
                 environments_skipped,
+                trust_required: None,
+                hook_outcomes: Vec::new(),
+                hook_failure: None,
                 lock_written: false,
                 dry_run: options.dry_run,
             });
@@ -640,12 +718,39 @@ impl ManifestEngine {
         }
         lock.update_hash();
 
+        // post_install hooks run after installs succeeded and the lock
+        // reflects reality. A non-downgraded failure aborts the apply
+        // (reported via hook_failure; remaining hooks were not run).
+        let mut hook_outcomes = Vec::new();
+        let mut hook_failure = None;
+        if !manifest.hooks.post_install.is_empty() && !result.successful.is_empty() {
+            let installed_specs: Vec<String> = result
+                .successful
+                .iter()
+                .map(|item| format!("{}:{}@{}", item.provider, item.name, item.version))
+                .collect();
+            let hook_report = run_hooks(
+                &manifest.hooks.post_install,
+                &HookContext {
+                    manifest_path,
+                    installed_specs: &installed_specs,
+                    platform: &platform,
+                },
+            )
+            .await;
+            hook_failure = hook_report.failure_summary();
+            hook_outcomes = hook_report.outcomes;
+        }
+
         Ok(ApplyReport {
             planned,
             result: Some(result),
             environments_applied,
             environment_errors,
             environments_skipped,
+            trust_required: None,
+            hook_outcomes,
+            hook_failure,
             lock_written: true,
             dry_run: false,
         })
@@ -720,13 +825,39 @@ impl ManifestEngine {
     /// Update manifest packages: stay-in-range by default (rewrite lock only);
     /// `bump = true` also rewrites exact manifest pins to the realized versions
     /// (mise --bump semantics).
+    ///
+    /// `manifest_path` / `default_trusted`: see [`Self::apply`].
     pub async fn update(
         &self,
         manifest: &mut Manifest,
         lock: &mut Lockfile,
         bump: bool,
         packages: Option<Vec<String>>,
+        manifest_path: &Path,
+        default_trusted: bool,
     ) -> CogniaResult<ApplyReport> {
+        // Same trust gate as apply(): hooks never run without a grant.
+        if manifest_has_hooks(manifest) {
+            let registry = TrustRegistry::load().await?;
+            let canonical_path = canonical_manifest_path(manifest_path);
+            match registry.evaluate(&canonical_path, manifest, default_trusted) {
+                TrustStatus::Trusted => {}
+                status => {
+                    let mut report = ApplyReport::empty(false);
+                    report.trust_required = Some(TrustPrompt {
+                        hooks_hash: hooks_content_hash(manifest),
+                        commands: manifest_hook_commands(manifest),
+                        reason: match status {
+                            TrustStatus::Changed => "changed".to_string(),
+                            _ => "untrusted".to_string(),
+                        },
+                        manifest_path: canonical_path,
+                    });
+                    return Ok(report);
+                }
+            }
+        }
+
         let platform = current_platform_key();
         let deps = manifest.get_effective_packages(&platform, None);
 
@@ -763,13 +894,33 @@ impl ManifestEngine {
         if planned.is_empty() {
             return Ok(ApplyReport {
                 planned,
-                result: None,
-                environments_applied: Vec::new(),
-                environment_errors: Vec::new(),
-                environments_skipped: Vec::new(),
-                lock_written: false,
-                dry_run: false,
+                ..ApplyReport::empty(false)
             });
+        }
+
+        // pre_update hooks run BEFORE the batch; a non-downgraded failure
+        // aborts the update entirely (nothing is touched).
+        let mut hook_outcomes = Vec::new();
+        if !manifest.hooks.pre_update.is_empty() {
+            let hook_report = run_hooks(
+                &manifest.hooks.pre_update,
+                &HookContext {
+                    manifest_path,
+                    installed_specs: &[],
+                    platform: &platform,
+                },
+            )
+            .await;
+            let failure = hook_report.failure_summary();
+            hook_outcomes.extend(hook_report.outcomes);
+            if let Some(failure) = failure {
+                return Ok(ApplyReport {
+                    planned,
+                    hook_outcomes,
+                    hook_failure: Some(failure),
+                    ..ApplyReport::empty(false)
+                });
+            }
         }
 
         let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
@@ -801,12 +952,37 @@ impl ManifestEngine {
         }
         lock.update_hash();
 
+        // post_update hooks run after the lock reflects the realized
+        // versions; a non-downgraded failure aborts (reported, lock kept).
+        let mut hook_failure = None;
+        if !manifest.hooks.post_update.is_empty() && !result.successful.is_empty() {
+            let updated_specs: Vec<String> = result
+                .successful
+                .iter()
+                .map(|item| format!("{}:{}@{}", item.provider, item.name, item.version))
+                .collect();
+            let hook_report = run_hooks(
+                &manifest.hooks.post_update,
+                &HookContext {
+                    manifest_path,
+                    installed_specs: &updated_specs,
+                    platform: &platform,
+                },
+            )
+            .await;
+            hook_failure = hook_report.failure_summary();
+            hook_outcomes.extend(hook_report.outcomes);
+        }
+
         Ok(ApplyReport {
             planned,
             result: Some(result),
             environments_applied: Vec::new(),
             environment_errors: Vec::new(),
             environments_skipped: Vec::new(),
+            trust_required: None,
+            hook_outcomes,
+            hook_failure,
             lock_written: true,
             dry_run: false,
         })
@@ -959,6 +1135,92 @@ mod tests {
         assert_eq!(roundtrip.packages[0].provider, Some("npm".to_string()));
         assert_eq!(roundtrip.packages[1].version, None);
         assert_eq!(roundtrip.bookmarks, vec!["npm:typescript".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn apply_with_untrusted_hooks_returns_prompt_without_side_effects() {
+        use crate::config::manifest::{DetailedPackageDep, HookCommand, HooksConfig};
+
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("cognia.toml");
+
+        let manifest = Manifest {
+            packages: vec![PackageDep::Detailed(DetailedPackageDep {
+                name: "typescript".to_string(),
+                version: None,
+                provider: Some("npm".to_string()),
+                optional: false,
+                platforms: Vec::new(),
+            })],
+            hooks: HooksConfig {
+                post_install: vec![HookCommand {
+                    run: "echo done".to_string(),
+                    platforms: Vec::new(),
+                    on_failure: None,
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let engine = ManifestEngine::new(
+            Arc::new(RwLock::new(crate::provider::ProviderRegistry::new())),
+            Settings::default(),
+        );
+        let mut lock = Lockfile::new();
+
+        // Untrusted project manifest with hooks → prompt, no side effects.
+        let report = engine
+            .apply(
+                &manifest,
+                &mut lock,
+                ApplyOptions::default(),
+                &manifest_path,
+                false,
+            )
+            .await
+            .unwrap();
+        let prompt = report.trust_required.expect("trust prompt expected");
+        assert_eq!(prompt.reason, "untrusted");
+        assert_eq!(prompt.commands, vec!["post_install: echo done".to_string()]);
+        assert!(report.planned.is_empty());
+        assert!(!report.lock_written);
+        assert!(lock.packages.is_empty());
+
+        // Dry runs stay available without a grant (hooks never execute).
+        let dry = engine
+            .apply(
+                &manifest,
+                &mut lock,
+                ApplyOptions {
+                    dry_run: true,
+                    ..Default::default()
+                },
+                &manifest_path,
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(dry.trust_required.is_none());
+        assert!(dry.dry_run);
+
+        // Global-scope manifests are default-trusted: no prompt. (Hooks-only
+        // manifest so the test never reaches provider installs.)
+        let hooks_only = Manifest {
+            hooks: manifest.hooks.clone(),
+            ..Default::default()
+        };
+        let trusted = engine
+            .apply(
+                &hooks_only,
+                &mut lock,
+                ApplyOptions::default(),
+                &manifest_path,
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(trusted.trust_required.is_none());
     }
 
     #[test]
