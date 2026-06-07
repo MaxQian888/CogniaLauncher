@@ -368,6 +368,111 @@ go = "1.22"
 }
 
 #[test]
+fn test_config_hash_stable_across_reserialization_and_ordering() {
+    let toml_src = r#"
+packages = ["git", { name = "ripgrep", provider = "cargo", version = "14.1.0" }]
+
+[project]
+name = "my-project"
+
+[environments]
+node = "20.0.0"
+
+[profiles.ci]
+packages = ["lint-tool"]
+"#;
+    let m: Manifest = toml::from_str(toml_src).unwrap();
+    let hash = m.config_hash();
+    assert_eq!(hash.len(), 64);
+
+    // Re-serialization (formatting) does not change the hash.
+    let reserialized = toml::to_string_pretty(&m).unwrap();
+    let reparsed: Manifest = toml::from_str(&reserialized).unwrap();
+    assert_eq!(reparsed.config_hash(), hash);
+
+    // Package declaration order is not semantic.
+    let reordered = r#"
+packages = [{ name = "ripgrep", provider = "cargo", version = "14.1.0" }, "git"]
+
+[project]
+name = "my-project"
+
+[environments]
+node = "20.0.0"
+
+[profiles.ci]
+packages = ["lint-tool"]
+"#;
+    let r: Manifest = toml::from_str(reordered).unwrap();
+    assert_eq!(r.config_hash(), hash);
+}
+
+#[test]
+fn test_config_hash_ignores_project_and_meta() {
+    let base: Manifest = toml::from_str(r#"packages = ["git"]"#).unwrap();
+    let mut renamed = base.clone();
+    renamed.project.name = Some("other-name".to_string());
+    renamed.meta.bookmarks = vec!["npm:typescript".to_string()];
+    assert_eq!(base.config_hash(), renamed.config_hash());
+}
+
+#[test]
+fn test_config_hash_sensitive_to_semantic_changes() {
+    let base: Manifest = toml::from_str(r#"packages = ["git"]"#).unwrap();
+    let base_hash = base.config_hash();
+
+    // Version pin change.
+    let pinned: Manifest =
+        toml::from_str(r#"packages = [{ name = "git", version = "2.43.0" }]"#).unwrap();
+    assert_ne!(pinned.config_hash(), base_hash);
+
+    // Environment change.
+    let with_env: Manifest = toml::from_str(
+        r#"
+packages = ["git"]
+[environments]
+node = "20.0.0"
+"#,
+    )
+    .unwrap();
+    assert_ne!(with_env.config_hash(), base_hash);
+
+    // Custom package checksum change.
+    let custom_a: Manifest = toml::from_str(
+        r#"
+packages = ["git"]
+[[custom_packages]]
+name = "tool"
+source = { github = "owner/repo" }
+checksum = { sha256 = "aaa" }
+"#,
+    )
+    .unwrap();
+    let custom_b: Manifest = toml::from_str(
+        r#"
+packages = ["git"]
+[[custom_packages]]
+name = "tool"
+source = { github = "owner/repo" }
+checksum = { sha256 = "bbb" }
+"#,
+    )
+    .unwrap();
+    assert_ne!(custom_a.config_hash(), custom_b.config_hash());
+
+    // Platform overlay change.
+    let with_overlay: Manifest = toml::from_str(
+        r#"
+packages = ["git"]
+[platforms.linux]
+packages = ["apt-tool"]
+"#,
+    )
+    .unwrap();
+    assert_ne!(with_overlay.config_hash(), base_hash);
+}
+
+#[test]
 fn test_profile_environments_parse_and_default_empty() {
     let toml_src = r#"
 [profiles.dev]

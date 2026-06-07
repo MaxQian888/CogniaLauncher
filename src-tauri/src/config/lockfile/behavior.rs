@@ -14,13 +14,21 @@ impl Default for Lockfile {
 impl Lockfile {
     pub fn new() -> Self {
         Self {
-            lockfile_version: 1,
+            lockfile_version: CURRENT_LOCKFILE_VERSION,
             generated_at: Utc::now(),
             generated_by: format!("CogniaLauncher/{}", env!("CARGO_PKG_VERSION")),
             environments: HashMap::new(),
             packages: Vec::new(),
             dependency_graph_hash: None,
+            config_hash: None,
         }
+    }
+
+    /// Record the manifest's config hash (called on every lock write so the
+    /// lock always reflects the manifest it was resolved from).
+    pub fn set_config_hash(&mut self, hash: String) {
+        self.config_hash = Some(hash);
+        self.lockfile_version = CURRENT_LOCKFILE_VERSION;
     }
 
     pub async fn load(path: &Path) -> CogniaResult<Self> {

@@ -536,6 +536,11 @@
                   "long": "profile",
                   "takesValue": true,
                   "description": "Manifest profile overlay"
+                },
+                {
+                  "name": "frozen",
+                  "long": "frozen",
+                  "description": "Fail on any lockfile drift; never re-resolve (CI default, exit 3)"
                 }
               ]
             },

@@ -2310,6 +2310,9 @@
       "hookFailed": "Manifest hook failed: {error}",
       "hooksRan": "Hooks: {ok}/{total} succeeded",
       "customInstalled": "Custom packages: {list}",
+      "frozen": "Frozen (CI mode)",
+      "driftDetected": "Manifest changed since the lockfile was written — re-apply to re-lock",
+      "verifyFailed": "Verification failed for {name}: {reason}",
       "trust": {
         "title": "Trust manifest hooks?",
         "description": "This manifest declares shell commands that will run during apply/update. Only continue if you trust their source.",

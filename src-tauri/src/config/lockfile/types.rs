@@ -6,6 +6,9 @@ use std::collections::HashMap;
 pub const LOCKFILE_FILENAME: &str = "cognia.lock";
 /// Machine-scope lock filename (lives in the app state directory).
 pub const GLOBAL_LOCKFILE_FILENAME: &str = "cognia.global.lock";
+/// Current schema version. v2 added `config_hash` (manifest drift
+/// detection); v1 lockfiles still parse (`config_hash` reads as None).
+pub const CURRENT_LOCKFILE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Lockfile {
@@ -18,6 +21,11 @@ pub struct Lockfile {
     pub packages: Vec<LockedPackage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependency_graph_hash: Option<String>,
+    /// sha256 over the manifest's semantically relevant content at the time
+    /// the lock was written (devbox ConfigHash model). `None` on lockfiles
+    /// predating v2 — frozen mode requires a re-lock in that case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_hash: Option<String>,
 }
 
 /// Where a recorded checksum came from — drives the "verified" vs

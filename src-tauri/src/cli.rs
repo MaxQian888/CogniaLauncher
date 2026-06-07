@@ -62,6 +62,15 @@ const SUBCOMMANDS: &[&str] = &[
     "wsl",
 ];
 
+/// Distinct exit code for lockfile drift (CI gating); 2 is taken by usage
+/// errors.
+const EXIT_LOCKFILE_DRIFT: i32 = 3;
+
+/// Frozen mode: explicit flag, or implied by CI=true|1 (pnpm model).
+fn frozen_requested(flag: bool, ci_env: Option<&str>) -> bool {
+    flag || matches!(ci_env.map(str::trim), Some("true") | Some("1"))
+}
+
 const MANIFEST_SUBCOMMANDS: &[&str] = &["dump", "check", "apply", "cleanup", "update", "trust"];
 const ENV_SUBCOMMANDS: &[&str] = &["list", "install", "use", "detect", "remove", "resolve"];
 const CONFIG_SUBCOMMANDS: &[&str] = &["get", "set", "list", "reset", "export", "import"];
@@ -5115,9 +5124,10 @@ async fn cmd_manifest(
                     );
                 }
             }
-            // Drift (missing/outdated) exits non-zero for CI gating.
-            if report.drift {
-                EXIT_ERROR
+            // Drift (missing/outdated, or manifest-vs-lock hash mismatch)
+            // exits with the dedicated drift code for CI gating.
+            if report.drift || report.config_hash_matched == Some(false) {
+                EXIT_LOCKFILE_DRIFT
             } else {
                 EXIT_OK
             }
@@ -5138,21 +5148,39 @@ async fn cmd_manifest(
                 Ok(lock) => lock,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
+            // Frozen is explicit (--frozen) or implied by CI (pnpm model).
+            let frozen = frozen_requested(
+                get_flag(args, "frozen"),
+                std::env::var("CI").ok().as_deref(),
+            );
             let report = match engine
                 .apply(
                     &manifest,
                     &mut lock,
                     ApplyOptions {
-                        update: get_flag(args, "update"),
+                        // Frozen forbids re-resolution; CI=true must not turn
+                        // an explicit --update into an error surprise, so
+                        // update simply wins only when frozen wasn't asked.
+                        update: get_flag(args, "update") && !frozen,
                         profile: get_string(args, "profile"),
                         dry_run: get_flag(args, "dry-run"),
+                        frozen,
                     },
                     std::path::Path::new(&paths.manifest_path),
                     matches!(scope, ManifestScope::Global),
+                    paths.lock_exists,
                 )
                 .await
             {
                 Ok(report) => report,
+                Err(crate::error::CogniaError::LockfileDrift(message)) => {
+                    if json_mode {
+                        print_json(&cli_error_envelope(COMMAND, "lockfile_drift", message));
+                    } else {
+                        eprintln!("Lockfile drift: {}", message);
+                    }
+                    return EXIT_LOCKFILE_DRIFT;
+                }
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
             if let Some(code) = manifest_trust_exit(COMMAND, json_mode, &report) {
@@ -5504,6 +5532,17 @@ mod tests {
     #[test]
     fn test_subcommands_count() {
         assert_eq!(SUBCOMMANDS.len(), 18);
+    }
+
+    #[test]
+    fn test_frozen_requested_flag_and_ci_env() {
+        assert!(frozen_requested(true, None));
+        assert!(frozen_requested(false, Some("true")));
+        assert!(frozen_requested(false, Some("1")));
+        assert!(frozen_requested(false, Some(" true ")));
+        assert!(!frozen_requested(false, Some("false")));
+        assert!(!frozen_requested(false, Some("0")));
+        assert!(!frozen_requested(false, None));
     }
 
     #[test]

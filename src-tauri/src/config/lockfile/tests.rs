@@ -9,20 +9,57 @@ fn test_lockfile_filename_constant() {
 #[test]
 fn test_new_lockfile() {
     let lockfile = Lockfile::new();
-    assert_eq!(lockfile.lockfile_version, 1);
+    assert_eq!(lockfile.lockfile_version, CURRENT_LOCKFILE_VERSION);
     assert!(lockfile.environments.is_empty());
     assert!(lockfile.packages.is_empty());
     assert!(lockfile.dependency_graph_hash.is_none());
+    assert!(lockfile.config_hash.is_none());
     assert!(lockfile.generated_by.contains("CogniaLauncher/"));
 }
 
 #[test]
 fn test_lockfile_default_delegates_to_new() {
     let d = Lockfile::default();
-    assert_eq!(d.lockfile_version, 1);
+    assert_eq!(d.lockfile_version, CURRENT_LOCKFILE_VERSION);
     assert!(d.environments.is_empty());
     assert!(d.packages.is_empty());
     assert!(d.dependency_graph_hash.is_none());
+}
+
+#[test]
+fn test_v1_lockfile_parses_without_config_hash() {
+    // A v1 lockfile (no config_hash field) must still parse; the absent
+    // hash reads as None ("no hash recorded" — frozen mode requires re-lock).
+    let v1 = r#"
+lockfile_version = 1
+generated_at = "2026-01-01T00:00:00Z"
+generated_by = "CogniaLauncher/0.1.0"
+
+[[packages]]
+name = "git"
+version = "2.43.0"
+provider = "apt"
+resolved_at = "2026-01-01T00:00:00Z"
+"#;
+    let parsed: Lockfile = toml::from_str(v1).unwrap();
+    assert_eq!(parsed.lockfile_version, 1);
+    assert!(parsed.config_hash.is_none());
+    assert_eq!(parsed.packages.len(), 1);
+}
+
+#[test]
+fn test_config_hash_roundtrip_and_version_bump() {
+    let mut lockfile = Lockfile::new();
+    lockfile.lockfile_version = 1; // simulate an old in-memory lock
+    lockfile.set_config_hash("abc123".to_string());
+
+    // Writing a config hash always stamps the current schema version.
+    assert_eq!(lockfile.lockfile_version, CURRENT_LOCKFILE_VERSION);
+    assert_eq!(lockfile.config_hash.as_deref(), Some("abc123"));
+
+    let toml_str = toml::to_string_pretty(&lockfile).unwrap();
+    let parsed: Lockfile = toml::from_str(&toml_str).unwrap();
+    assert_eq!(parsed.config_hash.as_deref(), Some("abc123"));
 }
 
 #[test]
@@ -252,7 +289,7 @@ fn test_serialize_deserialize() {
     let parsed: Lockfile = toml::from_str(&toml_str).unwrap();
 
     assert_eq!(parsed.get_environment_version("node"), Some("20.0.0"));
-    assert_eq!(parsed.lockfile_version, 1);
+    assert_eq!(parsed.lockfile_version, CURRENT_LOCKFILE_VERSION);
     assert_eq!(parsed.packages.len(), 1);
     assert_eq!(parsed.get_package("git").unwrap().version, "2.43.0");
 }

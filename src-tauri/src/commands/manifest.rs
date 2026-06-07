@@ -250,6 +250,7 @@ pub async fn manifest_apply(
             options.unwrap_or_default(),
             Path::new(&paths.manifest_path),
             matches!(scope, ManifestScope::Global),
+            paths.lock_exists,
         )
         .await
         .map_err(|e| e.to_string())?;

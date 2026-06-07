@@ -32,6 +32,9 @@ pub enum CogniaError {
     #[error("Checksum mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
 
+    #[error("Lockfile drift: {0}")]
+    LockfileDrift(String),
+
     #[error("Download failed: {0}")]
     Download(String),
 

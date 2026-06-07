@@ -92,6 +92,129 @@ impl Manifest {
         environments
     }
 
+    /// Stable hash over the manifest's semantically relevant content:
+    /// packages, environments, custom_packages, platform overlays and
+    /// profiles — explicitly excluding `[project]`, `meta` and any TOML
+    /// formatting/ordering noise (devbox ConfigHash model).
+    ///
+    /// Stored in the lockfile on every write; `apply --frozen` fails when
+    /// the manifest changed since the last lock.
+    pub fn config_hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        use std::collections::BTreeMap;
+
+        // Normalized, deterministic intermediate: BTreeMaps for map sections
+        // and sorted tuples for list sections whose order is not semantic.
+        fn norm_dep(dep: &PackageDep) -> (String, String, String, bool, Vec<String>) {
+            let mut platforms: Vec<String> = match dep {
+                PackageDep::Simple(_) => Vec::new(),
+                PackageDep::Detailed(detailed) => detailed.platforms.clone(),
+            };
+            platforms.sort();
+            (
+                dep.provider().unwrap_or("").to_lowercase(),
+                dep.name().to_string(),
+                dep.version().unwrap_or("").to_string(),
+                dep.is_optional(),
+                platforms,
+            )
+        }
+
+        fn norm_deps(deps: &[PackageDep]) -> Vec<(String, String, String, bool, Vec<String>)> {
+            let mut normalized: Vec<_> = deps.iter().map(norm_dep).collect();
+            normalized.sort();
+            normalized
+        }
+
+        fn norm_env(spec: &EnvironmentSpec) -> (String, String, Vec<String>, Vec<String>) {
+            let mut components = spec.components.clone();
+            components.sort();
+            let mut targets = spec.targets.clone();
+            targets.sort();
+            (
+                spec.version.clone(),
+                spec.provider.clone().unwrap_or_default(),
+                components,
+                targets,
+            )
+        }
+
+        fn norm_envs(
+            envs: &HashMap<String, EnvironmentSpec>,
+        ) -> BTreeMap<String, (String, String, Vec<String>, Vec<String>)> {
+            envs.iter()
+                .map(|(key, spec)| (key.clone(), norm_env(spec)))
+                .collect()
+        }
+
+        #[allow(clippy::type_complexity)]
+        let mut customs: Vec<(
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Vec<String>,
+            Option<String>,
+            Option<String>,
+            Vec<String>,
+        )> = self
+            .custom_packages
+            .iter()
+            .map(|dep| {
+                let mut binaries = dep.binaries.clone();
+                binaries.sort();
+                (
+                    dep.name.clone(),
+                    dep.source.github.clone(),
+                    dep.source.url.clone(),
+                    dep.source.asset_pattern.clone(),
+                    dep.version.clone(),
+                    binaries,
+                    dep.checksum.as_ref().and_then(|c| c.sha256.clone()),
+                    dep.checksum.as_ref().and_then(|c| c.sha512.clone()),
+                    // post_install order IS semantic — keep declared order.
+                    dep.post_install.clone(),
+                )
+            })
+            .collect();
+        customs.sort();
+
+        let platforms: BTreeMap<_, _> = self
+            .platforms
+            .iter()
+            .map(|(key, overlay)| {
+                (
+                    key.clone(),
+                    (norm_envs(&overlay.environments), norm_deps(&overlay.packages)),
+                )
+            })
+            .collect();
+
+        let profiles: BTreeMap<_, _> = self
+            .profiles
+            .iter()
+            .map(|(key, profile)| {
+                (
+                    key.clone(),
+                    (norm_envs(&profile.environments), norm_deps(&profile.packages)),
+                )
+            })
+            .collect();
+
+        let hash_input = serde_json::json!({
+            "packages": norm_deps(&self.packages),
+            "environments": norm_envs(&self.environments),
+            "custom_packages": customs,
+            "platforms": platforms,
+            "profiles": profiles,
+        });
+
+        let serialized =
+            serde_json::to_vec(&hash_input).unwrap_or_else(|_| format!("{:?}", hash_input).into_bytes());
+        hex::encode(Sha256::digest(&serialized))
+    }
+
     /// Environments declared only in other platforms' overlays — reported as
     /// skipped (info-level) instead of silently dropped at apply time.
     pub fn platform_skipped_environments(&self, platform: &str) -> Vec<String> {

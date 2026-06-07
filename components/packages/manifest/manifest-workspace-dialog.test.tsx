@@ -166,6 +166,84 @@ describe("ManifestWorkspaceDialog", () => {
     });
   });
 
+  it("forwards the frozen toggle to apply and renders drift + verification failures", async () => {
+    mockManifestApply.mockResolvedValue({
+      planned: [],
+      result: null,
+      environments_applied: [],
+      environment_errors: [],
+      environments_skipped: [],
+      hook_outcomes: [],
+      hook_failure: null,
+      config_hash_matched: false,
+      verifications: [
+        {
+          name: "typescript",
+          provider: "npm",
+          expected_version: "5.4.5",
+          actual_version: "5.5.0",
+          expected_sha256: null,
+          actual_sha256: null,
+          kind: "version_pinned",
+          ok: false,
+          reason: "locked 5.4.5 but provider realized 5.5.0",
+        },
+      ],
+      frozen: true,
+      lock_written: false,
+      dry_run: false,
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await user.click(screen.getByRole("tab", { name: /tabApply/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-apply")).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("manifest-frozen"));
+    await user.click(screen.getByTestId("manifest-apply"));
+
+    await waitFor(() => {
+      expect(mockManifestApply).toHaveBeenCalledWith(
+        { kind: "global" },
+        expect.objectContaining({ frozen: true, update: false }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-apply-drift")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByTestId("manifest-verification-failure"),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the drift banner on check reports with a hash mismatch", async () => {
+    mockManifestCheck.mockResolvedValue({
+      entries: [],
+      satisfied: 0,
+      missing: 0,
+      outdated: 0,
+      extraneous: 0,
+      incompatible: 0,
+      drift: false,
+      config_hash_matched: false,
+    });
+
+    const user = userEvent.setup();
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-check")).toBeEnabled();
+    });
+    await user.click(screen.getByTestId("manifest-check"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-check-drift")).toBeInTheDocument();
+    });
+  });
+
   it("interrupts apply with the trust dialog and re-applies after a grant", async () => {
     const trustPrompt = {
       manifest_path: "D:/proj/cognia.toml",

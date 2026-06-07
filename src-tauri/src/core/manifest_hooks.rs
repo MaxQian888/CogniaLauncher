@@ -233,6 +233,12 @@ pub async fn run_hooks(hooks: &[HookCommand], ctx: &HookContext<'_>) -> HookRunR
 mod tests {
     use super::*;
 
+    /// `run_hooks` reads the process-wide `COGNIA_NO_HOOKS` env var and the
+    /// recursion-guard test mutates it — every test in this module must hold
+    /// this lock so they never observe each other's env state.
+    static ENV_LOCK: once_cell::sync::Lazy<std::sync::Mutex<()>> =
+        once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
+
     fn hook(run: &str) -> HookCommand {
         HookCommand {
             run: run.to_string(),
@@ -278,6 +284,7 @@ mod tests {
 
     #[tokio::test]
     async fn failure_aborts_remaining_hooks_by_default() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let manifest_path = dir.path().join("cognia.toml");
         let specs: Vec<String> = Vec::new();
@@ -293,6 +300,7 @@ mod tests {
 
     #[tokio::test]
     async fn warn_downgrade_continues() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let manifest_path = dir.path().join("cognia.toml");
         let specs: Vec<String> = Vec::new();
@@ -312,6 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn platform_filtered_hooks_are_recorded_as_skipped() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let manifest_path = dir.path().join("cognia.toml");
         let specs: Vec<String> = Vec::new();
@@ -328,6 +337,7 @@ mod tests {
 
     #[tokio::test]
     async fn recursion_guard_skips_everything() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let manifest_path = dir.path().join("cognia.toml");
         let specs: Vec<String> = Vec::new();
@@ -343,6 +353,7 @@ mod tests {
 
     #[tokio::test]
     async fn env_vars_are_injected() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let manifest_path = dir.path().join("cognia.toml");
         let specs = vec!["npm:typescript@5.4.5".to_string()];

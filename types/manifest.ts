@@ -79,6 +79,8 @@ export interface LockfileDocument {
   environments: Record<string, { version: string; provider: string; resolved_at: string }>;
   packages: LockedPackage[];
   dependency_graph_hash?: string | null;
+  /** Manifest config hash recorded at lock time (v2+; None on old locks). */
+  config_hash?: string | null;
 }
 
 // ============================================================================
@@ -111,6 +113,8 @@ export interface ManifestCheckReport {
   extraneous: number;
   incompatible: number;
   drift: boolean;
+  /** Manifest-vs-lock config hash comparison (null = not computable). */
+  config_hash_matched?: boolean | null;
 }
 
 export interface ManifestDumpOptions {
@@ -123,6 +127,30 @@ export interface ManifestApplyOptions {
   update?: boolean;
   profile?: string | null;
   dry_run?: boolean;
+  /** Frozen (CI) mode: fail on any lockfile drift, never re-resolve. */
+  frozen?: boolean;
+}
+
+// ============================================================================
+// Lockfile verification (mirrors core/manifest_verify.rs)
+// ============================================================================
+
+export type ManifestVerificationKind =
+  | 'checksum_verified'
+  | 'version_pinned'
+  | 'checksum_missing'
+  | 'skipped';
+
+export interface ManifestVerificationEntry {
+  name: string;
+  provider: string | null;
+  expected_version: string | null;
+  actual_version: string | null;
+  expected_sha256: string | null;
+  actual_sha256: string | null;
+  kind: ManifestVerificationKind;
+  ok: boolean;
+  reason?: string | null;
 }
 
 // ============================================================================
@@ -176,6 +204,12 @@ export interface ManifestApplyReport {
   custom_installed?: string[];
   /** Per-custom-package failures (install or missing binaries). */
   custom_errors?: string[];
+  /** Manifest-vs-lock config hash comparison (null = not computable). */
+  config_hash_matched: boolean | null;
+  /** Tier A/B verification outcomes for realized installs. */
+  verifications?: ManifestVerificationEntry[];
+  /** Whether this run enforced frozen semantics. */
+  frozen: boolean;
   lock_written: boolean;
   dry_run: boolean;
 }

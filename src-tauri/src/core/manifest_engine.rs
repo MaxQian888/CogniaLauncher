@@ -154,6 +154,10 @@ pub struct CheckReport {
     pub incompatible: usize,
     /// True when anything needs action (missing or outdated).
     pub drift: bool,
+    /// Whether the manifest's config hash matches the lock's recorded hash
+    /// (`None` = no lock passed, or the lock predates config-hash tracking).
+    #[serde(default)]
+    pub config_hash_matched: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -181,6 +185,12 @@ pub struct ApplyOptions {
     /// Plan without executing.
     #[serde(default)]
     pub dry_run: bool,
+    /// Frozen (CI) mode — pnpm --frozen-lockfile semantics: refuse to apply
+    /// when the lockfile is missing, has no recorded config hash, the
+    /// manifest changed since the lock was written, a manifest package is
+    /// absent from the lock, or a realized version violates its pin.
+    #[serde(default)]
+    pub frozen: bool,
 }
 
 /// Prompt returned when a manifest's hooks need an explicit trust grant
@@ -223,6 +233,14 @@ pub struct ApplyReport {
     /// Per-custom-package failures (install or missing binaries).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_errors: Vec<String>,
+    /// Whether the manifest's config hash matched the lock's recorded hash
+    /// (`None` = lock absent or predates config-hash tracking).
+    pub config_hash_matched: Option<bool>,
+    /// Tier A/B verification outcomes for realized installs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verifications: Vec<crate::core::manifest_verify::VerificationEntry>,
+    /// Whether this run enforced frozen semantics.
+    pub frozen: bool,
     pub lock_written: bool,
     pub dry_run: bool,
 }
@@ -240,8 +258,49 @@ impl ApplyReport {
             hook_failure: None,
             custom_installed: Vec::new(),
             custom_errors: Vec::new(),
+            config_hash_matched: None,
+            verifications: Vec::new(),
+            frozen: false,
             lock_written: false,
             dry_run,
+        }
+    }
+}
+
+/// Pure frozen pre-flight decision (unit-testable without a registry).
+///
+/// `missing_from_lock` lists actionable manifest packages absent from the
+/// lock. Returns `Ok(config_hash_matched)` or the drift error.
+pub fn evaluate_frozen_preflight(
+    frozen: bool,
+    update: bool,
+    lock_present: bool,
+    lock_config_hash: Option<&str>,
+    manifest_config_hash: &str,
+    missing_from_lock: &[String],
+) -> Result<Option<bool>, String> {
+    let matched = lock_config_hash.map(|hash| hash == manifest_config_hash);
+
+    if !frozen {
+        return Ok(matched);
+    }
+    if update {
+        return Err("--frozen and --update are mutually exclusive".to_string());
+    }
+    if !lock_present {
+        return Err("lockfile is missing; run apply once to create it".to_string());
+    }
+    match matched {
+        None => Err(
+            "lockfile has no recorded config hash (predates v2); re-run apply to re-lock"
+                .to_string(),
+        ),
+        Some(false) => Err("manifest changed since the lockfile was written".to_string()),
+        Some(true) => {
+            if let Some(name) = missing_from_lock.first() {
+                return Err(format!("package '{}' is not in the lockfile", name));
+            }
+            Ok(Some(true))
         }
     }
 }
@@ -584,6 +643,11 @@ impl ManifestEngine {
         };
         let missing = count(CheckEntryStatus::Missing);
         let outdated = count(CheckEntryStatus::Outdated);
+        // Manifest-vs-lock drift: only computable when the lock both exists
+        // and records a config hash (v2+).
+        let config_hash_matched = lock
+            .and_then(|l| l.config_hash.as_deref())
+            .map(|recorded| recorded == manifest.config_hash());
         CheckReport {
             satisfied: count(CheckEntryStatus::Satisfied),
             extraneous: count(CheckEntryStatus::Extraneous),
@@ -592,6 +656,7 @@ impl ManifestEngine {
             missing,
             outdated,
             entries,
+            config_hash_matched,
         }
     }
 
@@ -599,7 +664,8 @@ impl ManifestEngine {
     ///
     /// `manifest_path` locates the manifest on disk (hook cwd + trust key);
     /// `default_trusted` is set for global-scope manifests (authored locally,
-    /// never prompted).
+    /// never prompted). `lock_present` reflects whether the lockfile existed
+    /// on disk (frozen mode refuses to apply without one).
     pub async fn apply(
         &self,
         manifest: &Manifest,
@@ -607,6 +673,7 @@ impl ManifestEngine {
         options: ApplyOptions,
         manifest_path: &Path,
         default_trusted: bool,
+        lock_present: bool,
     ) -> CogniaResult<ApplyReport> {
         // Trust gate: hooks from an untrusted (or changed) manifest stop the
         // whole apply BEFORE any side effects. Dry runs never execute hooks,
@@ -656,6 +723,38 @@ impl ManifestEngine {
             };
             let locked = lock.get_package(dep.name());
             planned.push(dep_spec_string(dep, locked, options.update));
+        }
+
+        // ── Frozen pre-flight (BEFORE any side effects, environments
+        // included): refuse on missing lock / missing config hash / manifest
+        // drift / packages absent from the lock. Non-frozen runs only record
+        // the hash comparison.
+        let manifest_hash = manifest.config_hash();
+        let missing_from_lock: Vec<String> = report
+            .entries
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.status,
+                    CheckEntryStatus::Missing | CheckEntryStatus::Outdated
+                ) && !entry.optional
+                    && lock.get_package(&entry.name).is_none()
+            })
+            .map(|entry| entry.name.clone())
+            .collect();
+        let config_hash_matched = evaluate_frozen_preflight(
+            options.frozen,
+            options.update,
+            lock_present,
+            lock.config_hash.as_deref(),
+            &manifest_hash,
+            &missing_from_lock,
+        )
+        .map_err(crate::error::CogniaError::LockfileDrift)?;
+        if config_hash_matched == Some(false) && !options.frozen {
+            log::warn!(
+                "manifest changed since the lockfile was written (non-frozen apply proceeds)"
+            );
         }
 
         // Environments delegate to the EnvironmentManager (never reimplement
@@ -712,6 +811,9 @@ impl ManifestEngine {
                 hook_failure: None,
                 custom_installed: Vec::new(),
                 custom_errors: Vec::new(),
+                config_hash_matched,
+                verifications: Vec::new(),
+                frozen: options.frozen,
                 lock_written: false,
                 dry_run: options.dry_run,
             });
@@ -738,11 +840,28 @@ impl ManifestEngine {
             )
         };
 
-        // Record realized versions in the lock.
+        // ── Tier B verification: realized versions vs the lock (BEFORE the
+        // lock is rewritten, so the pre-apply pins are what we compare to).
+        // Frozen mode hard-fails on any mismatch; non-frozen records it.
         let successful: &[crate::core::batch::BatchItemResult] = result
             .as_ref()
             .map(|r| r.successful.as_slice())
             .unwrap_or(&[]);
+        let mut verifications = Vec::new();
+        for item in successful {
+            if let Some(locked) = lock.get_package(&item.name) {
+                let entry = crate::core::manifest_verify::verify_version_pin(locked, &item.version);
+                if options.frozen && !entry.ok {
+                    return Err(crate::error::CogniaError::LockfileDrift(format!(
+                        "version mismatch for {}: locked {}, realized {}",
+                        item.name, locked.version, item.version
+                    )));
+                }
+                verifications.push(entry);
+            }
+        }
+
+        // Record realized versions in the lock.
         for item in successful {
             lock.lock_package(LockedPackage::new(
                 &item.name,
@@ -826,6 +945,7 @@ impl ManifestEngine {
             }
         }
         lock.update_hash();
+        lock.set_config_hash(manifest_hash.clone());
 
         // Global post_install hooks run after ALL installs succeeded and the
         // lock reflects reality. A non-downgraded failure aborts the apply
@@ -863,6 +983,9 @@ impl ManifestEngine {
             hook_failure,
             custom_installed,
             custom_errors,
+            config_hash_matched,
+            verifications,
+            frozen: options.frozen,
             lock_written: true,
             dry_run: false,
         })
@@ -1063,6 +1186,7 @@ impl ManifestEngine {
             }
         }
         lock.update_hash();
+        lock.set_config_hash(manifest.config_hash());
 
         // post_update hooks run after the lock reflects the realized
         // versions; a non-downgraded failure aborts (reported, lock kept).
@@ -1097,6 +1221,9 @@ impl ManifestEngine {
             hook_failure,
             custom_installed: Vec::new(),
             custom_errors: Vec::new(),
+            config_hash_matched: None,
+            verifications: Vec::new(),
+            frozen: false,
             lock_written: true,
             dry_run: false,
         })
@@ -1265,6 +1392,63 @@ mod tests {
         assert_eq!(roundtrip.bookmarks, vec!["npm:typescript".to_string()]);
     }
 
+    #[test]
+    fn frozen_preflight_decision_table() {
+        let missing: Vec<String> = Vec::new();
+        let one_missing = vec!["typescript".to_string()];
+
+        // Non-frozen: never errors, only reports the hash comparison.
+        assert_eq!(
+            evaluate_frozen_preflight(false, false, false, None, "h", &one_missing),
+            Ok(None)
+        );
+        assert_eq!(
+            evaluate_frozen_preflight(false, false, true, Some("h"), "h", &missing),
+            Ok(Some(true))
+        );
+        assert_eq!(
+            evaluate_frozen_preflight(false, true, true, Some("old"), "new", &missing),
+            Ok(Some(false))
+        );
+
+        // Frozen + update are mutually exclusive.
+        assert!(evaluate_frozen_preflight(true, true, true, Some("h"), "h", &missing).is_err());
+
+        // Frozen with a missing lockfile fails.
+        assert!(
+            evaluate_frozen_preflight(true, false, false, None, "h", &missing)
+                .unwrap_err()
+                .contains("missing")
+        );
+
+        // Frozen with a pre-v2 lock (no recorded hash) fails.
+        assert!(
+            evaluate_frozen_preflight(true, false, true, None, "h", &missing)
+                .unwrap_err()
+                .contains("no recorded config hash")
+        );
+
+        // Frozen with manifest drift fails.
+        assert!(
+            evaluate_frozen_preflight(true, false, true, Some("old"), "new", &missing)
+                .unwrap_err()
+                .contains("changed")
+        );
+
+        // Frozen with a package missing from the lock fails.
+        assert!(
+            evaluate_frozen_preflight(true, false, true, Some("h"), "h", &one_missing)
+                .unwrap_err()
+                .contains("typescript")
+        );
+
+        // Frozen happy path.
+        assert_eq!(
+            evaluate_frozen_preflight(true, false, true, Some("h"), "h", &missing),
+            Ok(Some(true))
+        );
+    }
+
     #[tokio::test]
     async fn apply_with_untrusted_hooks_returns_prompt_without_side_effects() {
         use crate::config::manifest::{DetailedPackageDep, HookCommand, HooksConfig};
@@ -1305,6 +1489,7 @@ mod tests {
                 ApplyOptions::default(),
                 &manifest_path,
                 false,
+                false,
             )
             .await
             .unwrap();
@@ -1326,6 +1511,7 @@ mod tests {
                 },
                 &manifest_path,
                 false,
+                false,
             )
             .await
             .unwrap();
@@ -1345,6 +1531,7 @@ mod tests {
                 ApplyOptions::default(),
                 &manifest_path,
                 true,
+                false,
             )
             .await
             .unwrap();

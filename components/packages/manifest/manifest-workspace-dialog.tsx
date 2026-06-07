@@ -91,6 +91,8 @@ export function ManifestWorkspaceDialog({
   const [includeVersions, setIncludeVersions] = useState(true);
   const [mergeDump, setMergeDump] = useState(false);
   const [respectLock, setRespectLock] = useState(true);
+  /** Frozen (CI) mode: fail on any lockfile drift, never re-resolve. */
+  const [frozen, setFrozen] = useState(false);
   /** Selected manifest profile overlay ("" = none). */
   const [profile, setProfile] = useState("");
   const [applyReport, setApplyReport] = useState<ManifestApplyReport | null>(null);
@@ -138,9 +140,11 @@ export function ManifestWorkspaceDialog({
 
   const handleApply = async (dryRun: boolean) => {
     const report = await apply({
-      update: !respectLock,
+      // Frozen forbids re-resolution, so it wins over the update toggle.
+      update: !respectLock && !frozen,
       dry_run: dryRun,
       profile: effectiveProfile,
+      frozen,
     });
     if (report) {
       // Untrusted hooks interrupt the apply before any side effects: surface
@@ -378,6 +382,14 @@ export function ManifestWorkspaceDialog({
             </div>
             {checkReport && (
               <>
+                {checkReport.config_hash_matched === false && (
+                  <p
+                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                    data-testid="manifest-check-drift"
+                  >
+                    {t("packages.manifest.driftDetected")}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 text-xs">
                   <Badge variant="secondary">
                     {t("packages.manifest.statSatisfied", { count: checkReport.satisfied })}
@@ -439,15 +451,29 @@ export function ManifestWorkspaceDialog({
             <p className="text-sm text-muted-foreground">
               {t("packages.manifest.applyDescription")}
             </p>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="respect-lock"
-                checked={respectLock}
-                onCheckedChange={(checked) => setRespectLock(checked === true)}
-              />
-              <Label htmlFor="respect-lock">
-                {t("packages.manifest.respectLock")}
-              </Label>
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="respect-lock"
+                  checked={respectLock || frozen}
+                  disabled={frozen}
+                  onCheckedChange={(checked) => setRespectLock(checked === true)}
+                />
+                <Label htmlFor="respect-lock">
+                  {t("packages.manifest.respectLock")}
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="manifest-frozen"
+                  data-testid="manifest-frozen"
+                  checked={frozen}
+                  onCheckedChange={(checked) => setFrozen(checked === true)}
+                />
+                <Label htmlFor="manifest-frozen">
+                  {t("packages.manifest.frozen")}
+                </Label>
+              </div>
             </div>
             <div className="flex gap-2">
               <Button
@@ -513,6 +539,28 @@ export function ManifestWorkspaceDialog({
                     })}
                   </p>
                 )}
+                {applyReport.config_hash_matched === false && (
+                  <p
+                    className="mt-1 text-xs text-amber-600 dark:text-amber-400"
+                    data-testid="manifest-apply-drift"
+                  >
+                    {t("packages.manifest.driftDetected")}
+                  </p>
+                )}
+                {(applyReport.verifications ?? [])
+                  .filter((entry) => !entry.ok)
+                  .map((entry, index) => (
+                    <p
+                      key={index}
+                      className="mt-1 text-xs text-destructive"
+                      data-testid="manifest-verification-failure"
+                    >
+                      {t("packages.manifest.verifyFailed", {
+                        name: entry.name,
+                        reason: entry.reason ?? "",
+                      })}
+                    </p>
+                  ))}
                 {(applyReport.custom_installed?.length ?? 0) > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t("packages.manifest.customInstalled", {
