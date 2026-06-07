@@ -765,6 +765,15 @@ impl Settings {
             ["updates", "fallback_to_official"] => {
                 Some(self.updates.fallback_to_official.to_string())
             }
+            ["updates", "scheduled_package_checks"] => {
+                Some(self.updates.scheduled_package_checks.to_string())
+            }
+            ["updates", "package_check_interval_minutes"] => {
+                Some(self.updates.package_check_interval_minutes.to_string())
+            }
+            ["updates", "notify_package_updates"] => {
+                Some(self.updates.notify_package_updates.to_string())
+            }
             ["tray", "minimize_to_tray"] => Some(self.tray.minimize_to_tray.to_string()),
             ["tray", "start_minimized"] => Some(self.tray.start_minimized.to_string()),
             ["tray", "show_notifications"] => Some(self.tray.show_notifications.to_string()),
@@ -1206,6 +1215,25 @@ impl Settings {
             }
             ["updates", "fallback_to_official"] => {
                 self.updates.fallback_to_official = value
+                    .parse()
+                    .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
+            }
+            ["updates", "scheduled_package_checks"] => {
+                self.updates.scheduled_package_checks = value
+                    .parse()
+                    .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
+            }
+            ["updates", "package_check_interval_minutes"] => {
+                let parsed: u32 = value.parse().map_err(|_| {
+                    CogniaError::Config("Invalid value for package_check_interval_minutes".into())
+                })?;
+                self.updates.package_check_interval_minutes = parsed.clamp(
+                    super::types::PACKAGE_CHECK_INTERVAL_MIN,
+                    super::types::PACKAGE_CHECK_INTERVAL_MAX,
+                );
+            }
+            ["updates", "notify_package_updates"] => {
+                self.updates.notify_package_updates = value
                     .parse()
                     .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
             }

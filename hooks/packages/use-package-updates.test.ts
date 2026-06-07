@@ -1,9 +1,14 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { usePackageUpdates, useUpdateCheck } from './use-package-updates';
+import {
+  usePackageUpdates,
+  useUpdateCheck,
+  resetScheduledUpdateBridgeForTests,
+} from './use-package-updates';
 import type { UpdateCheckSummary } from '@/types/tauri';
 
 const mockIsTauri = jest.fn();
 const mockListenUpdateCheckProgress = jest.fn();
+const mockListenUpdateCheckCompleted = jest.fn();
 const mockCheckUpdates = jest.fn();
 
 const mockSetAvailableUpdates = jest.fn();
@@ -35,20 +40,27 @@ function baseStoreState(): Record<string, unknown> {
 jest.mock('@/lib/tauri', () => ({
   isTauri: () => mockIsTauri(),
   listenUpdateCheckProgress: (...args: unknown[]) => mockListenUpdateCheckProgress(...args),
+  listenUpdateCheckCompleted: (...args: unknown[]) => mockListenUpdateCheckCompleted(...args),
   checkUpdates: (...args: unknown[]) => mockCheckUpdates(...args),
 }));
 
-jest.mock('@/lib/stores/packages', () => ({
-  usePackageStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector(mockStoreState),
-}));
+jest.mock('@/lib/stores/packages', () => {
+  const usePackageStore = (selector: (state: Record<string, unknown>) => unknown) =>
+    selector(mockStoreState);
+  // The scheduled-update bridge reads the store imperatively.
+  (usePackageStore as unknown as { getState: () => Record<string, unknown> }).getState =
+    () => mockStoreState;
+  return { usePackageStore };
+});
 
 describe('usePackageUpdates', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetScheduledUpdateBridgeForTests();
     mockStoreState = baseStoreState();
     mockIsTauri.mockReturnValue(true);
     mockListenUpdateCheckProgress.mockResolvedValue(jest.fn());
+    mockListenUpdateCheckCompleted.mockResolvedValue(jest.fn());
     mockCheckUpdates.mockResolvedValue({
       updates: [],
       total_checked: 0,
@@ -200,6 +212,41 @@ describe('usePackageUpdates', () => {
         errors: 0,
       },
     ]);
+  });
+
+  it('starts the scheduled-update bridge once and syncs completed events', async () => {
+    let captured: ((summary: UpdateCheckSummary) => void) | null = null;
+    mockListenUpdateCheckCompleted.mockImplementation(
+      (callback: (summary: UpdateCheckSummary) => void) => {
+        captured = callback;
+        return Promise.resolve(jest.fn());
+      },
+    );
+
+    const first = renderHook(() => usePackageUpdates());
+    const second = renderHook(() => usePackageUpdates());
+    await waitFor(() => {
+      expect(mockListenUpdateCheckCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    captured!({
+      updates: [
+        { name: 'typescript', provider: 'npm', current_version: '5.0.0', latest_version: '5.1.0' },
+      ],
+      total_checked: 1,
+      total_providers: 1,
+      errors: [],
+      provider_outcomes: [],
+      coverage: { supported: 1, partial: 0, unsupported: 0, error: 0 },
+    } as UpdateCheckSummary);
+
+    expect(mockSetAvailableUpdates).toHaveBeenCalledWith([
+      { name: 'typescript', provider: 'npm', current_version: '5.0.0', latest_version: '5.1.0' },
+    ]);
+    expect(mockSetLastUpdateCheck).toHaveBeenCalledTimes(1);
+
+    first.unmount();
+    second.unmount();
   });
 
   it('keeps partial/error/unsupported coverage semantics from backend', async () => {

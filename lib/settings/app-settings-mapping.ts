@@ -13,6 +13,9 @@ export const APP_SETTINGS_CONFIG_KEY_MAP = {
   updateSourceMode: "updates.source_mode",
   updateCustomEndpoints: "updates.custom_endpoints",
   updateFallbackToOfficial: "updates.fallback_to_official",
+  scheduledPackageChecks: "updates.scheduled_package_checks",
+  packageCheckIntervalMinutes: "updates.package_check_interval_minutes",
+  notifyPackageUpdates: "updates.notify_package_updates",
   minimizeToTray: "tray.minimize_to_tray",
   startMinimized: "tray.start_minimized",
   trayClickBehavior: "tray.click_behavior",
@@ -35,6 +38,18 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   if (value === "true") return true;
   if (value === "false") return false;
   return fallback;
+}
+
+function parseClampedInt(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (value === undefined) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isNaN(parsed)) return fallback;
+  return Math.min(Math.max(parsed, min), max);
 }
 
 function parseTrayClickBehavior(
@@ -155,6 +170,20 @@ export function configToAppSettings(
       config[APP_SETTINGS_CONFIG_KEY_MAP.updateFallbackToOfficial],
       fallback.updateFallbackToOfficial,
     ),
+    scheduledPackageChecks: parseBoolean(
+      config[APP_SETTINGS_CONFIG_KEY_MAP.scheduledPackageChecks],
+      fallback.scheduledPackageChecks,
+    ),
+    packageCheckIntervalMinutes: parseClampedInt(
+      config[APP_SETTINGS_CONFIG_KEY_MAP.packageCheckIntervalMinutes],
+      fallback.packageCheckIntervalMinutes,
+      15,
+      1440,
+    ),
+    notifyPackageUpdates: parseBoolean(
+      config[APP_SETTINGS_CONFIG_KEY_MAP.notifyPackageUpdates],
+      fallback.notifyPackageUpdates,
+    ),
     minimizeToTray: parseBoolean(
       config[APP_SETTINGS_CONFIG_KEY_MAP.minimizeToTray],
       fallback.minimizeToTray,
@@ -214,6 +243,7 @@ export function appSettingValueToConfigValue(
   if (key === "trayClickBehavior") return String(value);
   if (key === "trayNotificationLevel") return String(value);
   if (typeof value === "boolean") return String(value);
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return null;
 }
 

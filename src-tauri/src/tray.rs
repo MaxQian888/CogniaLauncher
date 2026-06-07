@@ -588,7 +588,7 @@ fn apply_visual_state_to_tray<R: Runtime>(
     Ok(())
 }
 
-fn refresh_tray_visual_state<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+pub(crate) fn refresh_tray_visual_state<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     if let Some(state_arc) = app.try_state::<SharedTrayState>() {
         let mut guard = state_arc
             .try_write()

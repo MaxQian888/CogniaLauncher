@@ -58,6 +58,26 @@ pub struct UpdateSettings {
     pub custom_endpoints: Vec<String>,
     /// Whether to retry official source when selected source fails
     pub fallback_to_official: bool,
+    /// Periodically check installed PACKAGES for updates in the background
+    /// (UniGetUI model; off by default).
+    pub scheduled_package_checks: bool,
+    /// Background package-check interval in minutes (clamped to 15-1440).
+    pub package_check_interval_minutes: u32,
+    /// Send a system notification when the background check finds
+    /// actionable package updates (fingerprint-deduplicated).
+    pub notify_package_updates: bool,
+}
+
+/// Clamp range for `package_check_interval_minutes`.
+pub const PACKAGE_CHECK_INTERVAL_MIN: u32 = 15;
+pub const PACKAGE_CHECK_INTERVAL_MAX: u32 = 1440;
+
+impl UpdateSettings {
+    /// Interval clamped to the supported range.
+    pub fn clamped_package_check_interval_minutes(&self) -> u32 {
+        self.package_check_interval_minutes
+            .clamp(PACKAGE_CHECK_INTERVAL_MIN, PACKAGE_CHECK_INTERVAL_MAX)
+    }
 }
 
 impl Default for UpdateSettings {
@@ -69,6 +89,9 @@ impl Default for UpdateSettings {
             source_mode: UpdateSourceMode::Official,
             custom_endpoints: Vec::new(),
             fallback_to_official: true,
+            scheduled_package_checks: false,
+            package_check_interval_minutes: 60,
+            notify_package_updates: true,
         }
     }
 }

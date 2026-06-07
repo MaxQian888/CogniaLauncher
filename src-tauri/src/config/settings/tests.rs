@@ -1225,6 +1225,50 @@ fn test_set_log_invalid_values() {
 }
 
 #[test]
+fn test_scheduled_package_check_settings_roundtrip_and_clamp() {
+    let mut s = Settings::default();
+    // Defaults: off, 60 minutes, notify on.
+    assert!(!s.updates.scheduled_package_checks);
+    assert_eq!(s.updates.package_check_interval_minutes, 60);
+    assert!(s.updates.notify_package_updates);
+
+    s.set_value("updates.scheduled_package_checks", "true")
+        .unwrap();
+    s.set_value("updates.package_check_interval_minutes", "120")
+        .unwrap();
+    s.set_value("updates.notify_package_updates", "false")
+        .unwrap();
+
+    assert_eq!(
+        s.get_value("updates.scheduled_package_checks").as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        s.get_value("updates.package_check_interval_minutes")
+            .as_deref(),
+        Some("120")
+    );
+    assert_eq!(
+        s.get_value("updates.notify_package_updates").as_deref(),
+        Some("false")
+    );
+
+    // Out-of-range values clamp to the supported window.
+    s.set_value("updates.package_check_interval_minutes", "1")
+        .unwrap();
+    assert_eq!(s.updates.package_check_interval_minutes, 15);
+    s.set_value("updates.package_check_interval_minutes", "99999")
+        .unwrap();
+    assert_eq!(s.updates.package_check_interval_minutes, 1440);
+    assert_eq!(s.updates.clamped_package_check_interval_minutes(), 1440);
+
+    let toml_str = toml::to_string(&s).unwrap();
+    let parsed: Settings = toml::from_str(&toml_str).unwrap();
+    assert!(parsed.updates.scheduled_package_checks);
+    assert!(!parsed.updates.notify_package_updates);
+}
+
+#[test]
 fn test_log_settings_serialize_roundtrip() {
     let mut s = Settings::default();
     s.set_value("log.max_retention_days", "14").unwrap();

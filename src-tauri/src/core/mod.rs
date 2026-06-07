@@ -23,6 +23,8 @@ pub mod session_pin;
 pub mod shim;
 pub mod system_info;
 pub mod terminal;
+pub mod update_notify;
+pub mod update_scheduler;
 pub mod validation;
 pub mod version_resolve;
 

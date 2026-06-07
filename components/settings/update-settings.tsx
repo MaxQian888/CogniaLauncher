@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { SelectSettingItem, SwitchSettingItem } from "./setting-item";
@@ -237,6 +238,57 @@ function UpdateSettingsDraftFields({
           onValueChange("updateFallbackToOfficial", checked)
         }
       />
+      <Separator />
+      <SwitchSettingItem
+        id="scheduled-package-checks"
+        label={t("settings.scheduledPackageChecks")}
+        description={t("settings.scheduledPackageChecksDesc")}
+        checked={appSettings.scheduledPackageChecks}
+        onCheckedChange={(checked) =>
+          onValueChange("scheduledPackageChecks", checked)
+        }
+      />
+      {appSettings.scheduledPackageChecks && (
+        <>
+          <Separator />
+          <Field className="gap-2 py-2">
+            <FieldLabel htmlFor="package-check-interval">
+              {t("settings.packageCheckInterval")}
+            </FieldLabel>
+            <FieldDescription id="package-check-interval-desc">
+              {t("settings.packageCheckIntervalDesc")}
+            </FieldDescription>
+            <Input
+              id="package-check-interval"
+              type="number"
+              min={15}
+              max={1440}
+              step={15}
+              className="w-32"
+              aria-describedby="package-check-interval-desc"
+              value={appSettings.packageCheckIntervalMinutes}
+              onChange={(event) => {
+                const parsed = Number.parseInt(event.target.value, 10);
+                if (Number.isNaN(parsed)) return;
+                onValueChange(
+                  "packageCheckIntervalMinutes",
+                  Math.min(Math.max(parsed, 15), 1440),
+                );
+              }}
+            />
+          </Field>
+          <Separator />
+          <SwitchSettingItem
+            id="notify-package-updates"
+            label={t("settings.notifyPackageUpdates")}
+            description={t("settings.notifyPackageUpdatesDesc")}
+            checked={appSettings.notifyPackageUpdates}
+            onCheckedChange={(checked) =>
+              onValueChange("notifyPackageUpdates", checked)
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

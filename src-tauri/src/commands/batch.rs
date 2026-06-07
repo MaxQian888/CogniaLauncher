@@ -747,6 +747,28 @@ pub async fn check_updates(
     settings: State<'_, SharedSettings>,
     pin_store: State<'_, crate::core::package_pins::SharedPinStore>,
 ) -> Result<UpdateCheckSummary, String> {
+    run_update_check(
+        registry.inner().clone(),
+        settings.inner().clone(),
+        pin_store.inner().clone(),
+        app_handle,
+        packages,
+        concurrency,
+    )
+    .await
+}
+
+/// Update-check core, callable without Tauri `State` extractors so the
+/// background scheduler (core/update_scheduler.rs) shares the exact same
+/// implementation as the `check_updates` command — zero logic duplication.
+pub async fn run_update_check(
+    registry: SharedRegistry,
+    settings: SharedSettings,
+    pin_store: crate::core::package_pins::SharedPinStore,
+    app_handle: AppHandle,
+    packages: Option<Vec<String>>,
+    concurrency: Option<usize>,
+) -> Result<UpdateCheckSummary, String> {
     use futures::stream::{self, StreamExt};
     use std::sync::atomic::{AtomicUsize, Ordering};
 

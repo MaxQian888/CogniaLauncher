@@ -595,6 +595,7 @@ mod tests {
                 .map(std::string::ToString::to_string)
                 .collect(),
             fallback_to_official,
+            ..Default::default()
         }
     }
 

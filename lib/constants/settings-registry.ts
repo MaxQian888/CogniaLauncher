@@ -120,6 +120,9 @@ const SETTING_FOCUS_IDS: Record<string, string> = {
   "updates.source_mode": "update-source-mode",
   "updates.custom_endpoints": "update-custom-endpoints",
   "updates.fallback_to_official": "update-fallback-to-official",
+  "updates.scheduled_package_checks": "scheduled-package-checks",
+  "updates.package_check_interval_minutes": "package-check-interval",
+  "updates.notify_package_updates": "notify-package-updates",
 
   // Tray
   "tray.minimize_to_tray": "minimize-to-tray",
@@ -656,6 +659,33 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     descKey: 'settings.updateFallbackToOfficialDesc',
     type: 'switch',
     keywords: ['update', 'fallback', 'official', 'retry', '更新', '回退', '重试', '官方'],
+    tauriOnly: true,
+  },
+  {
+    key: 'updates.scheduled_package_checks',
+    section: 'updates',
+    labelKey: 'settings.scheduledPackageChecks',
+    descKey: 'settings.scheduledPackageChecksDesc',
+    type: 'switch',
+    keywords: ['package', 'update', 'background', 'scheduled', 'check', '软件包', '后台', '定时', '检查'],
+    tauriOnly: true,
+  },
+  {
+    key: 'updates.package_check_interval_minutes',
+    section: 'updates',
+    labelKey: 'settings.packageCheckInterval',
+    descKey: 'settings.packageCheckIntervalDesc',
+    type: 'input',
+    keywords: ['package', 'update', 'interval', 'minutes', '软件包', '间隔', '分钟'],
+    tauriOnly: true,
+  },
+  {
+    key: 'updates.notify_package_updates',
+    section: 'updates',
+    labelKey: 'settings.notifyPackageUpdates',
+    descKey: 'settings.notifyPackageUpdatesDesc',
+    type: 'switch',
+    keywords: ['package', 'update', 'notify', 'notification', '软件包', '通知'],
     tauriOnly: true,
   },
 

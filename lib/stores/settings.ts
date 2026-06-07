@@ -46,6 +46,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   updateSourceMode: 'official',
   updateCustomEndpoints: [],
   updateFallbackToOfficial: true,
+  scheduledPackageChecks: false,
+  packageCheckIntervalMinutes: 60,
+  notifyPackageUpdates: true,
   minimizeToTray: true,
   startMinimized: false,
   autostart: false,
@@ -151,6 +154,17 @@ export const useSettingsStore = create<SettingsState>()(
           updateFallbackToOfficial:
             appSettings.updateFallbackToOfficial
             ?? DEFAULT_APP_SETTINGS.updateFallbackToOfficial,
+          scheduledPackageChecks:
+            appSettings.scheduledPackageChecks
+            ?? DEFAULT_APP_SETTINGS.scheduledPackageChecks,
+          packageCheckIntervalMinutes:
+            typeof appSettings.packageCheckIntervalMinutes === 'number'
+            && Number.isFinite(appSettings.packageCheckIntervalMinutes)
+              ? Math.min(Math.max(appSettings.packageCheckIntervalMinutes, 15), 1440)
+              : DEFAULT_APP_SETTINGS.packageCheckIntervalMinutes,
+          notifyPackageUpdates:
+            appSettings.notifyPackageUpdates
+            ?? DEFAULT_APP_SETTINGS.notifyPackageUpdates,
           minimizeToTray:
             appSettings.minimizeToTray ?? DEFAULT_APP_SETTINGS.minimizeToTray,
           startMinimized:

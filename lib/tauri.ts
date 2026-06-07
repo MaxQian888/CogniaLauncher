@@ -1817,6 +1817,15 @@ export const manifestUpdate = (
 export const manifestListProfiles = (
   scope: import("@/types/manifest").ManifestScope,
 ) => invoke<string[]>("manifest_list_profiles", { scope });
+/** Fired by the background scheduler after a periodic package-update check. */
+export async function listenUpdateCheckCompleted(
+  callback: (summary: UpdateCheckSummary) => void,
+): Promise<UnlistenFn> {
+  return listen<UpdateCheckSummary>("update-check-completed", (event) => {
+    callback(event.payload);
+  });
+}
+
 export const manifestTrustStatus = (
   scope: import("@/types/manifest").ManifestScope,
 ) =>

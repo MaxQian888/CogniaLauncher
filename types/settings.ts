@@ -160,6 +160,12 @@ export interface AppSettings {
   updateSourceMode: UpdateSourceMode;
   updateCustomEndpoints: string[];
   updateFallbackToOfficial: boolean;
+  /** Periodically check installed packages for updates in the background. */
+  scheduledPackageChecks: boolean;
+  /** Background package-check interval in minutes (15-1440). */
+  packageCheckIntervalMinutes: number;
+  /** Notify when the background check finds actionable package updates. */
+  notifyPackageUpdates: boolean;
   minimizeToTray: boolean;
   startMinimized: boolean;
   autostart: boolean;

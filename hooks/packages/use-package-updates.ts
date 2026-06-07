@@ -18,7 +18,43 @@ const EMPTY_SUMMARY: UpdateCheckSummary = {
   coverage: { supported: 0, partial: 0, unsupported: 0, error: 0 },
 };
 
+// Module-level singleton (operation-queue bridge pattern): sync results of
+// BACKGROUND scheduled update checks into the store, no matter which page
+// is mounted when the event arrives.
+let scheduledBridgeStarted = false;
+
+async function ensureScheduledUpdateBridge(): Promise<void> {
+  if (scheduledBridgeStarted || !tauri.isTauri()) return;
+  scheduledBridgeStarted = true;
+  try {
+    await tauri.listenUpdateCheckCompleted((summary) => {
+      const store = usePackageStore.getState();
+      store.setAvailableUpdates(summary.updates);
+      store.setUpdateCheckErrors(summary.errors);
+      store.setUpdateCheckProviderOutcomes(summary.provider_outcomes ?? []);
+      store.setUpdateCheckCoverage(
+        summary.coverage ?? { supported: 0, partial: 0, unsupported: 0, error: 0 },
+      );
+      store.setLastUpdateCheck(Date.now());
+    });
+  } catch {
+    // Allow a later mount to retry (e.g. listener setup raced app init).
+    scheduledBridgeStarted = false;
+  }
+}
+
+/** Test-only reset for the module-level bridge singleton. */
+export function resetScheduledUpdateBridgeForTests(): void {
+  scheduledBridgeStarted = false;
+}
+
 export function usePackageUpdates() {
+  // Background-check results must reach the store regardless of which
+  // consumer mounted first.
+  useEffect(() => {
+    void ensureScheduledUpdateBridge();
+  }, []);
+
   const setAvailableUpdates = usePackageStore((s) => s.setAvailableUpdates);
   const setIsCheckingUpdates = usePackageStore((s) => s.setIsCheckingUpdates);
   const setUpdateCheckProgress = usePackageStore((s) => s.setUpdateCheckProgress);

@@ -701,6 +701,27 @@ pub fn run() {
                 cache_cleanup_task(cleanup_settings, cleanup_app_handle).await;
             });
 
+            // Start the scheduled package-update check task (off by default;
+            // the updates.scheduled_package_checks toggle is re-read live).
+            {
+                let sched_registry = app.state::<SharedRegistry>().inner().clone();
+                let sched_settings = app.state::<SharedSettings>().inner().clone();
+                let sched_pins = app
+                    .state::<core::package_pins::SharedPinStore>()
+                    .inner()
+                    .clone();
+                let sched_app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    core::update_scheduler::scheduled_update_check_task(
+                        sched_app,
+                        sched_registry,
+                        sched_settings,
+                        sched_pins,
+                    )
+                    .await;
+                });
+            }
+
             // Start background auto-backup task
             {
                 let backup_settings = app.state::<SharedSettings>().inner().clone();
