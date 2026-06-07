@@ -8,7 +8,44 @@ import {
   addPackageBookmark,
   togglePackageBookmark,
   normalizeBookmarkedPackages,
+  summarizeBatchResult,
 } from './packages';
+import type { BatchResult } from '@/lib/tauri';
+
+describe('summarizeBatchResult', () => {
+  it('buckets skipped items by category and totals everything', () => {
+    const result: BatchResult = {
+      successful: [
+        { name: 'a', version: '1.0.0', provider: 'npm', action: 'update' },
+      ],
+      failed: [
+        { name: 'b', error: 'boom', recoverable: false, suggestion: null },
+      ],
+      skipped: [
+        { name: 'c', reason: 'pinned', category: 'pinned_soft' },
+        { name: 'd', reason: 'pinned (blocking)', category: 'pinned_blocked' },
+        { name: 'e', reason: 'pinned (gated)', category: 'pinned_gated' },
+        { name: 'f', reason: 'ignored', category: 'ignored' },
+        { name: 'g', reason: 'Already at latest version', category: 'already_latest' },
+        { name: 'h', reason: 'legacy payload without category' },
+      ],
+      total_time_ms: 10,
+    };
+
+    expect(summarizeBatchResult(result)).toEqual({
+      updated: 1,
+      failed: 1,
+      alreadyInstalled: 0,
+      alreadyLatest: 1,
+      pinnedSoft: 1,
+      pinnedBlocked: 1,
+      pinnedGated: 1,
+      ignored: 1,
+      unknown: 1,
+      totalSkipped: 6,
+    });
+  });
+});
 
 describe('parsePackageSpec', () => {
   it('parses "provider:name" format', () => {

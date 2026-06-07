@@ -55,10 +55,77 @@ pub struct BatchItemError {
     pub suggestion: Option<String>,
 }
 
+/// Why an item was skipped — machine-readable buckets for the winget-style
+/// post-batch summary ("updated N / pinned N / ignored N / …"). The
+/// free-text `reason` stays for humans; this never replaces it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    AlreadyInstalled,
+    AlreadyLatest,
+    /// Soft pin (`Pinning`) — overridable by an explicit upgrade.
+    PinnedSoft,
+    /// Hard pin (`Blocking`).
+    PinnedBlocked,
+    /// Gating pin with no candidate inside the allowed range.
+    PinnedGated,
+    /// The candidate version (or the whole package) is on the ignore list.
+    Ignored,
+    /// Fallback for entries deserialized from pre-category payloads.
+    #[default]
+    Unknown,
+}
+
+/// Map a pin decision to its skip bucket (`None` = proceed).
+pub fn skip_reason_for_pin_decision(
+    decision: &crate::core::package_pins::PinDecision,
+) -> Option<SkipReason> {
+    use crate::core::package_pins::PinDecision;
+    match decision {
+        PinDecision::Allowed | PinDecision::GatedAllowed => None,
+        PinDecision::BlockedHard => Some(SkipReason::PinnedBlocked),
+        PinDecision::BlockedSoft => Some(SkipReason::PinnedSoft),
+        PinDecision::GatedBlocked => Some(SkipReason::PinnedGated),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchItemSkipped {
     pub name: String,
     pub reason: String,
+    /// Machine-readable bucket (defaults to Unknown on legacy payloads).
+    #[serde(default)]
+    pub category: SkipReason,
+}
+
+/// Per-bucket skip counts for summary surfaces (CLI text/JSON, GUI card).
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct SkipCounts {
+    pub already_installed: usize,
+    pub already_latest: usize,
+    pub pinned_soft: usize,
+    pub pinned_blocked: usize,
+    pub pinned_gated: usize,
+    pub ignored: usize,
+    pub unknown: usize,
+}
+
+impl BatchResult {
+    pub fn skip_counts(&self) -> SkipCounts {
+        let mut counts = SkipCounts::default();
+        for item in &self.skipped {
+            match item.category {
+                SkipReason::AlreadyInstalled => counts.already_installed += 1,
+                SkipReason::AlreadyLatest => counts.already_latest += 1,
+                SkipReason::PinnedSoft => counts.pinned_soft += 1,
+                SkipReason::PinnedBlocked => counts.pinned_blocked += 1,
+                SkipReason::PinnedGated => counts.pinned_gated += 1,
+                SkipReason::Ignored => counts.ignored += 1,
+                SkipReason::Unknown => counts.unknown += 1,
+            }
+        }
+        counts
+    }
 }
 
 /// Progress events for batch operations
@@ -230,6 +297,7 @@ impl BatchManager {
                     skipped.push(BatchItemSkipped {
                         name: spec.name.clone(),
                         reason: "Already installed".into(),
+                        category: SkipReason::AlreadyInstalled,
                     });
                 }
             }
@@ -528,6 +596,7 @@ impl BatchManager {
                             skipped.push(BatchItemSkipped {
                                 name: spec.name.clone(),
                                 reason: format!("update to {} is ignored", latest),
+                                category: SkipReason::Ignored,
                             });
                             continue;
                         }
@@ -543,6 +612,7 @@ impl BatchManager {
                                 skipped.push(BatchItemSkipped {
                                     name: spec.name.clone(),
                                     reason: "pinned (blocking)".into(),
+                                    category: SkipReason::PinnedBlocked,
                                 });
                                 continue;
                             }
@@ -550,6 +620,7 @@ impl BatchManager {
                                 skipped.push(BatchItemSkipped {
                                     name: spec.name.clone(),
                                     reason: "pinned".into(),
+                                    category: SkipReason::PinnedSoft,
                                 });
                                 continue;
                             }
@@ -583,6 +654,7 @@ impl BatchManager {
                                                 "pinned (gated: no update within allowed range, latest is {})",
                                                 latest
                                             ),
+                                            category: SkipReason::PinnedGated,
                                         });
                                         continue;
                                     }
@@ -639,6 +711,7 @@ impl BatchManager {
                     skipped.push(BatchItemSkipped {
                         name: spec.name.clone(),
                         reason: "Already at latest version".into(),
+                        category: SkipReason::AlreadyLatest,
                     });
                 }
                 Err(e) => {
@@ -1293,9 +1366,83 @@ mod tests {
         let skipped = BatchItemSkipped {
             name: "lodash".to_string(),
             reason: "Already installed".to_string(),
+            category: SkipReason::AlreadyInstalled,
         };
         assert_eq!(skipped.name, "lodash");
         assert_eq!(skipped.reason, "Already installed");
+        assert_eq!(skipped.category, SkipReason::AlreadyInstalled);
+    }
+
+    #[test]
+    fn test_skip_reason_serde_and_legacy_default() {
+        // snake_case wire format.
+        assert_eq!(
+            serde_json::to_string(&SkipReason::PinnedBlocked).unwrap(),
+            "\"pinned_blocked\""
+        );
+        // Legacy payloads without a category deserialize to Unknown.
+        let legacy: BatchItemSkipped =
+            serde_json::from_str(r#"{"name":"x","reason":"pinned"}"#).unwrap();
+        assert_eq!(legacy.category, SkipReason::Unknown);
+    }
+
+    #[test]
+    fn test_skip_reason_for_pin_decision_mapping() {
+        use crate::core::package_pins::PinDecision;
+        assert_eq!(skip_reason_for_pin_decision(&PinDecision::Allowed), None);
+        assert_eq!(
+            skip_reason_for_pin_decision(&PinDecision::GatedAllowed),
+            None
+        );
+        assert_eq!(
+            skip_reason_for_pin_decision(&PinDecision::BlockedHard),
+            Some(SkipReason::PinnedBlocked)
+        );
+        assert_eq!(
+            skip_reason_for_pin_decision(&PinDecision::BlockedSoft),
+            Some(SkipReason::PinnedSoft)
+        );
+        assert_eq!(
+            skip_reason_for_pin_decision(&PinDecision::GatedBlocked),
+            Some(SkipReason::PinnedGated)
+        );
+    }
+
+    #[test]
+    fn test_skip_counts_buckets() {
+        let result = BatchResult {
+            successful: Vec::new(),
+            failed: Vec::new(),
+            skipped: vec![
+                BatchItemSkipped {
+                    name: "a".into(),
+                    reason: "pinned".into(),
+                    category: SkipReason::PinnedSoft,
+                },
+                BatchItemSkipped {
+                    name: "b".into(),
+                    reason: "pinned".into(),
+                    category: SkipReason::PinnedSoft,
+                },
+                BatchItemSkipped {
+                    name: "c".into(),
+                    reason: "ignored".into(),
+                    category: SkipReason::Ignored,
+                },
+                BatchItemSkipped {
+                    name: "d".into(),
+                    reason: "latest".into(),
+                    category: SkipReason::AlreadyLatest,
+                },
+            ],
+            total_time_ms: 0,
+        };
+        let counts = result.skip_counts();
+        assert_eq!(counts.pinned_soft, 2);
+        assert_eq!(counts.ignored, 1);
+        assert_eq!(counts.already_latest, 1);
+        assert_eq!(counts.pinned_blocked, 0);
+        assert_eq!(counts.unknown, 0);
     }
 
     #[test]
@@ -1551,6 +1698,7 @@ mod tests {
             skipped: vec![BatchItemSkipped {
                 name: "existing".into(),
                 reason: "Already installed".into(),
+                category: SkipReason::AlreadyInstalled,
             }],
             total_time_ms: 1234,
         };

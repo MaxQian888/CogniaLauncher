@@ -2328,6 +2328,16 @@
     "updateSuccess": "Updated {name} to {version}",
     "updateFailed": "Failed to update {name}: {error}",
     "batchUpdateSuccess": "Successfully updated {count} package(s)",
+    "batchSummary": {
+      "title": "Last update run",
+      "updated": "{count} updated",
+      "pinned": "{count} pinned ({soft} soft / {blocked} blocked / {gated} gated)",
+      "ignored": "{count} ignored",
+      "alreadyLatest": "{count} already latest",
+      "failed": "{count} failed",
+      "skippedOther": "{count} skipped (other)",
+      "dismiss": "Dismiss summary"
+    },
     "batchUpdateFailed": "{count} package(s) failed to update",
     "batchUpdateError": "Batch update failed: {error}",
     "installHistory": "Installation History",

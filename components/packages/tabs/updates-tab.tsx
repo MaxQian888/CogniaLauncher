@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { PinKindBadge } from '@/components/packages/pin/pin-kind-badge';
 import { IgnoredUpdatesSection } from '@/components/packages/pin/ignored-updates-section';
+import { BatchUpdateSummaryCard } from '@/components/packages/tabs/batch-update-summary-card';
+import { usePackageStore } from '@/lib/stores/packages';
 import {
   AlertCircle,
   RefreshCw,
@@ -71,6 +73,10 @@ export function UpdatesTab({
   onUnignoreUpdate,
 }: UpdatesTabProps) {
   const { t } = useLocale();
+  const lastBatchUpdateSummary = usePackageStore((s) => s.lastBatchUpdateSummary);
+  const setLastBatchUpdateSummary = usePackageStore(
+    (s) => s.setLastBatchUpdateSummary,
+  );
 
   const unsupportedProviderOutcomes = useMemo(
     () => (updateCheckProviderOutcomes ?? []).filter((o) => o.status === 'unsupported'),
@@ -100,6 +106,14 @@ export function UpdatesTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6">
+      {/* Categorized result of the most recent batch update (winget model) */}
+      {lastBatchUpdateSummary && (
+        <BatchUpdateSummaryCard
+          summary={lastBatchUpdateSummary}
+          onDismiss={() => setLastBatchUpdateSummary(null)}
+        />
+      )}
+
       {/* Header with actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>

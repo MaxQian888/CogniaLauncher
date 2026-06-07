@@ -17,6 +17,7 @@ import type {
   UpdateCheckCoverage,
 } from '../tauri';
 import type {
+  BatchUpdateSummary,
   ChipCollectionKey,
   ChipStatusKey,
   PackageSearchMeta,
@@ -48,6 +49,8 @@ interface PackageState {
   updateCheckCoverage: UpdateCheckCoverage | null;
   isCheckingUpdates: boolean;
   lastUpdateCheck: number | null;
+  /** Categorized result of the most recent batch update (winget model). */
+  lastBatchUpdateSummary: BatchUpdateSummary | null;
   lastScanTimestamp: number | null;
   pendingConflicts: ConflictInfo[];
   resolvedVersions: Record<string, string>;
@@ -89,6 +92,7 @@ interface PackageState {
   setUpdateCheckCoverage: (coverage: UpdateCheckCoverage | null) => void;
   setIsCheckingUpdates: (checking: boolean) => void;
   setLastUpdateCheck: (timestamp: number | null) => void;
+  setLastBatchUpdateSummary: (summary: BatchUpdateSummary | null) => void;
   setLastScanTimestamp: (timestamp: number | null) => void;
   setPendingConflicts: (conflicts: ConflictInfo[]) => void;
   clearPendingConflicts: () => void;
@@ -189,6 +193,7 @@ export const usePackageStore = create<PackageState>()(
       updateCheckCoverage: null,
       isCheckingUpdates: false,
       lastUpdateCheck: null,
+      lastBatchUpdateSummary: null,
       lastScanTimestamp: null,
       pendingConflicts: [],
       resolvedVersions: {},
@@ -253,6 +258,7 @@ export const usePackageStore = create<PackageState>()(
       setUpdateCheckCoverage: (updateCheckCoverage) => set({ updateCheckCoverage }),
       setIsCheckingUpdates: (isCheckingUpdates) => set({ isCheckingUpdates }),
       setLastUpdateCheck: (lastUpdateCheck) => set({ lastUpdateCheck }),
+      setLastBatchUpdateSummary: (lastBatchUpdateSummary) => set({ lastBatchUpdateSummary }),
       setLastScanTimestamp: (lastScanTimestamp) => set({ lastScanTimestamp }),
       setPendingConflicts: (pendingConflicts) => set({ pendingConflicts }),
       clearPendingConflicts: () => set({ pendingConflicts: [] }),

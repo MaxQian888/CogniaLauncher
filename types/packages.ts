@@ -746,6 +746,28 @@ export interface HistoryTabProps {
 }
 
 // ============================================================================
+// Batch Update Summary (winget-style categorized skip reporting)
+// ============================================================================
+
+export interface BatchUpdateSummary {
+  updated: number;
+  failed: number;
+  alreadyInstalled: number;
+  alreadyLatest: number;
+  pinnedSoft: number;
+  pinnedBlocked: number;
+  pinnedGated: number;
+  ignored: number;
+  unknown: number;
+  totalSkipped: number;
+}
+
+export interface BatchUpdateSummaryCardProps {
+  summary: BatchUpdateSummary;
+  onDismiss?: () => void;
+}
+
+// ============================================================================
 // Manifest: Trust Dialog
 // ============================================================================
 

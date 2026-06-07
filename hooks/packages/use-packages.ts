@@ -5,6 +5,7 @@ import { usePackageStore } from '@/lib/stores/packages';
 import * as tauri from '@/lib/tauri';
 import { formatError } from '@/lib/errors';
 import { usePackageUpdates } from '@/hooks/packages/use-package-updates';
+import { summarizeBatchResult } from '@/lib/packages';
 import type { CheckPackageUpdatesOptions } from '@/types/packages';
 import {
   type CacheInvalidationEvent,
@@ -356,6 +357,8 @@ export function usePackages() {
     store.setError(null);
     try {
       const result = await tauri.batchUpdate(packages);
+      // Categorized winget-style summary for the updates tab.
+      store.setLastBatchUpdateSummary(summarizeBatchResult(result));
       await fetchInstalledPackages(undefined, true);
       emitInvalidations(
         ['package_data', 'provider_data', 'environment_data', 'cache_overview', 'about_cache_stats'],

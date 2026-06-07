@@ -1,4 +1,5 @@
-import type { PackageSummary, InstalledPackage } from '@/lib/tauri';
+import type { BatchResult, PackageSummary, InstalledPackage } from '@/lib/tauri';
+import type { BatchUpdateSummary } from '@/types/packages';
 
 interface PackageIdentityLike {
   name: string;
@@ -135,6 +136,52 @@ export function normalizeBookmarkedPackages(
   }
 
   return normalized;
+}
+
+/**
+ * Bucket a batch result into the winget-style categorized summary
+ * (updated / pinned / ignored / already-latest / failed). Legacy skipped
+ * entries without a category land in `unknown`.
+ */
+export function summarizeBatchResult(result: BatchResult): BatchUpdateSummary {
+  const summary: BatchUpdateSummary = {
+    updated: result.successful.length,
+    failed: result.failed.length,
+    alreadyInstalled: 0,
+    alreadyLatest: 0,
+    pinnedSoft: 0,
+    pinnedBlocked: 0,
+    pinnedGated: 0,
+    ignored: 0,
+    unknown: 0,
+    totalSkipped: result.skipped.length,
+  };
+  for (const item of result.skipped) {
+    switch (item.category ?? 'unknown') {
+      case 'already_installed':
+        summary.alreadyInstalled += 1;
+        break;
+      case 'already_latest':
+        summary.alreadyLatest += 1;
+        break;
+      case 'pinned_soft':
+        summary.pinnedSoft += 1;
+        break;
+      case 'pinned_blocked':
+        summary.pinnedBlocked += 1;
+        break;
+      case 'pinned_gated':
+        summary.pinnedGated += 1;
+        break;
+      case 'ignored':
+        summary.ignored += 1;
+        break;
+      default:
+        summary.unknown += 1;
+        break;
+    }
+  }
+  return summary;
 }
 
 /**

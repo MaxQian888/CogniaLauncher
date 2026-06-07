@@ -1170,6 +1170,44 @@ struct CliUpdateEntry {
     current_version: String,
     latest_version: String,
     provider: String,
+    /// Pin/ignore bucket for this candidate (None = actionable).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skip_category: Option<crate::core::batch::SkipReason>,
+}
+
+/// Annotate update candidates with their pin/ignore bucket from the
+/// file-backed pin store (headless — no app state involved) and return the
+/// per-bucket counts for the summary line.
+fn classify_cli_updates(
+    updates: &mut [CliUpdateEntry],
+    pins: &crate::core::package_pins::PinStore,
+) -> crate::core::batch::SkipCounts {
+    use crate::core::batch::{skip_reason_for_pin_decision, SkipReason};
+
+    let mut counts = crate::core::batch::SkipCounts::default();
+    for entry in updates.iter_mut() {
+        let category = if pins.is_update_ignored(&entry.provider, &entry.name, &entry.latest_version)
+        {
+            Some(SkipReason::Ignored)
+        } else {
+            // Listing is a routine (non-explicit) operation: soft pins count.
+            skip_reason_for_pin_decision(&pins.evaluate_update(
+                &entry.provider,
+                &entry.name,
+                &entry.latest_version,
+                false,
+            ))
+        };
+        entry.skip_category = category;
+        match category {
+            Some(SkipReason::Ignored) => counts.ignored += 1,
+            Some(SkipReason::PinnedSoft) => counts.pinned_soft += 1,
+            Some(SkipReason::PinnedBlocked) => counts.pinned_blocked += 1,
+            Some(SkipReason::PinnedGated) => counts.pinned_gated += 1,
+            Some(_) | None => {}
+        }
+    }
+    counts
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1219,6 +1257,7 @@ fn normalize_cli_updates(
             continue;
         }
         normalized.push(CliUpdateEntry {
+            skip_category: None,
             name: update.name,
             current_version: update.current_version,
             latest_version: update.latest_version,
@@ -1263,6 +1302,7 @@ async fn cli_fallback_updates_with_versions(
                             current_version: pkg.version.clone(),
                             latest_version: latest.version.clone(),
                             provider: provider_id.to_string(),
+                            skip_category: None,
                         });
                     }
                 }
@@ -1481,6 +1521,20 @@ async fn cmd_update(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_
     provider_outcomes.sort_by(|a, b| a.provider.cmp(&b.provider));
     let coverage = summarize_cli_coverage(&provider_outcomes);
 
+    // Pin/ignore classification (winget-style summary): the file-backed pin
+    // store works headlessly, so the CLI sees the same pins as the GUI.
+    let skip_counts = match crate::core::package_pins::PinStore::load().await {
+        Ok(pins) => classify_cli_updates(&mut updates, &pins),
+        Err(e) => {
+            log::warn!("Could not load pin store for update classification: {}", e);
+            crate::core::batch::SkipCounts::default()
+        }
+    };
+    let actionable = updates
+        .iter()
+        .filter(|entry| entry.skip_category.is_none())
+        .count();
+
     let provider_successes = provider_outcomes
         .iter()
         .filter(|item| item.status != SUPPORT_STATUS_ERROR)
@@ -1498,6 +1552,8 @@ async fn cmd_update(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_
                 "provider_outcomes": provider_outcomes,
                 "coverage": coverage,
                 "summary": batch_summary(provider_successes, provider_failures),
+                "skip_counts": skip_counts,
+                "actionable": actionable,
                 "continue_on_error": continue_on_error,
             }),
         );
@@ -1523,15 +1579,40 @@ async fn cmd_update(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_
         let rows: Vec<Vec<String>> = updates
             .iter()
             .map(|u| {
+                use crate::core::batch::SkipReason;
+                let status = match u.skip_category {
+                    None => "".to_string(),
+                    Some(SkipReason::PinnedSoft) => "pinned".to_string(),
+                    Some(SkipReason::PinnedBlocked) => "pinned (blocking)".to_string(),
+                    Some(SkipReason::PinnedGated) => "pinned (gated)".to_string(),
+                    Some(SkipReason::Ignored) => "ignored".to_string(),
+                    Some(_) => "skipped".to_string(),
+                };
                 vec![
                     u.name.clone(),
                     u.current_version.clone(),
                     u.latest_version.clone(),
                     u.provider.clone(),
+                    status,
                 ]
             })
             .collect();
-        print_table(&["NAME", "CURRENT", "LATEST", "PROVIDER"], &rows);
+        print_table(&["NAME", "CURRENT", "LATEST", "PROVIDER", "STATUS"], &rows);
+
+        // winget-style categorized summary line.
+        let pinned_total =
+            skip_counts.pinned_soft + skip_counts.pinned_blocked + skip_counts.pinned_gated;
+        if pinned_total > 0 || skip_counts.ignored > 0 {
+            println!(
+                "\n{} actionable | {} pinned ({} soft / {} blocking / {} gated) | {} ignored",
+                actionable,
+                pinned_total,
+                skip_counts.pinned_soft,
+                skip_counts.pinned_blocked,
+                skip_counts.pinned_gated,
+                skip_counts.ignored
+            );
+        }
 
         if coverage.unsupported > 0 {
             println!(

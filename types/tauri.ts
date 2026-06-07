@@ -863,9 +863,21 @@ export interface BatchItemError {
   suggestion: string | null;
 }
 
+/** Machine-readable skip bucket (mirrors core/batch.rs SkipReason). */
+export type SkipReason =
+  | 'already_installed'
+  | 'already_latest'
+  | 'pinned_soft'
+  | 'pinned_blocked'
+  | 'pinned_gated'
+  | 'ignored'
+  | 'unknown';
+
 export interface BatchItemSkipped {
   name: string;
   reason: string;
+  /** Absent on legacy payloads — treat as 'unknown'. */
+  category?: SkipReason;
 }
 
 // ============================================================================

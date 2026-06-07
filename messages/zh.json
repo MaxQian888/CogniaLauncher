@@ -2328,6 +2328,16 @@
     "updateSuccess": "已将 {name} 更新到 {version}",
     "updateFailed": "更新 {name} 失败：{error}",
     "batchUpdateSuccess": "成功更新 {count} 个包",
+    "batchSummary": {
+      "title": "上次更新结果",
+      "updated": "更新 {count} 个",
+      "pinned": "固定跳过 {count} 个（软 {soft} / 硬 {blocked} / 门控 {gated}）",
+      "ignored": "忽略 {count} 个",
+      "alreadyLatest": "已是最新 {count} 个",
+      "failed": "失败 {count} 个",
+      "skippedOther": "其他跳过 {count} 个",
+      "dismiss": "关闭汇总"
+    },
     "batchUpdateFailed": "{count} 个包更新失败",
     "batchUpdateError": "批量更新失败：{error}",
     "installHistory": "安装历史",
