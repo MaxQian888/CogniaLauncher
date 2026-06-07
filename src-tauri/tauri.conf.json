@@ -600,6 +600,93 @@
             }
           }
         },
+        "pin": {
+          "description": "Three-tier package pins (pinning / blocking / gating)",
+          "subcommands": {
+            "set": {
+              "description": "Create or replace a pin",
+              "args": [
+                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit for any provider)" },
+                { "name": "kind", "long": "kind", "takesValue": true, "description": "pinning (soft, default) | blocking (hard) | gating (range)" },
+                { "name": "pattern", "long": "pattern", "takesValue": true, "description": "Allowed version range for gating pins (e.g. 1.2.*)" },
+                { "name": "note", "long": "note", "takesValue": true, "description": "Optional note" }
+              ]
+            },
+            "remove": {
+              "description": "Remove a pin",
+              "args": [
+                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit to remove for any provider)" }
+              ]
+            },
+            "list": {
+              "description": "List all pins"
+            }
+          }
+        },
+        "ignore": {
+          "description": "Ignored package updates (skip one version or the whole package)",
+          "subcommands": {
+            "add": {
+              "description": "Ignore updates for a package",
+              "args": [
+                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
+                { "name": "version", "long": "version", "takesValue": true, "description": "Specific version to skip (omit to ignore the whole package)" },
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit for any provider)" }
+              ]
+            },
+            "remove": {
+              "description": "Remove ignore entries for a package",
+              "args": [
+                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
+                { "name": "version", "long": "version", "takesValue": true, "description": "Specific entry to remove (omit to remove all for the package)" },
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" }
+              ]
+            },
+            "list": {
+              "description": "List all ignored updates"
+            }
+          }
+        },
+        "options": {
+          "description": "Per-provider / per-package install options",
+          "subcommands": {
+            "get": {
+              "description": "Show effective install options (with layers)",
+              "args": [
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
+                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" }
+              ]
+            },
+            "set": {
+              "description": "Set install options from a JSON payload",
+              "args": [
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
+                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" },
+                { "name": "options", "long": "options", "takesValue": true, "description": "Options JSON, e.g. '{\"scope\":\"user\"}'" }
+              ]
+            },
+            "reset": {
+              "description": "Remove stored install options",
+              "args": [
+                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
+                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" }
+              ]
+            },
+            "list": {
+              "description": "List providers/packages with custom options"
+            }
+          }
+        },
+        "queue": {
+          "description": "Package operation queue (read-only; cancel/retry live in the GUI)",
+          "subcommands": {
+            "list": {
+              "description": "List queued/running/finished operations"
+            }
+          }
+        },
         "profiles": {
           "description": "Manage environment profiles",
           "subcommands": {

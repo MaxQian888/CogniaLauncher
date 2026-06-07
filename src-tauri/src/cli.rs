@@ -56,6 +56,10 @@ const SUBCOMMANDS: &[&str] = &[
     "backup",
     "manifest",
     "profiles",
+    "pin",
+    "ignore",
+    "options",
+    "queue",
     "envvar",
     "log",
     "download",
@@ -72,6 +76,10 @@ fn frozen_requested(flag: bool, ci_env: Option<&str>) -> bool {
 }
 
 const MANIFEST_SUBCOMMANDS: &[&str] = &["dump", "check", "apply", "cleanup", "update", "trust"];
+const PIN_SUBCOMMANDS: &[&str] = &["set", "remove", "list"];
+const IGNORE_SUBCOMMANDS: &[&str] = &["add", "remove", "list"];
+const OPTIONS_SUBCOMMANDS: &[&str] = &["get", "set", "reset", "list"];
+const QUEUE_SUBCOMMANDS: &[&str] = &["list"];
 const ENV_SUBCOMMANDS: &[&str] = &["list", "install", "use", "detect", "remove", "resolve"];
 const CONFIG_SUBCOMMANDS: &[&str] = &["get", "set", "list", "reset", "export", "import"];
 const BACKUP_SUBCOMMANDS: &[&str] = &["list", "create", "restore", "delete"];
@@ -187,6 +195,10 @@ pub fn handle_cli(app: &tauri::AppHandle) -> Option<i32> {
             "backup" => cmd_backup(&ctx, &subcmd.matches, json_mode).await,
             "manifest" => cmd_manifest(&ctx, &subcmd.matches, json_mode).await,
             "profiles" => cmd_profiles(&ctx, &subcmd.matches, json_mode).await,
+            "pin" => cmd_pin(&subcmd.matches, json_mode).await,
+            "ignore" => cmd_ignore(&subcmd.matches, json_mode).await,
+            "options" => cmd_options(&subcmd.matches, json_mode).await,
+            "queue" => cmd_queue(&subcmd.matches, json_mode).await,
             "envvar" => cmd_envvar(&ctx, &subcmd.matches, json_mode).await,
             "log" => cmd_log(&ctx, &subcmd.matches, json_mode).await,
             "download" => cmd_download(&ctx, &subcmd.matches, json_mode).await,
@@ -5560,6 +5572,484 @@ fn manifest_trust_exit(
     Some(EXIT_ERROR)
 }
 
+// ── pin / ignore / options / queue ───────────────────────────────
+//
+// These groups operate on the same file-backed stores the GUI uses
+// (state/pins.json, state/install_options.json, state/operation_queue.json),
+// so CLI and GUI always see identical governance state — zero duplication.
+
+fn parse_pin_kind(value: &str) -> Option<crate::core::package_pins::PinKind> {
+    use crate::core::package_pins::PinKind;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "pinning" | "soft" => Some(PinKind::Pinning),
+        "blocking" | "hard" => Some(PinKind::Blocking),
+        "gating" | "gate" => Some(PinKind::Gating),
+        _ => None,
+    }
+}
+
+async fn cmd_pin(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    use crate::core::package_pins::{
+        gating_pattern_is_valid, PackagePin, PinKind, PinStore,
+    };
+
+    const COMMAND: &str = "pin";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                format!("pin subcommand required ({})", PIN_SUBCOMMANDS.join(", ")),
+            );
+        }
+    };
+    let args = &subcmd.matches.args;
+
+    let mut store = match PinStore::load().await {
+        Ok(store) => store,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+
+    match subcmd.name.as_str() {
+        "list" => {
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&store.pins).unwrap_or_default(),
+                ));
+            } else if store.pins.is_empty() {
+                println!("No pins.");
+            } else {
+                let rows: Vec<Vec<String>> = store
+                    .pins
+                    .iter()
+                    .map(|pin| {
+                        vec![
+                            pin.package.clone(),
+                            if pin.provider.is_empty() {
+                                "(any)".to_string()
+                            } else {
+                                pin.provider.clone()
+                            },
+                            format!("{:?}", pin.kind).to_lowercase(),
+                            pin.gated_version_pattern.clone().unwrap_or_default(),
+                            pin.note.clone().unwrap_or_default(),
+                        ]
+                    })
+                    .collect();
+                print_table(&["PACKAGE", "PROVIDER", "KIND", "PATTERN", "NOTE"], &rows);
+            }
+            EXIT_OK
+        }
+        "set" => {
+            let Some(name) = get_string(args, "name") else {
+                return usage_error(COMMAND, json_mode, "package name required");
+            };
+            let kind = match get_string(args, "kind").as_deref() {
+                None => PinKind::Pinning,
+                Some(raw) => match parse_pin_kind(raw) {
+                    Some(kind) => kind,
+                    None => {
+                        return usage_error(
+                            COMMAND,
+                            json_mode,
+                            format!("invalid pin kind '{}' (pinning | blocking | gating)", raw),
+                        );
+                    }
+                },
+            };
+            let pattern = get_string(args, "pattern");
+            if kind == PinKind::Gating {
+                match pattern.as_deref() {
+                    Some(pattern) if gating_pattern_is_valid(pattern) => {}
+                    Some(pattern) => {
+                        return usage_error(
+                            COMMAND,
+                            json_mode,
+                            format!("invalid gating pattern '{}' (e.g. 1.2.*)", pattern),
+                        );
+                    }
+                    None => {
+                        return usage_error(
+                            COMMAND,
+                            json_mode,
+                            "gating pins require --pattern (e.g. 1.2.*)",
+                        );
+                    }
+                }
+            }
+
+            store.set_pin(PackagePin {
+                provider: get_string(args, "provider").unwrap_or_default(),
+                package: name.clone(),
+                kind,
+                gated_version_pattern: if kind == PinKind::Gating { pattern } else { None },
+                created_at: chrono::Utc::now().to_rfc3339(),
+                note: get_string(args, "note"),
+            });
+            if let Err(err) = store.save().await {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "package": name, "kind": format!("{:?}", kind).to_lowercase() }),
+                ));
+            } else {
+                println!("Pinned {} ({:?})", name, kind);
+            }
+            EXIT_OK
+        }
+        "remove" => {
+            let Some(name) = get_string(args, "name") else {
+                return usage_error(COMMAND, json_mode, "package name required");
+            };
+            let provider = get_string(args, "provider").unwrap_or_default();
+            let removed = store.remove_pin(&provider, &name);
+            if removed {
+                if let Err(err) = store.save().await {
+                    return runtime_error(COMMAND, json_mode, err.to_string());
+                }
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "package": name, "removed": removed }),
+                ));
+            } else if removed {
+                println!("Unpinned {}", name);
+            } else {
+                println!("No pin found for {}", name);
+            }
+            EXIT_OK
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!("Unknown pin subcommand: {}", other),
+        ),
+    }
+}
+
+async fn cmd_ignore(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    use crate::core::package_pins::PinStore;
+
+    const COMMAND: &str = "ignore";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                format!(
+                    "ignore subcommand required ({})",
+                    IGNORE_SUBCOMMANDS.join(", ")
+                ),
+            );
+        }
+    };
+    let args = &subcmd.matches.args;
+
+    let mut store = match PinStore::load().await {
+        Ok(store) => store,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+
+    match subcmd.name.as_str() {
+        "list" => {
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&store.ignored).unwrap_or_default(),
+                ));
+            } else if store.ignored.is_empty() {
+                println!("No ignored updates.");
+            } else {
+                let rows: Vec<Vec<String>> = store
+                    .ignored
+                    .iter()
+                    .map(|entry| {
+                        vec![
+                            entry.package.clone(),
+                            if entry.provider.is_empty() {
+                                "(any)".to_string()
+                            } else {
+                                entry.provider.clone()
+                            },
+                            entry.ignored_version.clone(),
+                        ]
+                    })
+                    .collect();
+                print_table(&["PACKAGE", "PROVIDER", "VERSION"], &rows);
+            }
+            EXIT_OK
+        }
+        "add" => {
+            let Some(name) = get_string(args, "name") else {
+                return usage_error(COMMAND, json_mode, "package name required");
+            };
+            // No --version = ignore the whole package ("*", UniGetUI model).
+            let version = get_string(args, "version").unwrap_or_else(|| "*".to_string());
+            let provider = get_string(args, "provider").unwrap_or_default();
+            store.add_ignored(&provider, &name, &version);
+            if let Err(err) = store.save().await {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "package": name, "ignored_version": version }),
+                ));
+            } else {
+                println!("Ignoring {} (version {})", name, version);
+            }
+            EXIT_OK
+        }
+        "remove" => {
+            let Some(name) = get_string(args, "name") else {
+                return usage_error(COMMAND, json_mode, "package name required");
+            };
+            let provider = get_string(args, "provider").unwrap_or_default();
+            let version = get_string(args, "version");
+            let removed = store.remove_ignored(&provider, &name, version.as_deref());
+            if removed {
+                if let Err(err) = store.save().await {
+                    return runtime_error(COMMAND, json_mode, err.to_string());
+                }
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "package": name, "removed": removed }),
+                ));
+            } else if removed {
+                println!("Unignored {}", name);
+            } else {
+                println!("No ignore entry found for {}", name);
+            }
+            EXIT_OK
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!("Unknown ignore subcommand: {}", other),
+        ),
+    }
+}
+
+async fn cmd_options(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    use crate::core::install_options::{InstallOptionsStore, PackageInstallOptions};
+
+    const COMMAND: &str = "options";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                format!(
+                    "options subcommand required ({})",
+                    OPTIONS_SUBCOMMANDS.join(", ")
+                ),
+            );
+        }
+    };
+    let args = &subcmd.matches.args;
+
+    let mut store = match InstallOptionsStore::load().await {
+        Ok(store) => store,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+
+    match subcmd.name.as_str() {
+        "list" => {
+            let providers: Vec<&String> = store.provider_defaults.keys().collect();
+            let packages: Vec<&String> = store.package_overrides.keys().collect();
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({ "provider_defaults": providers, "package_overrides": packages }),
+                ));
+            } else if providers.is_empty() && packages.is_empty() {
+                println!("No install options configured.");
+            } else {
+                for provider in providers {
+                    println!("provider: {}", provider);
+                }
+                for package in packages {
+                    println!("package:  {}", package);
+                }
+            }
+            EXIT_OK
+        }
+        "get" => {
+            let Some(provider) = get_string(args, "provider") else {
+                return usage_error(COMMAND, json_mode, "--provider required");
+            };
+            let package = get_string(args, "package");
+            let (effective, provider_layer, package_layer) = match package.as_deref() {
+                Some(package) => (
+                    store.effective(&provider, package),
+                    store.get_provider_defaults(&provider).cloned(),
+                    store.get_package_override(&provider, package).cloned(),
+                ),
+                None => (
+                    store
+                        .get_provider_defaults(&provider)
+                        .cloned()
+                        .unwrap_or_default(),
+                    store.get_provider_defaults(&provider).cloned(),
+                    None,
+                ),
+            };
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    json!({
+                        "effective": effective,
+                        "provider_defaults": provider_layer,
+                        "package_override": package_layer,
+                    }),
+                ));
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&effective).unwrap_or_default()
+                );
+            }
+            EXIT_OK
+        }
+        "set" => {
+            let Some(provider) = get_string(args, "provider") else {
+                return usage_error(COMMAND, json_mode, "--provider required");
+            };
+            let Some(raw) = get_string(args, "options") else {
+                return usage_error(
+                    COMMAND,
+                    json_mode,
+                    "--options required (JSON, e.g. '{\"scope\":\"user\"}')",
+                );
+            };
+            let options: PackageInstallOptions = match serde_json::from_str(&raw) {
+                Ok(options) => options,
+                Err(err) => {
+                    return usage_error(
+                        COMMAND,
+                        json_mode,
+                        format!("invalid options JSON: {}", err),
+                    );
+                }
+            };
+            match get_string(args, "package") {
+                Some(package) => store.set_package_override(&provider, &package, options),
+                None => store.set_provider_defaults(&provider, options),
+            }
+            if let Err(err) = store.save().await {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(COMMAND, json!({ "saved": true })));
+            } else {
+                println!("Install options saved.");
+            }
+            EXIT_OK
+        }
+        "reset" => {
+            let Some(provider) = get_string(args, "provider") else {
+                return usage_error(COMMAND, json_mode, "--provider required");
+            };
+            // Setting empty options removes the entry (store semantics).
+            match get_string(args, "package") {
+                Some(package) => {
+                    store.set_package_override(&provider, &package, PackageInstallOptions::default())
+                }
+                None => store.set_provider_defaults(&provider, PackageInstallOptions::default()),
+            }
+            if let Err(err) = store.save().await {
+                return runtime_error(COMMAND, json_mode, err.to_string());
+            }
+            if json_mode {
+                print_json(&cli_success_envelope(COMMAND, json!({ "reset": true })));
+            } else {
+                println!("Install options reset.");
+            }
+            EXIT_OK
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!("Unknown options subcommand: {}", other),
+        ),
+    }
+}
+
+async fn cmd_queue(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    use crate::core::operation_queue::OperationQueueSnapshot;
+
+    const COMMAND: &str = "queue";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                format!(
+                    "queue subcommand required ({}); cancel/retry need the running app (GUI operation center)",
+                    QUEUE_SUBCOMMANDS.join(", ")
+                ),
+            );
+        }
+    };
+
+    match subcmd.name.as_str() {
+        "list" => {
+            // Read-only: the queue file is the same one the GUI persists.
+            // The CLI runs in its own process (single-instance bypass), so it
+            // CANNOT control operations — cancel/retry live in the GUI.
+            let snapshot = match OperationQueueSnapshot::load().await {
+                Ok(snapshot) => snapshot,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&snapshot.operations).unwrap_or_default(),
+                ));
+            } else if snapshot.operations.is_empty() {
+                println!("Operation queue is empty.");
+            } else {
+                let rows: Vec<Vec<String>> = snapshot
+                    .operations
+                    .iter()
+                    .map(|op| {
+                        vec![
+                            op.id.clone(),
+                            format!("{:?}", op.kind).to_lowercase(),
+                            op.package.clone(),
+                            format!("{:?}", op.status).to_lowercase(),
+                            op.updated_at.clone(),
+                        ]
+                    })
+                    .collect();
+                print_table(&["ID", "KIND", "PACKAGE", "STATUS", "UPDATED"], &rows);
+                println!(
+                    "\nNote: cancel/retry require the running app — use the GUI operation center."
+                );
+            }
+            EXIT_OK
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!(
+                "Unknown queue subcommand: {} (cancel/retry require the running app)",
+                other
+            ),
+        ),
+    }
+}
+
 // ── Tests ────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -5599,7 +6089,12 @@ mod tests {
             "doctor",
             "providers",
             "backup",
+            "manifest",
             "profiles",
+            "pin",
+            "ignore",
+            "options",
+            "queue",
             "envvar",
             "log",
             "download",
@@ -5612,7 +6107,7 @@ mod tests {
 
     #[test]
     fn test_subcommands_count() {
-        assert_eq!(SUBCOMMANDS.len(), 18);
+        assert_eq!(SUBCOMMANDS.len(), 22);
     }
 
     #[test]
@@ -5963,6 +6458,23 @@ mod tests {
         let mut runtime_log: Vec<String> = LOG_SUBCOMMANDS.iter().map(|s| s.to_string()).collect();
         runtime_log.sort();
         assert_eq!(declared_log, runtime_log, "log subcommands drift");
+
+        for (group, runtime) in [
+            ("manifest", MANIFEST_SUBCOMMANDS),
+            ("pin", PIN_SUBCOMMANDS),
+            ("ignore", IGNORE_SUBCOMMANDS),
+            ("options", OPTIONS_SUBCOMMANDS),
+            ("queue", QUEUE_SUBCOMMANDS),
+        ] {
+            let declared_obj = subcommands_obj[group]["subcommands"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{}.subcommands object", group));
+            let mut declared: Vec<String> = declared_obj.keys().cloned().collect();
+            declared.sort();
+            let mut expected: Vec<String> = runtime.iter().map(|s| s.to_string()).collect();
+            expected.sort();
+            assert_eq!(declared, expected, "{} subcommands drift", group);
+        }
 
         let download_subcommands = subcommands_obj["download"]["subcommands"]
             .as_object()
