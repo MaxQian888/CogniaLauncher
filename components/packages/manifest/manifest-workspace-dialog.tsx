@@ -72,6 +72,7 @@ export function ManifestWorkspaceDialog({
     paths,
     checkReport,
     lockfile,
+    profiles,
     busy,
     changeScope,
     refreshPaths,
@@ -87,6 +88,8 @@ export function ManifestWorkspaceDialog({
   const [includeVersions, setIncludeVersions] = useState(true);
   const [mergeDump, setMergeDump] = useState(false);
   const [respectLock, setRespectLock] = useState(true);
+  /** Selected manifest profile overlay ("" = none). */
+  const [profile, setProfile] = useState("");
   const [applyReport, setApplyReport] = useState<ManifestApplyReport | null>(null);
   const [cleanupReport, setCleanupReport] = useState<ManifestCleanupReport | null>(null);
 
@@ -102,10 +105,13 @@ export function ManifestWorkspaceDialog({
         kind === "project"
           ? { kind: "project", dir: projectDir || "." }
           : { kind: "global" };
+      setProfile("");
       await changeScope(next);
     },
     [changeScope, projectDir],
   );
+
+  const effectiveProfile = profile || undefined;
 
   const handleDump = async () => {
     const manifest = await dump({
@@ -122,7 +128,11 @@ export function ManifestWorkspaceDialog({
   };
 
   const handleApply = async (dryRun: boolean) => {
-    const report = await apply({ update: !respectLock, dry_run: dryRun });
+    const report = await apply({
+      update: !respectLock,
+      dry_run: dryRun,
+      profile: effectiveProfile,
+    });
     if (report) {
       setApplyReport(report);
       if (!report.dry_run) {
@@ -136,7 +146,7 @@ export function ManifestWorkspaceDialog({
   };
 
   const handleCleanup = async (force: boolean) => {
-    const report = await cleanup({ force });
+    const report = await cleanup({ force, profile: effectiveProfile });
     if (report) {
       setCleanupReport(report);
       if (!report.dry_run) {
@@ -208,6 +218,31 @@ export function ManifestWorkspaceDialog({
                 placeholder={t("packages.manifest.projectDirPlaceholder")}
                 className="flex-1"
               />
+            )}
+            {profiles.length > 0 && (
+              <Select
+                value={profile || "__none__"}
+                onValueChange={(value) =>
+                  setProfile(value === "__none__" ? "" : value)
+                }
+              >
+                <SelectTrigger
+                  className="w-36"
+                  data-testid="manifest-profile-select"
+                >
+                  <SelectValue placeholder={t("packages.manifest.profileNone")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    {t("packages.manifest.profileNone")}
+                  </SelectItem>
+                  {profiles.map((name) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </div>
           {paths && (
@@ -287,7 +322,7 @@ export function ManifestWorkspaceDialog({
               </p>
               <Button
                 size="sm"
-                onClick={() => void check()}
+                onClick={() => void check(effectiveProfile)}
                 disabled={busy || !paths?.manifest_exists}
                 data-testid="manifest-check"
               >
@@ -423,6 +458,13 @@ export function ManifestWorkspaceDialog({
                 {applyReport.environment_errors.length > 0 && (
                   <p className="mt-1 text-xs text-destructive">
                     {applyReport.environment_errors.join("; ")}
+                  </p>
+                )}
+                {(applyReport.environments_skipped?.length ?? 0) > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("packages.manifest.environmentsSkipped", {
+                      list: applyReport.environments_skipped.join(", "),
+                    })}
                   </p>
                 )}
               </div>

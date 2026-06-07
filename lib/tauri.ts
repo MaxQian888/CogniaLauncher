@@ -1814,6 +1814,9 @@ export const manifestUpdate = (
     bump,
     packages,
   });
+export const manifestListProfiles = (
+  scope: import("@/types/manifest").ManifestScope,
+) => invoke<string[]>("manifest_list_profiles", { scope });
 export const manifestLockRead = (scope: import("@/types/manifest").ManifestScope) =>
   invoke<import("@/types/manifest").LockfileDocument | null>(
     "manifest_lock_read",

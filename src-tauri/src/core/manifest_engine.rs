@@ -185,6 +185,9 @@ pub struct ApplyReport {
     /// Environment versions applied (env_type -> version).
     pub environments_applied: Vec<String>,
     pub environment_errors: Vec<String>,
+    /// Environments declared only for other platforms (info-level, never
+    /// silently dropped).
+    pub environments_skipped: Vec<String>,
     pub lock_written: bool,
     pub dry_run: bool,
 }
@@ -572,12 +575,16 @@ impl ManifestEngine {
         }
 
         // Environments delegate to the EnvironmentManager (never reimplement
-        // version switching here).
+        // version switching here). The effective map merges the base layer,
+        // the current platform's overlay, and the selected profile.
+        let effective_environments =
+            manifest.get_effective_environments(&platform, options.profile.as_deref());
+        let environments_skipped = manifest.platform_skipped_environments(&platform);
         let mut environments_applied = Vec::new();
         let mut environment_errors = Vec::new();
-        if !options.dry_run && !manifest.environments.is_empty() {
+        if !options.dry_run && !effective_environments.is_empty() {
             let env_manager = EnvironmentManager::new(self.registry.clone());
-            for (env_type, spec) in &manifest.environments {
+            for (env_type, spec) in &effective_environments {
                 let result = async {
                     env_manager
                         .install_version(env_type, &spec.version, spec.provider.as_deref())
@@ -602,6 +609,7 @@ impl ManifestEngine {
                 result: None,
                 environments_applied,
                 environment_errors,
+                environments_skipped,
                 lock_written: false,
                 dry_run: options.dry_run,
             });
@@ -637,6 +645,7 @@ impl ManifestEngine {
             result: Some(result),
             environments_applied,
             environment_errors,
+            environments_skipped,
             lock_written: true,
             dry_run: false,
         })
@@ -757,6 +766,7 @@ impl ManifestEngine {
                 result: None,
                 environments_applied: Vec::new(),
                 environment_errors: Vec::new(),
+                environments_skipped: Vec::new(),
                 lock_written: false,
                 dry_run: false,
             });
@@ -796,6 +806,7 @@ impl ManifestEngine {
             result: Some(result),
             environments_applied: Vec::new(),
             environment_errors: Vec::new(),
+            environments_skipped: Vec::new(),
             lock_written: true,
             dry_run: false,
         })

@@ -5144,7 +5144,7 @@ async fn cmd_manifest(
                     &mut lock,
                     ApplyOptions {
                         update: get_flag(args, "update"),
-                        profile: None,
+                        profile: get_string(args, "profile"),
                         dry_run: get_flag(args, "dry-run"),
                     },
                 )
@@ -5207,7 +5207,7 @@ async fn cmd_manifest(
                     &manifest,
                     CleanupOptions {
                         force: get_flag(args, "force"),
-                        profile: None,
+                        profile: get_string(args, "profile"),
                     },
                 )
                 .await
@@ -5361,7 +5361,7 @@ mod tests {
 
     #[test]
     fn test_subcommands_count() {
-        assert_eq!(SUBCOMMANDS.len(), 17);
+        assert_eq!(SUBCOMMANDS.len(), 18);
     }
 
     #[test]

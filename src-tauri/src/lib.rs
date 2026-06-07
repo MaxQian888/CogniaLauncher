@@ -944,6 +944,7 @@ pub fn run() {
             commands::manifest::manifest_apply,
             commands::manifest::manifest_cleanup,
             commands::manifest::manifest_update,
+            commands::manifest::manifest_list_profiles,
             commands::manifest::manifest_lock_read,
             commands::manifest::manifest_export_classic,
             commands::manifest::manifest_import_classic,

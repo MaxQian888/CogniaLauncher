@@ -130,6 +130,8 @@ export interface ManifestApplyReport {
   result: import('./tauri').BatchResult | null;
   environments_applied: string[];
   environment_errors: string[];
+  /** Environments declared only for other platforms (info-level). */
+  environments_skipped: string[];
   lock_written: boolean;
   dry_run: boolean;
 }

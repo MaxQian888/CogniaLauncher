@@ -28,20 +28,37 @@ export function useManifest(initialScope?: ManifestScope) {
   const [paths, setPaths] = useState<ManifestPaths | null>(null);
   const [checkReport, setCheckReport] = useState<ManifestCheckReport | null>(null);
   const [lockfile, setLockfile] = useState<LockfileDocument | null>(null);
+  const [profiles, setProfiles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+
+  const refreshProfiles = useCallback(
+    async (target?: ManifestScope): Promise<string[]> => {
+      try {
+        const names = await tauri.manifestListProfiles(target ?? scope);
+        setProfiles(names);
+        return names;
+      } catch {
+        // Profile listing is best-effort decoration; never toast.
+        setProfiles([]);
+        return [];
+      }
+    },
+    [scope],
+  );
 
   const refreshPaths = useCallback(
     async (target?: ManifestScope): Promise<ManifestPaths | null> => {
       try {
         const resolved = await tauri.manifestPaths(target ?? scope);
         setPaths(resolved);
+        void refreshProfiles(target);
         return resolved;
       } catch (error) {
         toast.error(formatError(error));
         return null;
       }
     },
-    [scope],
+    [scope, refreshProfiles],
   );
 
   const changeScope = useCallback(
@@ -49,6 +66,7 @@ export function useManifest(initialScope?: ManifestScope) {
       setScope(next);
       setCheckReport(null);
       setLockfile(null);
+      setProfiles([]);
       await refreshPaths(next);
     },
     [refreshPaths],
@@ -152,9 +170,11 @@ export function useManifest(initialScope?: ManifestScope) {
     paths,
     checkReport,
     lockfile,
+    profiles,
     busy,
     changeScope,
     refreshPaths,
+    refreshProfiles,
     dump,
     check,
     apply,

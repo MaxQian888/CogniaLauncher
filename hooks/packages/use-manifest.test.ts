@@ -8,6 +8,7 @@ const mockManifestApply = jest.fn();
 const mockManifestCleanup = jest.fn();
 const mockManifestUpdate = jest.fn();
 const mockManifestLockRead = jest.fn();
+const mockManifestListProfiles = jest.fn();
 
 jest.mock('@/lib/tauri', () => ({
   manifestPaths: (...args: unknown[]) => mockManifestPaths(...args),
@@ -17,6 +18,7 @@ jest.mock('@/lib/tauri', () => ({
   manifestCleanup: (...args: unknown[]) => mockManifestCleanup(...args),
   manifestUpdate: (...args: unknown[]) => mockManifestUpdate(...args),
   manifestLockRead: (...args: unknown[]) => mockManifestLockRead(...args),
+  manifestListProfiles: (...args: unknown[]) => mockManifestListProfiles(...args),
 }));
 
 jest.mock('sonner', () => ({
@@ -34,6 +36,7 @@ describe('useManifest', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockManifestPaths.mockResolvedValue(samplePaths);
+    mockManifestListProfiles.mockResolvedValue([]);
   });
 
   it('defaults to the global scope and resolves paths', async () => {
@@ -119,6 +122,24 @@ describe('useManifest', () => {
     await act(async () => {
       expect(await result.current.apply()).toBeNull();
     });
+  });
+
+  it('refreshPaths populates the profile list (best-effort)', async () => {
+    mockManifestListProfiles.mockResolvedValue(['ci', 'dev']);
+
+    const { result } = renderHook(() => useManifest());
+    await act(async () => {
+      await result.current.refreshPaths();
+    });
+    expect(mockManifestListProfiles).toHaveBeenCalledWith({ kind: 'global' });
+    expect(result.current.profiles).toEqual(['ci', 'dev']);
+
+    // Listing failures degrade silently to an empty list (no toast).
+    mockManifestListProfiles.mockRejectedValue(new Error('nope'));
+    await act(async () => {
+      await result.current.refreshProfiles();
+    });
+    expect(result.current.profiles).toEqual([]);
   });
 
   it('readLock stores the lockfile document', async () => {

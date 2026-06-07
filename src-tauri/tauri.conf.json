@@ -530,6 +530,12 @@
                   "name": "dry-run",
                   "long": "dry-run",
                   "description": "Plan without executing"
+                },
+                {
+                  "name": "profile",
+                  "long": "profile",
+                  "takesValue": true,
+                  "description": "Manifest profile overlay"
                 }
               ]
             },
@@ -546,6 +552,12 @@
                   "name": "force",
                   "long": "force",
                   "description": "Actually uninstall (default is a dry-run listing)"
+                },
+                {
+                  "name": "profile",
+                  "long": "profile",
+                  "takesValue": true,
+                  "description": "Manifest profile overlay"
                 }
               ]
             },

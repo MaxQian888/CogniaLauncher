@@ -291,6 +291,95 @@ packages = ["lint-tool"]
 }
 
 #[test]
+fn test_get_effective_environments_merges_platform_and_profile() {
+    let toml_src = r#"
+[environments]
+node = "20.0.0"
+python = "3.11"
+
+[platforms.linux.environments]
+python = "3.12"
+go = "1.22"
+
+[profiles.ci.environments]
+node = "22.0.0"
+rust = "1.78"
+"#;
+    let m: Manifest = toml::from_str(toml_src).unwrap();
+
+    // Base only (no overlay matches).
+    let base = m.get_effective_environments("windows", None);
+    assert_eq!(base.len(), 2);
+    assert_eq!(base.get("node").map(|s| s.version.as_str()), Some("20.0.0"));
+
+    // Platform overlay overrides python, adds go.
+    let linux = m.get_effective_environments("linux", None);
+    assert_eq!(linux.len(), 3);
+    assert_eq!(linux.get("python").map(|s| s.version.as_str()), Some("3.12"));
+    assert_eq!(linux.get("go").map(|s| s.version.as_str()), Some("1.22"));
+
+    // Profile overlay wins over base AND platform (last layer).
+    let linux_ci = m.get_effective_environments("linux", Some("ci"));
+    assert_eq!(linux_ci.len(), 4);
+    assert_eq!(
+        linux_ci.get("node").map(|s| s.version.as_str()),
+        Some("22.0.0")
+    );
+    assert_eq!(
+        linux_ci.get("rust").map(|s| s.version.as_str()),
+        Some("1.78")
+    );
+
+    // Unknown profile falls back gracefully.
+    let unknown = m.get_effective_environments("linux", Some("nonexistent"));
+    assert_eq!(unknown.len(), 3);
+}
+
+#[test]
+fn test_platform_skipped_environments_reports_other_overlays() {
+    let toml_src = r#"
+[environments]
+node = "20.0.0"
+
+[platforms.linux.environments]
+go = "1.22"
+
+[platforms.windows.environments]
+dotnet = "8.0"
+"#;
+    let m: Manifest = toml::from_str(toml_src).unwrap();
+
+    let skipped_on_linux = m.platform_skipped_environments("linux");
+    assert_eq!(skipped_on_linux, vec!["dotnet@8.0 (windows only)"]);
+
+    let skipped_on_windows = m.platform_skipped_environments("windows");
+    assert_eq!(skipped_on_windows, vec!["go@1.22 (linux only)"]);
+
+    // An env present in both the current overlay and another is not skipped.
+    let toml_src_shared = r#"
+[platforms.linux.environments]
+go = "1.22"
+
+[platforms.windows.environments]
+go = "1.22"
+"#;
+    let shared: Manifest = toml::from_str(toml_src_shared).unwrap();
+    assert!(shared.platform_skipped_environments("linux").is_empty());
+}
+
+#[test]
+fn test_profile_environments_parse_and_default_empty() {
+    let toml_src = r#"
+[profiles.dev]
+packages = ["debug-tool"]
+"#;
+    let m: Manifest = toml::from_str(toml_src).unwrap();
+    let dev = m.profiles.get("dev").unwrap();
+    assert!(dev.environments.is_empty());
+    assert_eq!(dev.packages.len(), 1);
+}
+
+#[test]
 fn test_package_dep_methods() {
     let simple = PackageDep::Simple("git".to_string());
     assert_eq!(simple.name(), "git");

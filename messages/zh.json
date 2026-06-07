@@ -2304,7 +2304,9 @@
       "lockRead": "重新加载",
       "lockGenerated": "由 {by} 生成于 {at}",
       "lockEmpty": "暂无锁文件 —— 应用清单后将自动创建。",
-      "noChecksum": "无校验和"
+      "noChecksum": "无校验和",
+      "profileNone": "无 profile",
+      "environmentsSkipped": "已跳过（其他平台专用）：{list}"
     },
     "availableVersion": "可用版本",
     "unpin": "取消固定",

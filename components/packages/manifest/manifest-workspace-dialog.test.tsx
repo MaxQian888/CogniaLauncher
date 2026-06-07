@@ -9,6 +9,7 @@ const mockManifestApply = jest.fn();
 const mockManifestCleanup = jest.fn();
 const mockManifestUpdate = jest.fn();
 const mockManifestLockRead = jest.fn();
+const mockManifestListProfiles = jest.fn();
 
 jest.mock("@/lib/tauri", () => ({
   manifestPaths: (...args: unknown[]) => mockManifestPaths(...args),
@@ -18,6 +19,7 @@ jest.mock("@/lib/tauri", () => ({
   manifestCleanup: (...args: unknown[]) => mockManifestCleanup(...args),
   manifestUpdate: (...args: unknown[]) => mockManifestUpdate(...args),
   manifestLockRead: (...args: unknown[]) => mockManifestLockRead(...args),
+  manifestListProfiles: (...args: unknown[]) => mockManifestListProfiles(...args),
 }));
 
 jest.mock("@/components/providers/locale-provider", () => ({
@@ -42,6 +44,7 @@ describe("ManifestWorkspaceDialog", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockManifestPaths.mockResolvedValue(samplePaths);
+    mockManifestListProfiles.mockResolvedValue([]);
   });
 
   it("opens from the trigger and resolves scope paths", async () => {
@@ -132,6 +135,29 @@ describe("ManifestWorkspaceDialog", () => {
       { kind: "global" },
       { force: false },
     );
+  });
+
+  it("shows the profile selector only when the manifest declares profiles", async () => {
+    const user = userEvent.setup();
+
+    // No profiles -> no selector.
+    const { unmount } = render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-workspace-dialog")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("manifest-profile-select"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Declared profiles -> selector appears.
+    mockManifestListProfiles.mockResolvedValue(["ci", "dev"]);
+    render(<ManifestWorkspaceDialog />);
+    await user.click(screen.getByTestId("manifest-workspace-trigger"));
+    await waitFor(() => {
+      expect(screen.getByTestId("manifest-profile-select")).toBeInTheDocument();
+    });
   });
 
   it("renders lock entries with checksum provenance badges", async () => {

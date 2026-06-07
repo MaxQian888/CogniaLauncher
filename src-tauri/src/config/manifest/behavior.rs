@@ -1,6 +1,7 @@
 use super::types::*;
 use crate::error::{CogniaError, CogniaResult};
 use crate::platform::fs;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 impl Manifest {
@@ -66,6 +67,55 @@ impl Manifest {
         }
 
         packages
+    }
+
+    /// Effective environments: base layer, overridden by the current
+    /// platform's overlay, overridden by the selected profile (same key →
+    /// later layer wins).
+    pub fn get_effective_environments(
+        &self,
+        platform: &str,
+        profile: Option<&str>,
+    ) -> HashMap<String, EnvironmentSpec> {
+        let mut environments = self.environments.clone();
+
+        if let Some(platform_override) = self.platforms.get(platform) {
+            environments.extend(platform_override.environments.clone());
+        }
+
+        if let Some(profile_name) = profile {
+            if let Some(profile_config) = self.profiles.get(profile_name) {
+                environments.extend(profile_config.environments.clone());
+            }
+        }
+
+        environments
+    }
+
+    /// Environments declared only in other platforms' overlays — reported as
+    /// skipped (info-level) instead of silently dropped at apply time.
+    pub fn platform_skipped_environments(&self, platform: &str) -> Vec<String> {
+        let effective_keys: std::collections::HashSet<String> = self
+            .get_effective_environments(platform, None)
+            .into_keys()
+            .collect();
+
+        let mut skipped = Vec::new();
+        for (overlay_platform, overlay) in &self.platforms {
+            if overlay_platform == platform {
+                continue;
+            }
+            for (env_type, spec) in &overlay.environments {
+                if !effective_keys.contains(env_type) {
+                    skipped.push(format!(
+                        "{}@{} ({} only)",
+                        env_type, spec.version, overlay_platform
+                    ));
+                }
+            }
+        }
+        skipped.sort();
+        skipped
     }
 }
 

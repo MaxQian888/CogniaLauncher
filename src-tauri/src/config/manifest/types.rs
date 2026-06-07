@@ -187,6 +187,8 @@ pub struct PlatformOverride {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProfileConfig {
     #[serde(default)]
+    pub environments: HashMap<String, EnvironmentSpec>,
+    #[serde(default)]
     pub packages: Vec<PackageDep>,
 }
 

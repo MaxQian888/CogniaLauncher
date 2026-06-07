@@ -355,6 +355,25 @@ pub async fn manifest_update(
     Ok(report)
 }
 
+/// List the profile names declared in the manifest (for the GUI selector).
+#[tauri::command]
+pub async fn manifest_list_profiles(
+    scope: ManifestScope,
+    settings: State<'_, SharedSettings>,
+) -> Result<Vec<String>, String> {
+    let settings = settings.read().await;
+    let paths = resolve_scope(&scope, &settings)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !paths.manifest_exists {
+        return Ok(Vec::new());
+    }
+    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let mut profiles: Vec<String> = manifest.profiles.keys().cloned().collect();
+    profiles.sort();
+    Ok(profiles)
+}
+
 /// Read the lockfile for a scope (None when absent).
 #[tauri::command]
 pub async fn manifest_lock_read(
