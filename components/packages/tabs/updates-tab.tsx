@@ -26,39 +26,11 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import type {
-  IgnoredUpdate,
   PackagePin,
-  UpdateInfo,
-  UpdateCheckProgress,
   UpdateCheckError,
-  UpdateCheckCoverage,
   UpdateCheckProviderOutcome,
 } from '@/lib/tauri';
-
-export interface UpdatesTabProps {
-  availableUpdates: UpdateInfo[];
-  pinnedUpdates: UpdateInfo[];
-  totalUpdates: number;
-  isCheckingUpdates: boolean;
-  updateCheckProgress: UpdateCheckProgress | null;
-  updateCheckErrors: UpdateCheckError[];
-  updateCheckCoverage: UpdateCheckCoverage | null;
-  updateCheckProviderOutcomes: UpdateCheckProviderOutcome[] | null;
-  lastUpdateCheck: number | null;
-  installedPackagesCount: number;
-  onCheckUpdates: () => void;
-  onUpdatePackage: (name: string, version: string, provider?: string) => void;
-  onUpdateAll: () => void;
-  onPinPackage: (name: string, version?: string, provider?: string) => void;
-  onUnpinPackage: (name: string, provider?: string) => void;
-  /** Tiered pins for kind badges in the pinned section. */
-  pins?: PackagePin[];
-  /** Ignored-updates entries for the managed list. */
-  ignoredUpdates?: IgnoredUpdate[];
-  /** Ignore one version ("x.y.z") or the whole package ("*"). */
-  onIgnoreUpdate?: (name: string, ignoredVersion: string, provider?: string) => void;
-  onUnignoreUpdate?: (name: string, ignoredVersion?: string) => void;
-}
+import type { UpdatesTabProps } from '@/types/packages';
 
 function findPinFor(
   pins: PackagePin[] | undefined,

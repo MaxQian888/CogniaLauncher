@@ -1,5 +1,5 @@
-import { renderHook, act } from '@testing-library/react';
-import { usePackageUpdates } from './use-package-updates';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { usePackageUpdates, useUpdateCheck } from './use-package-updates';
 import type { UpdateCheckSummary } from '@/types/tauri';
 
 const mockIsTauri = jest.fn();
@@ -14,14 +14,10 @@ const mockSetUpdateCheckProviderOutcomes = jest.fn();
 const mockSetUpdateCheckCoverage = jest.fn();
 const mockSetLastUpdateCheck = jest.fn();
 
-jest.mock('@/lib/tauri', () => ({
-  isTauri: () => mockIsTauri(),
-  listenUpdateCheckProgress: (...args: unknown[]) => mockListenUpdateCheckProgress(...args),
-  checkUpdates: (...args: unknown[]) => mockCheckUpdates(...args),
-}));
+let mockStoreState: Record<string, unknown>;
 
-jest.mock('@/lib/stores/packages', () => ({
-  usePackageStore: (selector: (state: Record<string, unknown>) => unknown) => selector({
+function baseStoreState(): Record<string, unknown> {
+  return {
     setAvailableUpdates: mockSetAvailableUpdates,
     setIsCheckingUpdates: mockSetIsCheckingUpdates,
     setUpdateCheckProgress: mockSetUpdateCheckProgress,
@@ -29,12 +25,28 @@ jest.mock('@/lib/stores/packages', () => ({
     setUpdateCheckProviderOutcomes: mockSetUpdateCheckProviderOutcomes,
     setUpdateCheckCoverage: mockSetUpdateCheckCoverage,
     setLastUpdateCheck: mockSetLastUpdateCheck,
-  }),
+    availableUpdates: [],
+    isCheckingUpdates: false,
+    updateCheckProgress: null,
+    lastUpdateCheck: null,
+  };
+}
+
+jest.mock('@/lib/tauri', () => ({
+  isTauri: () => mockIsTauri(),
+  listenUpdateCheckProgress: (...args: unknown[]) => mockListenUpdateCheckProgress(...args),
+  checkUpdates: (...args: unknown[]) => mockCheckUpdates(...args),
+}));
+
+jest.mock('@/lib/stores/packages', () => ({
+  usePackageStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    selector(mockStoreState),
 }));
 
 describe('usePackageUpdates', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStoreState = baseStoreState();
     mockIsTauri.mockReturnValue(true);
     mockListenUpdateCheckProgress.mockResolvedValue(jest.fn());
     mockCheckUpdates.mockResolvedValue({
@@ -240,5 +252,76 @@ describe('usePackageUpdates', () => {
       unsupported: 1,
       error: 1,
     });
+  });
+});
+
+describe('useUpdateCheck', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStoreState = baseStoreState();
+    mockStoreState.lastUpdateCheck = Date.now();
+    mockIsTauri.mockReturnValue(true);
+    mockListenUpdateCheckProgress.mockResolvedValue(jest.fn());
+    mockCheckUpdates.mockResolvedValue({
+      updates: [],
+      total_checked: 0,
+      total_providers: 0,
+      errors: [],
+      provider_outcomes: [],
+      coverage: { supported: 0, partial: 0, unsupported: 0, error: 0 },
+    });
+  });
+
+  it('exposes state from package store', () => {
+    mockStoreState.availableUpdates = [
+      { name: 'typescript', provider: 'npm', current_version: '5.0.0', latest_version: '5.1.0' },
+    ];
+    const { result } = renderHook(() => useUpdateCheck());
+
+    expect(result.current.availableUpdates).toHaveLength(1);
+    expect(result.current.lastUpdateCheck).toBe(mockStoreState.lastUpdateCheck);
+  });
+
+  it('delegates manual checks to the tauri update check', async () => {
+    const { result } = renderHook(() => useUpdateCheck());
+
+    await act(async () => {
+      await result.current.handleCheckUpdates();
+    });
+
+    expect(mockCheckUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets local error when delegated check fails', async () => {
+    mockCheckUpdates.mockRejectedValue(new Error('network error'));
+    const { result } = renderHook(() => useUpdateCheck());
+
+    await act(async () => {
+      await result.current.handleCheckUpdates();
+    });
+
+    await waitFor(() => {
+      expect(result.current.error).toBe('network error');
+    });
+  });
+
+  it('auto-checks when last check is stale', async () => {
+    mockStoreState.lastUpdateCheck = Date.now() - 2 * 60 * 60 * 1000;
+    renderHook(() => useUpdateCheck());
+
+    await waitFor(() => {
+      expect(mockCheckUpdates).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not auto-check outside tauri runtime', async () => {
+    mockIsTauri.mockReturnValue(false);
+    renderHook(() => useUpdateCheck());
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockCheckUpdates).not.toHaveBeenCalled();
   });
 });

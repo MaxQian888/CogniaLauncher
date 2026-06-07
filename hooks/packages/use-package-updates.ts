@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { usePackageStore } from '@/lib/stores/packages';
 import * as tauri from '@/lib/tauri';
 import type { UpdateCheckSummary } from '@/types/tauri';
-import type { CheckPackageUpdatesOptions } from '@/types/packages';
+import type {
+  CheckPackageUpdatesOptions,
+  UseUpdateCheckReturn,
+} from '@/types/packages';
 
 const EMPTY_SUMMARY: UpdateCheckSummary = {
   updates: [],
@@ -93,5 +96,68 @@ export function usePackageUpdates() {
 
   return {
     checkUpdates,
+  };
+}
+
+/**
+ * Dashboard-facing wrapper around {@link usePackageUpdates}: subscribes to
+ * the update-check store slices (including the high-frequency progress
+ * field), derives display helpers, tracks a local error, and auto-checks on
+ * mount when the last check is stale.
+ *
+ * Kept separate from `usePackageUpdates` so that imperative consumers
+ * (use-packages, use-provider-detail) do not pick up progress-event
+ * re-renders they don't need.
+ */
+export function useUpdateCheck(): UseUpdateCheckReturn {
+  const availableUpdates = usePackageStore((s) => s.availableUpdates);
+  const isCheckingUpdates = usePackageStore((s) => s.isCheckingUpdates);
+  const updateCheckProgress = usePackageStore((s) => s.updateCheckProgress);
+  const lastUpdateCheck = usePackageStore((s) => s.lastUpdateCheck);
+  const { checkUpdates } = usePackageUpdates();
+
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCheckUpdates = useCallback(async () => {
+    if (!tauri.isTauri()) return;
+    setError(null);
+    try {
+      await checkUpdates();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [checkUpdates]);
+
+  // Auto-check on mount if last check was >1 hour ago
+  useEffect(() => {
+    if (!tauri.isTauri()) return;
+    const oneHour = 60 * 60 * 1000;
+    if (!lastUpdateCheck || Date.now() - lastUpdateCheck > oneHour) {
+      const timer = setTimeout(() => {
+        handleCheckUpdates();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [lastUpdateCheck, handleCheckUpdates]);
+
+  const progressPercent = updateCheckProgress
+    ? updateCheckProgress.total > 0
+      ? Math.round((updateCheckProgress.current / updateCheckProgress.total) * 100)
+      : 0
+    : 0;
+
+  const lastCheckFormatted = lastUpdateCheck
+    ? new Date(lastUpdateCheck).toLocaleTimeString()
+    : null;
+
+  return {
+    availableUpdates,
+    isCheckingUpdates,
+    updateCheckProgress,
+    lastUpdateCheck,
+    error,
+    progressPercent,
+    lastCheckFormatted,
+    handleCheckUpdates,
   };
 }

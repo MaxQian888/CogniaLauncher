@@ -107,7 +107,6 @@ export const hookDomainMap = {
   "use-tray-menu": "settings",
   "use-tray-sync": "desktop",
   "use-unsaved-changes": "settings",
-  "use-update-check": "packages",
   "use-update-checker": "environments",
   "use-version-browser": "environments",
   "use-window-controls": "desktop",

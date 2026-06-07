@@ -16,9 +16,14 @@ import type {
   ResolutionResult,
   VersionInfo,
   InstallHistoryEntry,
+  InstallHistoryQuery,
   IgnoredUpdate,
   PackageInstallOptions,
+  PackagePin,
   PinKind,
+  UpdateCheckError,
+  UpdateCheckCoverage,
+  UpdateCheckProviderOutcome,
 } from './tauri';
 
 // ============================================================================
@@ -623,4 +628,147 @@ export interface PackageHistoryListProps {
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
+}
+
+// ============================================================================
+// Header: KPI Strip
+// ============================================================================
+
+export interface PackagesKpiStripProps {
+  installedPackages: InstalledPackage[];
+  updates: UpdateInfo[];
+  providers: ProviderInfo[];
+  pinnedCount: number;
+  bookmarkedCount: number;
+  className?: string;
+  onJumpInstalled?: () => void;
+  onJumpUpdates?: () => void;
+  onJumpDeprecated?: () => void;
+  onJumpRecent?: () => void;
+}
+
+// ============================================================================
+// Header: Chip Filter Bar
+// ============================================================================
+
+export interface ChipFilterBarProps {
+  installedPackages: InstalledPackage[];
+  providers: ProviderInfo[];
+  className?: string;
+}
+
+// ============================================================================
+// Header: View Toolbar
+// ============================================================================
+
+export interface ViewToolbarProps {
+  className?: string;
+  onOpenKeyboardHelp?: () => void;
+}
+
+// ============================================================================
+// Tab: Updates
+// ============================================================================
+
+export interface UpdatesTabProps {
+  availableUpdates: UpdateInfo[];
+  pinnedUpdates: UpdateInfo[];
+  totalUpdates: number;
+  isCheckingUpdates: boolean;
+  updateCheckProgress: UpdateCheckProgress | null;
+  updateCheckErrors: UpdateCheckError[];
+  updateCheckCoverage: UpdateCheckCoverage | null;
+  updateCheckProviderOutcomes: UpdateCheckProviderOutcome[] | null;
+  lastUpdateCheck: number | null;
+  installedPackagesCount: number;
+  onCheckUpdates: () => void;
+  onUpdatePackage: (name: string, version: string, provider?: string) => void;
+  onUpdateAll: () => void;
+  onPinPackage: (name: string, version?: string, provider?: string) => void;
+  onUnpinPackage: (name: string, provider?: string) => void;
+  /** Tiered pins for kind badges in the pinned section. */
+  pins?: PackagePin[];
+  /** Ignored-updates entries for the managed list. */
+  ignoredUpdates?: IgnoredUpdate[];
+  /** Ignore one version ("x.y.z") or the whole package ("*"). */
+  onIgnoreUpdate?: (name: string, ignoredVersion: string, provider?: string) => void;
+  onUnignoreUpdate?: (name: string, ignoredVersion?: string) => void;
+}
+
+// ============================================================================
+// Tab: Installed
+// ============================================================================
+
+export interface InstalledTabProps {
+  packages: InstalledPackage[];
+  providers: ProviderInfo[];
+  loading: boolean;
+  pinnedPackages: string[];
+  bookmarkedPackages: string[];
+  resolvingDependencyKey: string | null;
+  onUninstall: (name: string) => void;
+  onSelect: (pkg: PackageSummary | InstalledPackage) => void;
+  onResolveDependencies: (pkg: PackageSummary | InstalledPackage, source: 'installed' | 'search') => void;
+  onPin: (name: string, version?: string, provider?: string) => void;
+  onUnpin: (name: string, provider?: string) => void;
+  onBookmark: (name: string, provider?: string) => void;
+  /** Opens the per-package install options dialog (row context menu). */
+  onOpenInstallOptions?: (name: string, provider?: string) => void;
+}
+
+// ============================================================================
+// Tab: Search Results
+// ============================================================================
+
+export interface SearchResultsTabProps {
+  searchResults: PackageSummary[];
+  searchMeta: PackageSearchMeta | null;
+  searchRequest: PackageSearchRequest | null;
+  activeFilterCount: number;
+  loading: boolean;
+  installing: string[];
+  resolvingDependencyKey: string | null;
+  onInstall: (name: string) => void;
+  onSelect: (pkg: PackageSummary | InstalledPackage) => void;
+  onResolveDependencies: (pkg: PackageSummary | InstalledPackage, source: 'installed' | 'search') => void;
+  onPageChange: (page: number) => void;
+}
+
+// ============================================================================
+// Tab: History
+// ============================================================================
+
+export interface HistoryTabProps {
+  providers: ProviderInfo[];
+  loadHistory: (query: InstallHistoryQuery) => Promise<InstallHistoryEntry[]>;
+  clearHistory: () => Promise<void>;
+  onOpenDetail: (name: string, provider: string) => void;
+}
+
+// ============================================================================
+// Hook: Update Check (dashboard-facing wrapper around usePackageUpdates)
+// ============================================================================
+
+export interface UseUpdateCheckReturn {
+  availableUpdates: UpdateInfo[];
+  isCheckingUpdates: boolean;
+  updateCheckProgress: UpdateCheckProgress | null;
+  lastUpdateCheck: number | null;
+  error: string | null;
+  progressPercent: number;
+  lastCheckFormatted: string | null;
+  handleCheckUpdates: () => Promise<void>;
+}
+
+// ============================================================================
+// Hook: Packages Keyboard Shortcuts
+// ============================================================================
+
+export interface PackagesShortcutCallbacks {
+  onFocusSearch?: () => void;
+  onInstall?: (pkg: PackageSummary | InstalledPackage) => void;
+  onUninstall?: (pkg: PackageSummary | InstalledPackage) => void;
+  onCheckUpdates?: () => void;
+  onOpenKeyboardHelp?: () => void;
+  visiblePackages: Array<InstalledPackage | PackageSummary>;
 }

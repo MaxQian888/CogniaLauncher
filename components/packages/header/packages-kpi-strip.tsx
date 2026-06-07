@@ -11,21 +11,9 @@ import {
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip";
 import { useLocale } from "@/components/providers/locale-provider";
-import type { InstalledPackage, UpdateInfo, ProviderInfo } from "@/lib/tauri";
+import type { InstalledPackage, UpdateInfo } from "@/lib/tauri";
 import { isPackageSurfaceProvider } from "@/lib/constants/providers";
-
-export interface PackagesKpiStripProps {
-  installedPackages: InstalledPackage[];
-  updates: UpdateInfo[];
-  providers: ProviderInfo[];
-  pinnedCount: number;
-  bookmarkedCount: number;
-  className?: string;
-  onJumpInstalled?: () => void;
-  onJumpUpdates?: () => void;
-  onJumpDeprecated?: () => void;
-  onJumpRecent?: () => void;
-}
+import type { PackagesKpiStripProps } from "@/types/packages";
 
 const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

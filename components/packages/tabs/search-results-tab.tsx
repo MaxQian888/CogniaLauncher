@@ -10,21 +10,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { usePackageStore } from '@/lib/stores/packages';
 import { applyChipFilters } from '@/lib/package-chip-filters';
 import type { PackageSummary, InstalledPackage } from '@/lib/tauri';
-import type { PackageSearchMeta, PackageSearchRequest } from '@/types/packages';
-
-export interface SearchResultsTabProps {
-  searchResults: PackageSummary[];
-  searchMeta: PackageSearchMeta | null;
-  searchRequest: PackageSearchRequest | null;
-  activeFilterCount: number;
-  loading: boolean;
-  installing: string[];
-  resolvingDependencyKey: string | null;
-  onInstall: (name: string) => void;
-  onSelect: (pkg: PackageSummary | InstalledPackage) => void;
-  onResolveDependencies: (pkg: PackageSummary | InstalledPackage, source: 'installed' | 'search') => void;
-  onPageChange: (page: number) => void;
-}
+import type { SearchResultsTabProps } from '@/types/packages';
 
 export function SearchResultsTab({
   searchResults,

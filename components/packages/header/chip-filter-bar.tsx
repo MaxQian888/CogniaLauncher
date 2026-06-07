@@ -13,8 +13,11 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/components/providers/locale-provider";
 import { usePackageStore } from "@/lib/stores/packages";
-import type { ChipStatusKey, ChipCollectionKey } from "@/types/packages";
-import type { InstalledPackage, ProviderInfo } from "@/lib/tauri";
+import type {
+  ChipStatusKey,
+  ChipCollectionKey,
+  ChipFilterBarProps,
+} from "@/types/packages";
 import { isPackageSurfaceProvider } from "@/lib/constants/providers";
 
 const STATUS_CHIPS: ChipStatusKey[] = [
@@ -46,12 +49,6 @@ const COLLECTION_LABEL_KEY: Record<ChipCollectionKey, string> = {
   bookmarked: "packages.chip.bookmarked",
   "recently-installed": "packages.chip.recentlyInstalled",
 };
-
-export interface ChipFilterBarProps {
-  installedPackages: InstalledPackage[];
-  providers: ProviderInfo[];
-  className?: string;
-}
 
 export function ChipFilterBar({
   installedPackages,

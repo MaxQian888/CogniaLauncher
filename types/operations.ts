@@ -76,6 +76,16 @@ export interface OperationProgressEvent {
   totalBytes: number | null;
 }
 
+/** Props of the operation center row component. */
+export interface OperationRowProps {
+  operation: Operation;
+  progress?: OperationProgressEvent;
+  onCancel: (id: string) => void;
+  onRetry: (id: string, mode: RetryMode) => void;
+  onPromote: (id: string) => void;
+  onDemote: (id: string) => void;
+}
+
 /** Non-terminal statuses count toward the operation center badge. */
 export function isTerminalOperationStatus(status: OperationStatus): boolean {
   return (

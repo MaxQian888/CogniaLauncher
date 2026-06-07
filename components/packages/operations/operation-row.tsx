@@ -21,8 +21,7 @@ import { OperationRetryMenu } from "./operation-retry-menu";
 import {
   isTerminalOperationStatus,
   type Operation,
-  type OperationProgressEvent,
-  type RetryMode,
+  type OperationRowProps,
 } from "@/types/operations";
 
 const KIND_ICON = {
@@ -42,15 +41,6 @@ const STATUS_META: Record<
   canceled: { icon: X, className: "text-muted-foreground" },
   interrupted: { icon: PauseCircle, className: "text-yellow-600" },
 };
-
-export interface OperationRowProps {
-  operation: Operation;
-  progress?: OperationProgressEvent;
-  onCancel: (id: string) => void;
-  onRetry: (id: string, mode: RetryMode) => void;
-  onPromote: (id: string) => void;
-  onDemote: (id: string) => void;
-}
 
 export function OperationRow({
   operation,

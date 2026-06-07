@@ -4,15 +4,7 @@ import { useCallback, useEffect } from 'react';
 import { usePackageStore } from '@/lib/stores/packages';
 import { getPackageKey } from '@/lib/packages';
 import type { InstalledPackage, PackageSummary } from '@/lib/tauri';
-
-export interface PackagesShortcutCallbacks {
-  onFocusSearch?: () => void;
-  onInstall?: (pkg: PackageSummary | InstalledPackage) => void;
-  onUninstall?: (pkg: PackageSummary | InstalledPackage) => void;
-  onCheckUpdates?: () => void;
-  onOpenKeyboardHelp?: () => void;
-  visiblePackages: Array<InstalledPackage | PackageSummary>;
-}
+import type { PackagesShortcutCallbacks } from '@/types/packages';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

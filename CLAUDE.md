@@ -349,7 +349,7 @@ pnpm test:e2e:headed  # Run in headed mode
   - `health/`: `use-health-check`
   - `logs/`: `use-logs`
   - `onboarding/`: `use-onboarding`, `use-onboarding-hydration`
-  - `packages/`: `use-installed-filter`, `use-package-export`, `use-package-updates`, `use-packages`, `use-search-history`, `use-update-check`
+  - `packages/`: `use-installed-filter`, `use-package-export`, `use-package-updates`, `use-packages`, `use-search-history`
   - `plugins/`: `use-plugin-ui-effects`, `use-plugins`
   - `providers/`: `use-provider-detail`, `use-provider-filters`, `use-provider-status`
   - `settings/`: `use-appearance-config-sync`, `use-background-image`, `use-backup`, `use-path-validation`, `use-proxy-tools`, `use-settings`, `use-settings-search`, `use-settings-shortcuts`, `use-tray-autostart`, `use-tray-menu`, `use-unsaved-changes`

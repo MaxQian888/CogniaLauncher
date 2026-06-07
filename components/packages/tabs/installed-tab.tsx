@@ -6,24 +6,7 @@ import { PackageList } from '@/components/packages/package-list';
 import { VirtualizedDataTable } from '@/components/packages/list/virtualized-data-table';
 import { usePackageStore } from '@/lib/stores/packages';
 import { applyChipFilters } from '@/lib/package-chip-filters';
-import type { InstalledPackage, PackageSummary, ProviderInfo } from '@/lib/tauri';
-
-export interface InstalledTabProps {
-  packages: InstalledPackage[];
-  providers: ProviderInfo[];
-  loading: boolean;
-  pinnedPackages: string[];
-  bookmarkedPackages: string[];
-  resolvingDependencyKey: string | null;
-  onUninstall: (name: string) => void;
-  onSelect: (pkg: PackageSummary | InstalledPackage) => void;
-  onResolveDependencies: (pkg: PackageSummary | InstalledPackage, source: 'installed' | 'search') => void;
-  onPin: (name: string, version?: string, provider?: string) => void;
-  onUnpin: (name: string, provider?: string) => void;
-  onBookmark: (name: string, provider?: string) => void;
-  /** Opens the per-package install options dialog (row context menu). */
-  onOpenInstallOptions?: (name: string, provider?: string) => void;
-}
+import type { InstalledTabProps } from '@/types/packages';
 
 export function InstalledTab({
   packages,

@@ -7,4 +7,3 @@ export * from './use-package-pins';
 export * from './use-package-updates';
 export * from './use-packages';
 export * from './use-search-history';
-export * from './use-update-check';

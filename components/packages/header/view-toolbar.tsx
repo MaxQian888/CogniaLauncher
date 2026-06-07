@@ -15,11 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/components/providers/locale-provider";
 import { usePackageStore } from "@/lib/stores/packages";
-
-export interface ViewToolbarProps {
-  className?: string;
-  onOpenKeyboardHelp?: () => void;
-}
+import type { ViewToolbarProps } from "@/types/packages";
 
 export function ViewToolbar({ className, onOpenKeyboardHelp }: ViewToolbarProps) {
   const { t } = useLocale();

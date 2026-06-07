@@ -12,7 +12,8 @@ import { DashboardEmptyState } from '@/components/dashboard/dashboard-primitives
 import { useLocale } from '@/components/providers/locale-provider';
 import { AlertCircle, RefreshCw, ArrowUp, History } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ProviderInfo, InstallHistoryEntry, InstallHistoryQuery } from '@/lib/tauri';
+import type { InstallHistoryEntry } from '@/lib/tauri';
+import type { HistoryTabProps } from '@/types/packages';
 
 interface HistoryFilters {
   name: string;
@@ -27,13 +28,6 @@ const DEFAULT_FILTERS: HistoryFilters = {
   action: 'all',
   success: 'all',
 };
-
-export interface HistoryTabProps {
-  providers: ProviderInfo[];
-  loadHistory: (query: InstallHistoryQuery) => Promise<InstallHistoryEntry[]>;
-  clearHistory: () => Promise<void>;
-  onOpenDetail: (name: string, provider: string) => void;
-}
 
 export function HistoryTab({
   providers,
