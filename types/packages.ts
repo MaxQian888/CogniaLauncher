@@ -746,6 +746,31 @@ export interface HistoryTabProps {
 }
 
 // ============================================================================
+// List: Virtualized Data Table
+// ============================================================================
+
+export type DataTableType = 'installed' | 'search';
+
+export interface VirtualizedDataTableProps {
+  packages: Array<InstalledPackage | PackageSummary>;
+  type: DataTableType;
+  installing?: string[];
+  pinnedPackages?: string[];
+  bookmarkedPackages?: string[];
+  onInstall?: (name: string) => void;
+  onUninstall?: (name: string) => void;
+  onSelect?: (pkg: PackageSummary | InstalledPackage) => void;
+  onPin?: (name: string, version?: string, provider?: string) => void;
+  onUnpin?: (name: string, provider?: string) => void;
+  onBookmark?: (name: string, provider?: string) => void;
+  onResolveDependencies?: (
+    pkg: PackageSummary | InstalledPackage,
+    source: 'installed' | 'search',
+  ) => void;
+  selectable?: boolean;
+}
+
+// ============================================================================
 // Batch Update Summary (winget-style categorized skip reporting)
 // ============================================================================
 

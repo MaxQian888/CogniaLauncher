@@ -58,6 +58,7 @@ jest.mock("@/lib/stores/packages", () => {
       openDetailSheet: mockOpenDetailSheet,
       setFocusedRowKey: mockSetFocusedRowKey,
       focusedRowKey: null as string | null,
+      packageDownloadProgress: {} as Record<string, unknown>,
     };
     return selector ? selector(storeState as unknown as Record<string, unknown>) : storeState;
   };

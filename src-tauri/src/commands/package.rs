@@ -833,6 +833,142 @@ pub async fn provider_set_priority(
     .await
 }
 
+/// Install a package with download-queue delegation for large artifacts.
+///
+/// Scope (honest): only self-download providers (currently `github`) can be
+/// delegated — their install IS "fetch the matched release asset into
+/// `<cognia>/packages/<name>/<tag>/`". When the asset exceeds
+/// `general.package_download_threshold_mb`, the fetch goes through the
+/// DownloadManager (pause/resume/speed limiting/retries) and completion is
+/// bridged back to install history + cache invalidation. Everything else
+/// returns `delegated: false` so the caller runs the regular install path.
+#[tauri::command]
+pub async fn package_install_with_download(
+    name: String,
+    version: Option<String>,
+    provider: Option<String>,
+    registry: State<'_, SharedRegistry>,
+    settings: State<'_, SharedSettings>,
+    download_manager: State<'_, crate::commands::download::SharedDownloadManager>,
+) -> Result<crate::core::package_download_bridge::PackageDownloadDelegation, String> {
+    use crate::core::package_download_bridge::{
+        build_package_download_task, PackageDownloadDelegation,
+    };
+    use crate::download::AssetPicker;
+    use crate::platform::env::{current_arch, current_platform};
+
+    // Resolve the provider id (explicit, or registry lookup by package).
+    let provider_id = match provider {
+        Some(provider) => provider,
+        None => {
+            let reg = registry.read().await;
+            match reg.find_for_package(&name).await {
+                Ok(Some(found)) => found.id().to_string(),
+                _ => {
+                    return Ok(PackageDownloadDelegation::not_delegated(
+                        "no provider resolved for package",
+                    ))
+                }
+            }
+        }
+    };
+
+    // Only self-download providers can be delegated; everything else
+    // downloads inside its own CLI tooling.
+    if provider_id != "github" {
+        return Ok(PackageDownloadDelegation::not_delegated(format!(
+            "provider '{}' downloads via its own tooling",
+            provider_id
+        )));
+    }
+
+    let (threshold_bytes, github_token) = {
+        let s = settings.read().await;
+        let token = s
+            .providers
+            .get("github")
+            .and_then(|ps| ps.extra.get("token"))
+            .and_then(|v| v.as_str())
+            .map(|t| t.to_string());
+        (
+            s.general.package_download_threshold_mb.saturating_mul(1024 * 1024),
+            token,
+        )
+    };
+
+    let github = crate::provider::github::GitHubProvider::new().with_token(github_token);
+    let release = match version.as_deref() {
+        Some(version) => {
+            // v-prefix tolerant tag lookup (github provider convention).
+            let candidates = if let Some(stripped) = version.strip_prefix('v') {
+                vec![version.to_string(), stripped.to_string()]
+            } else {
+                vec![format!("v{}", version), version.to_string()]
+            };
+            let mut found = None;
+            let mut last_err = format!("no release matching '{}' found", version);
+            for tag in &candidates {
+                match github.get_release_by_tag(&name, tag).await {
+                    Ok(release) => {
+                        found = Some(release);
+                        break;
+                    }
+                    Err(err) => last_err = err.to_string(),
+                }
+            }
+            found.ok_or(last_err)?
+        }
+        None => github
+            .get_latest_release(&name)
+            .await
+            .map_err(|e| e.to_string())?,
+    };
+
+    let asset = AssetPicker::new(current_platform(), current_arch())
+        .pick_best(&release.assets)
+        .ok_or_else(|| "no compatible release asset for this platform".to_string())?;
+
+    if asset.size < threshold_bytes {
+        return Ok(PackageDownloadDelegation::not_delegated(format!(
+            "asset is below the {} MB download-delegation threshold",
+            threshold_bytes / (1024 * 1024)
+        )));
+    }
+
+    // Same destination convention as the github provider's direct install.
+    let pkg_name = name.split('/').next_back().unwrap_or(&name);
+    let install_dir = crate::platform::fs::get_cognia_dir()
+        .ok_or_else(|| "could not determine cognia dir".to_string())?
+        .join("packages")
+        .join(pkg_name)
+        .join(&release.tag_name);
+    crate::platform::fs::create_dir_all(&install_dir)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let task = build_package_download_task(
+        asset.browser_download_url.clone(),
+        install_dir.join(&asset.name),
+        format!("{} {}", pkg_name, release.tag_name),
+        &name,
+        &release.tag_name,
+        "github",
+        github.get_download_headers(),
+        Some(name.clone()),
+    );
+
+    let manager = download_manager.read().await;
+    let task_id = manager.add_task(task).await;
+
+    Ok(PackageDownloadDelegation {
+        delegated: true,
+        reason: None,
+        task_id: Some(task_id),
+        total_bytes: Some(asset.size),
+        version: Some(release.tag_name),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

@@ -14,6 +14,7 @@ pub mod manifest_trust;
 pub mod manifest_verify;
 pub mod operation_queue;
 pub mod orchestrator;
+pub mod package_download_bridge;
 pub mod outdated;
 pub mod package_pins;
 pub mod pin_writeback;

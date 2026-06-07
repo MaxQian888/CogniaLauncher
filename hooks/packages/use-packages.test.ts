@@ -1,9 +1,10 @@
 import { renderHook, act } from '@testing-library/react';
-import { usePackages } from './use-packages';
+import { usePackages, parseInstallSpec } from './use-packages';
 
 // Mock Tauri APIs
 const mockPackageSearch = jest.fn();
 const mockPackageInstall = jest.fn();
+const mockPackageInstallWithDownload = jest.fn();
 const mockBatchInstall = jest.fn();
 const mockPackageUninstall = jest.fn();
 const mockPackageList = jest.fn();
@@ -18,6 +19,11 @@ jest.mock('@/lib/tauri', () => ({
   isTauri: jest.fn(() => true),
   packageSearch: (...args: Parameters<typeof mockPackageSearch>) => mockPackageSearch(...args),
   packageInstall: (...args: Parameters<typeof mockPackageInstall>) => mockPackageInstall(...args),
+  packageInstallWithDownload: (...args: Parameters<typeof mockPackageInstallWithDownload>) =>
+    mockPackageInstallWithDownload(...args),
+  listenPackageDownloadProgress: jest.fn(() => Promise.resolve(jest.fn())),
+  listenPackageDownloadCompleted: jest.fn(() => Promise.resolve(jest.fn())),
+  listenPackageDownloadFailed: jest.fn(() => Promise.resolve(jest.fn())),
   batchInstall: (...args: Parameters<typeof mockBatchInstall>) => mockBatchInstall(...args),
   packageUninstall: (...args: Parameters<typeof mockPackageUninstall>) => mockPackageUninstall(...args),
   packageList: (...args: Parameters<typeof mockPackageList>) => mockPackageList(...args),
@@ -162,6 +168,73 @@ describe('usePackages', () => {
       has_warnings: false,
       has_failures: false,
       checked_at: '2026-03-30T00:00:00.000Z',
+    });
+  });
+
+  describe('parseInstallSpec', () => {
+    it('splits provider, name and version', () => {
+      expect(parseInstallSpec('npm:typescript@5.4.5')).toEqual({
+        provider: 'npm',
+        name: 'typescript',
+        version: '5.4.5',
+      });
+      expect(parseInstallSpec('github:owner/tool')).toEqual({
+        provider: 'github',
+        name: 'owner/tool',
+        version: undefined,
+      });
+      // Scoped npm names keep the leading @.
+      expect(parseInstallSpec('@types/node')).toEqual({
+        provider: undefined,
+        name: '@types/node',
+        version: undefined,
+      });
+    });
+  });
+
+  describe('download delegation', () => {
+    it('skips direct install for delegated packages and keeps the rest', async () => {
+      mockPackageInstallWithDownload.mockResolvedValue({
+        delegated: true,
+        task_id: 't1',
+        total_bytes: 100_000_000,
+        version: 'v1.0.0',
+      });
+      mockPackageInstall.mockResolvedValue([]);
+      mockPackageList.mockResolvedValue([]);
+
+      const { result } = renderHook(() => usePackages());
+      await act(async () => {
+        await result.current.installPackages(['github:owner/tool', 'npm:typescript']);
+      });
+
+      // Only the github candidate is probed; npm goes straight to install.
+      expect(mockPackageInstallWithDownload).toHaveBeenCalledTimes(1);
+      expect(mockPackageInstallWithDownload).toHaveBeenCalledWith(
+        'owner/tool',
+        undefined,
+        'github',
+      );
+      expect(mockPackageInstall).toHaveBeenCalledWith(['npm:typescript']);
+    });
+
+    it('falls back to direct install when delegation declines or fails', async () => {
+      mockPackageInstallWithDownload
+        .mockResolvedValueOnce({ delegated: false, reason: 'below threshold' })
+        .mockRejectedValueOnce(new Error('offline'));
+      mockPackageInstall.mockResolvedValue([]);
+      mockPackageList.mockResolvedValue([]);
+
+      const { result } = renderHook(() => usePackages());
+      await act(async () => {
+        await result.current.installPackages(['github:owner/small']);
+      });
+      expect(mockPackageInstall).toHaveBeenCalledWith(['github:owner/small']);
+
+      await act(async () => {
+        await result.current.installPackages(['github:owner/offline']);
+      });
+      expect(mockPackageInstall).toHaveBeenLastCalledWith(['github:owner/offline']);
     });
   });
 

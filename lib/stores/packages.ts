@@ -51,6 +51,8 @@ interface PackageState {
   lastUpdateCheck: number | null;
   /** Categorized result of the most recent batch update (winget model). */
   lastBatchUpdateSummary: BatchUpdateSummary | null;
+  /** Progress of download-delegated installs, keyed by "provider:name". */
+  packageDownloadProgress: Record<string, import('@/types/tauri').PackageDownloadProgressEvent>;
   lastScanTimestamp: number | null;
   pendingConflicts: ConflictInfo[];
   resolvedVersions: Record<string, string>;
@@ -93,6 +95,10 @@ interface PackageState {
   setIsCheckingUpdates: (checking: boolean) => void;
   setLastUpdateCheck: (timestamp: number | null) => void;
   setLastBatchUpdateSummary: (summary: BatchUpdateSummary | null) => void;
+  setPackageDownloadProgress: (
+    key: string,
+    progress: import('@/types/tauri').PackageDownloadProgressEvent | null,
+  ) => void;
   setLastScanTimestamp: (timestamp: number | null) => void;
   setPendingConflicts: (conflicts: ConflictInfo[]) => void;
   clearPendingConflicts: () => void;
@@ -194,6 +200,7 @@ export const usePackageStore = create<PackageState>()(
       isCheckingUpdates: false,
       lastUpdateCheck: null,
       lastBatchUpdateSummary: null,
+      packageDownloadProgress: {},
       lastScanTimestamp: null,
       pendingConflicts: [],
       resolvedVersions: {},
@@ -259,6 +266,15 @@ export const usePackageStore = create<PackageState>()(
       setIsCheckingUpdates: (isCheckingUpdates) => set({ isCheckingUpdates }),
       setLastUpdateCheck: (lastUpdateCheck) => set({ lastUpdateCheck }),
       setLastBatchUpdateSummary: (lastBatchUpdateSummary) => set({ lastBatchUpdateSummary }),
+      setPackageDownloadProgress: (key, progress) => set((state) => {
+        const next = { ...state.packageDownloadProgress };
+        if (progress === null) {
+          delete next[key];
+        } else {
+          next[key] = progress;
+        }
+        return { packageDownloadProgress: next };
+      }),
       setLastScanTimestamp: (lastScanTimestamp) => set({ lastScanTimestamp }),
       setPendingConflicts: (pendingConflicts) => set({ pendingConflicts }),
       clearPendingConflicts: () => set({ pendingConflicts: [] }),

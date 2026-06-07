@@ -86,6 +86,7 @@ export function PackageList({
   const openDetailSheet = usePackageStore((s) => s.openDetailSheet);
   const setFocusedRowKey = usePackageStore((s) => s.setFocusedRowKey);
   const focusedRowKey = usePackageStore((s) => s.focusedRowKey);
+  const packageDownloadProgress = usePackageStore((s) => s.packageDownloadProgress);
   const { t } = useLocale();
 
   const allSelected =
@@ -177,6 +178,8 @@ export function PackageList({
             const isPinned = isPackagePinned(pinnedPackages, pkg.name, pkg.provider);
 
             const isFocused = packageKey === focusedRowKey;
+            // Download-delegated install in flight for this package.
+            const downloadProgress = packageDownloadProgress[packageKey];
             const cardPaddingClass =
               density === 'compact'
                 ? 'p-2'
@@ -229,6 +232,16 @@ export function PackageList({
                       </span>
                       {isPinned && (
                         <Pin className="h-3 w-3 text-muted-foreground" />
+                      )}
+                      {downloadProgress && (
+                        <Badge
+                          variant="secondary"
+                          className="gap-1 text-xs"
+                          data-testid={`package-download-progress-${packageKey}`}
+                        >
+                          <Download className="h-3 w-3 animate-pulse" />
+                          {Math.round(downloadProgress.percent)}%
+                        </Badge>
                       )}
                     </div>
                     {"description" in pkg && pkg.description && density !== 'compact' && (

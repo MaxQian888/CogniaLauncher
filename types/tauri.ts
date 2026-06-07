@@ -863,6 +863,30 @@ export interface BatchItemError {
   suggestion: string | null;
 }
 
+/** Result of asking for download-queue delegation of a package install. */
+export interface PackageDownloadDelegation {
+  /** False = run the regular install path instead. */
+  delegated: boolean;
+  reason?: string | null;
+  task_id?: string | null;
+  total_bytes?: number | null;
+  /** Resolved version (release tag) when delegated. */
+  version?: string | null;
+}
+
+/** Progress of a download-delegated package install. */
+export interface PackageDownloadProgressEvent {
+  taskId: string;
+  package: string;
+  provider: string;
+  version: string;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  speedBps: number;
+  error?: string | null;
+}
+
 /** Machine-readable skip bucket (mirrors core/batch.rs SkipReason). */
 export type SkipReason =
   | 'already_installed'

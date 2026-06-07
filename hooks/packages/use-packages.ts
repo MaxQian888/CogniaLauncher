@@ -63,6 +63,69 @@ export const normalizePackageId = (pkg: string) => {
   return provider ? `${provider}:${rest}` : rest;
 };
 
+/** Split a "provider:name@version" install spec into its parts. */
+export const parseInstallSpec = (
+  spec: string,
+): { provider?: string; name: string; version?: string } => {
+  let provider: string | undefined;
+  let rest = spec;
+
+  const colonIndex = spec.indexOf(':');
+  if (colonIndex > 0) {
+    const candidate = spec.slice(0, colonIndex);
+    if (!candidate.includes('@') && !candidate.includes('/')) {
+      provider = candidate;
+      rest = spec.slice(colonIndex + 1);
+    }
+  }
+
+  let version: string | undefined;
+  const versionIndex = rest.lastIndexOf('@');
+  if (versionIndex > 0) {
+    version = rest.slice(versionIndex + 1);
+    rest = rest.slice(0, versionIndex);
+  }
+
+  return { provider, name: rest, version };
+};
+
+/** Whether a spec could be served by the github self-download provider. */
+const isDownloadDelegationCandidate = (spec: {
+  provider?: string;
+  name: string;
+}): boolean => spec.provider === 'github' || (!spec.provider && spec.name.includes('/'));
+
+// Module-level bridge (operation-queue pattern): keep download-delegated
+// install progress in the store so any package surface can render it.
+let downloadBridgeStarted = false;
+
+async function ensurePackageDownloadBridge(): Promise<void> {
+  if (downloadBridgeStarted || !tauri.isTauri()) return;
+  downloadBridgeStarted = true;
+  const keyOf = (event: import('@/types/tauri').PackageDownloadProgressEvent) =>
+    `${event.provider}:${event.package}`;
+  try {
+    await tauri.listenPackageDownloadProgress((event) => {
+      usePackageStore.getState().setPackageDownloadProgress(keyOf(event), event);
+    });
+    await tauri.listenPackageDownloadCompleted((event) => {
+      usePackageStore.getState().setPackageDownloadProgress(keyOf(event), null);
+    });
+    await tauri.listenPackageDownloadFailed((event) => {
+      const store = usePackageStore.getState();
+      store.setPackageDownloadProgress(keyOf(event), null);
+      store.setError(event.error ?? null);
+    });
+  } catch {
+    downloadBridgeStarted = false;
+  }
+}
+
+/** Test-only reset for the module-level bridge singleton. */
+export function resetPackageDownloadBridgeForTests(): void {
+  downloadBridgeStarted = false;
+}
+
 export function usePackages() {
   const store = usePackageStore();
   const { checkUpdates: runUpdateCheck } = usePackageUpdates();
@@ -306,11 +369,38 @@ export function usePackages() {
 
   const installPackages = useCallback(async (packages: string[]) => {
     store.setError(null);
+    void ensurePackageDownloadBridge();
     const normalized = packages.map(normalizePackageId);
     normalized.forEach((p) => store.addInstalling(p));
     try {
       await validateBeforeInstall(packages);
-      const installed = await tauri.packageInstall(packages);
+
+      // Download-queue delegation: large artifacts of self-download providers
+      // (github) go through the DownloadManager (pause/resume/speed limits);
+      // the backend decides and everything else installs directly.
+      const direct: string[] = [];
+      for (const spec of packages) {
+        const parsed = parseInstallSpec(spec);
+        if (isDownloadDelegationCandidate(parsed)) {
+          try {
+            const delegation = await tauri.packageInstallWithDownload(
+              parsed.name,
+              parsed.version,
+              parsed.provider,
+            );
+            if (delegation.delegated) {
+              // Completion arrives via the package-download bridge events.
+              continue;
+            }
+          } catch {
+            // Delegation probe failed — the direct path is the fallback.
+          }
+        }
+        direct.push(spec);
+      }
+
+      const installed =
+        direct.length > 0 ? await tauri.packageInstall(direct) : [];
       await fetchInstalledPackages(undefined, true);
       tauri.pluginDispatchEvent('package_installed', { packages }).catch(() => {});
       emitInvalidations(

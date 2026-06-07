@@ -1036,6 +1036,41 @@ export const preInstallValidate = (packages: string[]) =>
   invoke<PackagePreflightSummary>("pre_install_validate", { packages });
 export const packageInstall = (packages: string[]) =>
   invoke<string[]>("package_install", { packages });
+/** Ask for download-queue delegation of a (large, self-download) install. */
+export const packageInstallWithDownload = (
+  name: string,
+  version?: string,
+  provider?: string,
+) =>
+  invoke<import("@/types/tauri").PackageDownloadDelegation>(
+    "package_install_with_download",
+    { name, version, provider },
+  );
+/** Progress of download-delegated package installs. */
+export async function listenPackageDownloadProgress(
+  callback: (event: import("@/types/tauri").PackageDownloadProgressEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<import("@/types/tauri").PackageDownloadProgressEvent>(
+    "package-download-progress",
+    (event) => callback(event.payload),
+  );
+}
+export async function listenPackageDownloadCompleted(
+  callback: (event: import("@/types/tauri").PackageDownloadProgressEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<import("@/types/tauri").PackageDownloadProgressEvent>(
+    "package-download-completed",
+    (event) => callback(event.payload),
+  );
+}
+export async function listenPackageDownloadFailed(
+  callback: (event: import("@/types/tauri").PackageDownloadProgressEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<import("@/types/tauri").PackageDownloadProgressEvent>(
+    "package-download-failed",
+    (event) => callback(event.payload),
+  );
+}
 export const packageUninstall = (packages: string[]) =>
   invoke<void>("package_uninstall", { packages });
 export const packageList = (provider?: string, force?: boolean) =>

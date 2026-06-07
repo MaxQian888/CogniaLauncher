@@ -831,6 +831,7 @@ pub fn run() {
             commands::package::package_search,
             commands::package::package_info,
             commands::package::package_install,
+            commands::package::package_install_with_download,
             commands::package::pre_install_validate,
             commands::package::package_uninstall,
             commands::package::package_list,

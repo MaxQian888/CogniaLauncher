@@ -370,6 +370,26 @@ pub async fn setup_download_manager(
                 }
             }
 
+            // Bridge delegated package installs back to the package surfaces
+            // (only tasks tagged by package_install_with_download).
+            if let DownloadEvent::TaskProgress { task_id, .. }
+            | DownloadEvent::TaskCompleted { task_id }
+            | DownloadEvent::TaskFailed { task_id, .. } = &event
+            {
+                let task = {
+                    let mgr = manager_clone.read().await;
+                    mgr.get_task(task_id).await
+                };
+                if let Some(task) = task {
+                    if crate::core::package_download_bridge::package_metadata(&task).is_some() {
+                        let _ = crate::core::package_download_bridge::handle_package_download_event(
+                            &app_clone, &task, &event,
+                        )
+                        .await;
+                    }
+                }
+            }
+
             // Send desktop notifications for completed/failed downloads
             match &event {
                 DownloadEvent::TaskCompleted { task_id } => {

@@ -39,26 +39,12 @@ import {
 } from "@/lib/packages";
 import type { InstalledPackage, PackageSummary } from "@/lib/tauri";
 
-export type DataTableType = "installed" | "search";
+import type {
+  DataTableType,
+  VirtualizedDataTableProps,
+} from "@/types/packages";
 
-interface VirtualizedDataTableProps {
-  packages: Array<InstalledPackage | PackageSummary>;
-  type: DataTableType;
-  installing?: string[];
-  pinnedPackages?: string[];
-  bookmarkedPackages?: string[];
-  onInstall?: (name: string) => void;
-  onUninstall?: (name: string) => void;
-  onSelect?: (pkg: PackageSummary | InstalledPackage) => void;
-  onPin?: (name: string, version?: string, provider?: string) => void;
-  onUnpin?: (name: string, provider?: string) => void;
-  onBookmark?: (name: string, provider?: string) => void;
-  onResolveDependencies?: (
-    pkg: PackageSummary | InstalledPackage,
-    source: "installed" | "search",
-  ) => void;
-  selectable?: boolean;
-}
+export type { DataTableType };
 
 const ROW_HEIGHT = 40;
 
@@ -97,6 +83,7 @@ export function VirtualizedDataTable({
   const selectedPackages = usePackageStore((s) => s.selectedPackages);
   const togglePackageSelection = usePackageStore((s) => s.togglePackageSelection);
   const openDetailSheet = usePackageStore((s) => s.openDetailSheet);
+  const packageDownloadProgress = usePackageStore((s) => s.packageDownloadProgress);
 
   const rowKeys = useMemo(
     () => packages.map((p) => getPackageKey(p)),
@@ -222,6 +209,14 @@ export function VirtualizedDataTable({
                   <span className="truncate font-medium" title={pkg.name}>
                     {pkg.name}
                   </span>
+                  {packageDownloadProgress[key] ? (
+                    <span
+                      className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                      data-testid={`table-download-progress-${key}`}
+                    >
+                      ↓ {Math.round(packageDownloadProgress[key].percent)}%
+                    </span>
+                  ) : null}
                 </div>
                 <div className="font-mono text-xs text-muted-foreground">
                   {versionLabel}
