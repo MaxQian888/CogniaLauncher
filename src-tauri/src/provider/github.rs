@@ -136,6 +136,41 @@ impl GitHubProvider {
     }
 
     /// Get HTTP headers needed for authenticated downloads
+    /// Fetch and parse the published sha256 for `asset_name` from a
+    /// SHASUMS-style sibling asset, when the release ships one. Best-effort:
+    /// network or parse failures degrade to None (unverifiable, not fatal).
+    async fn fetch_published_checksum(
+        &self,
+        assets: &[GitHubAsset],
+        asset_name: &str,
+    ) -> Option<String> {
+        let checksum_asset =
+            crate::core::custom_package_installer::find_checksum_asset(assets, asset_name)?;
+        match self.client.get(&checksum_asset.browser_download_url).await {
+            Ok(response) => match response.text().await {
+                Ok(content) => {
+                    crate::core::custom_package_installer::parse_shasums(&content, asset_name)
+                }
+                Err(err) => {
+                    log::warn!(
+                        "Could not read checksum asset {}: {}",
+                        checksum_asset.name,
+                        err
+                    );
+                    None
+                }
+            },
+            Err(err) => {
+                log::warn!(
+                    "Could not fetch checksum asset {}: {}",
+                    checksum_asset.name,
+                    err
+                );
+                None
+            }
+        }
+    }
+
     pub fn get_download_headers(&self) -> std::collections::HashMap<String, String> {
         let mut headers = std::collections::HashMap::new();
         headers.insert(
@@ -473,6 +508,35 @@ impl Provider for GitHubProvider {
         self.client
             .download(&asset.browser_download_url, &dest, None::<fn(_)>)
             .await?;
+
+        // Tier A verification (we hold the bytes): an explicit expected
+        // checksum from the caller wins; otherwise auto-discover a
+        // SHASUMS-style sibling asset in the release. A mismatch is ALWAYS a
+        // hard failure (partial artifact removed); skip_integrity (queue
+        // retry mode) bypasses both paths.
+        if !req.skip_integrity {
+            let expected = match req.expected_checksum.as_deref() {
+                Some(expected) => Some(expected.trim().to_lowercase()),
+                None => self
+                    .fetch_published_checksum(&release.assets, &asset.name)
+                    .await,
+            };
+            if let Some(expected) = expected {
+                let actual = fs::calculate_checksum(&dest, "sha256")
+                    .await
+                    .map_err(|e| {
+                        CogniaError::Internal(format!("checksum {}: {}", dest.display(), e))
+                    })?
+                    .to_lowercase();
+                if actual != expected {
+                    let _ = fs::remove_file(&dest).await;
+                    return Err(CogniaError::ChecksumMismatch {
+                        expected,
+                        actual,
+                    });
+                }
+            }
+        }
 
         Ok(InstallReceipt {
             name: req.name,

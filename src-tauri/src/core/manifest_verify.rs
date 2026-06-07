@@ -16,10 +16,12 @@
 //!   provenance is recorded when a provider exposes it, but since we do not
 //!   control the install bytes, enforcement is Tier B (version pinning).
 //!
-//! Byte-level enforcement of regular github-provider installs requires
-//! threading an expected checksum into `InstallRequest`.
-// TODO(phase3-followup): thread expected_checksum into InstallRequest for
-// github-provider installs so Tier A covers them too.
+//! Regular github-provider installs are Tier A too:
+//! `InstallRequest.expected_checksum` (caller-supplied, hard-fail on
+//! mismatch) with automatic SHASUMS sibling-asset discovery as the fallback
+//! — see `provider/github.rs::install`. Lock-driven checksum threading
+//! through the string-spec BatchManager path remains future work (specs
+//! cannot carry checksums today).
 
 use crate::config::lockfile::{ChecksumInfo, LockedPackage};
 use crate::error::{CogniaError, CogniaResult};

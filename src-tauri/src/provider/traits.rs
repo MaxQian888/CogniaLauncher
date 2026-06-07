@@ -97,6 +97,12 @@ pub struct InstallRequest {
     /// Skip artifact integrity checks (queue retry mode).
     #[serde(default)]
     pub skip_integrity: bool,
+    /// Expected sha256 of the downloaded artifact (Tier A verification).
+    /// Only meaningful for self-download providers (github); a mismatch is
+    /// always a hard failure. When absent, self-download providers attempt
+    /// SHASUMS auto-discovery from the release instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_checksum: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -657,6 +663,30 @@ pub struct ArtifactInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_install_request_expected_checksum_serde() {
+        // Default: absent (legacy payloads must keep deserializing).
+        let request = InstallRequest::default();
+        assert!(request.expected_checksum.is_none());
+        let json = serde_json::to_string(&request).unwrap();
+        assert!(!json.contains("expected_checksum"));
+
+        let legacy: InstallRequest =
+            serde_json::from_str(r#"{"name":"x","version":null,"global":true,"force":false}"#)
+                .unwrap();
+        assert!(legacy.expected_checksum.is_none());
+
+        // Roundtrip with a checksum set.
+        let with_checksum = InstallRequest {
+            name: "tool".into(),
+            expected_checksum: Some("abc123".into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&with_checksum).unwrap();
+        let parsed: InstallRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.expected_checksum.as_deref(), Some("abc123"));
+    }
 
     #[test]
     fn test_install_progress_event_new() {

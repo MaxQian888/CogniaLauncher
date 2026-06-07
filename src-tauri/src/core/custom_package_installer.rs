@@ -175,7 +175,9 @@ fn checksum_asset_candidates(asset_name: &str) -> Vec<String> {
     ]
 }
 
-fn find_checksum_asset<'a>(
+/// Find the checksum-file sibling of `asset_name` in a release's asset list
+/// (also reused by the github provider's own install verification).
+pub fn find_checksum_asset<'a>(
     assets: &'a [GitHubAsset],
     asset_name: &str,
 ) -> Option<&'a GitHubAsset> {
