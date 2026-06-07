@@ -5180,8 +5180,14 @@ async fn cmd_manifest(
                     .map(|r| (r.successful.len(), r.failed.len()))
                     .unwrap_or((0, 0));
                 println!("Applied: {} succeeded, {} failed", ok, failed);
+                if !report.custom_installed.is_empty() {
+                    println!("Custom packages: {}", report.custom_installed.join(", "));
+                }
                 for err in &report.environment_errors {
                     eprintln!("environment error: {}", err);
+                }
+                for err in &report.custom_errors {
+                    eprintln!("custom package error: {}", err);
                 }
                 if let Some(failure) = &report.hook_failure {
                     eprintln!("hook error: {}", failure);
@@ -5192,7 +5198,11 @@ async fn cmd_manifest(
                 .as_ref()
                 .map(|r| !r.failed.is_empty())
                 .unwrap_or(false);
-            if failed || !report.environment_errors.is_empty() || report.hook_failure.is_some() {
+            if failed
+                || !report.environment_errors.is_empty()
+                || !report.custom_errors.is_empty()
+                || report.hook_failure.is_some()
+            {
                 EXIT_ERROR
             } else {
                 EXIT_OK

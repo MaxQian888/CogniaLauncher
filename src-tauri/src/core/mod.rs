@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod batch;
 pub mod custom_detection;
+pub mod custom_package_installer;
 pub mod environment;
 pub mod eol;
 pub mod health_check;

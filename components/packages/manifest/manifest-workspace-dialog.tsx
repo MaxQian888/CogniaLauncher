@@ -513,6 +513,18 @@ export function ManifestWorkspaceDialog({
                     })}
                   </p>
                 )}
+                {(applyReport.custom_installed?.length ?? 0) > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("packages.manifest.customInstalled", {
+                      list: (applyReport.custom_installed ?? []).join(", "),
+                    })}
+                  </p>
+                )}
+                {(applyReport.custom_errors ?? []).map((error, index) => (
+                  <p key={index} className="mt-1 text-xs text-destructive">
+                    {error}
+                  </p>
+                ))}
                 {applyReport.hook_failure && (
                   <p
                     className="mt-1 text-xs text-destructive"

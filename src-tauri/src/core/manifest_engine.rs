@@ -29,6 +29,7 @@ use crate::config::manifest::{
 use crate::config::Settings;
 use crate::core::batch::{BatchManager, BatchResult};
 use crate::core::environment::EnvironmentManager;
+use crate::core::custom_package_installer::{install_custom_package, CustomInstallContext};
 use crate::core::manifest_hooks::{run_hooks, HookContext, HookOutcome};
 use crate::core::manifest_trust::{
     canonical_manifest_path, hooks_content_hash, manifest_has_hooks, manifest_hook_commands,
@@ -216,6 +217,12 @@ pub struct ApplyReport {
     /// Set when a non-downgraded hook failed; the operation aborted there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hook_failure: Option<String>,
+    /// Custom packages realized by this run (`name@version`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_installed: Vec<String>,
+    /// Per-custom-package failures (install or missing binaries).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_errors: Vec<String>,
     pub lock_written: bool,
     pub dry_run: bool,
 }
@@ -231,6 +238,8 @@ impl ApplyReport {
             trust_required: None,
             hook_outcomes: Vec::new(),
             hook_failure: None,
+            custom_installed: Vec::new(),
+            custom_errors: Vec::new(),
             lock_written: false,
             dry_run,
         }
@@ -678,9 +687,22 @@ impl ManifestEngine {
             }
         }
 
-        if options.dry_run || planned.is_empty() {
+        // Custom packages pending install: not yet locked, or update requested.
+        let pending_customs: Vec<&crate::config::manifest::CustomPackageDep> = manifest
+            .custom_packages
+            .iter()
+            .filter(|dep| options.update || lock.get_package(&dep.name).is_none())
+            .collect();
+
+        if options.dry_run || (planned.is_empty() && pending_customs.is_empty()) {
+            // Surface pending custom installs in the dry-run plan (display
+            // only — they never reach the BatchManager).
+            let mut display_planned = planned;
+            for dep in &pending_customs {
+                display_planned.push(format!("custom:{}", dep.name));
+            }
             return Ok(ApplyReport {
-                planned,
+                planned: display_planned,
                 result: None,
                 environments_applied,
                 environment_errors,
@@ -688,47 +710,135 @@ impl ManifestEngine {
                 trust_required: None,
                 hook_outcomes: Vec::new(),
                 hook_failure: None,
+                custom_installed: Vec::new(),
+                custom_errors: Vec::new(),
                 lock_written: false,
                 dry_run: options.dry_run,
             });
         }
 
         // Execute through the BatchManager (pins + install options enforced).
-        let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
-        let result = manager
-            .batch_install(
-                crate::core::batch::BatchInstallRequest {
-                    packages: planned.clone(),
-                    dry_run: false,
-                    parallel: true,
-                    force: options.update,
-                    global: true,
-                },
-                |_| {},
+        let result = if planned.is_empty() {
+            None
+        } else {
+            let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
+            Some(
+                manager
+                    .batch_install(
+                        crate::core::batch::BatchInstallRequest {
+                            packages: planned.clone(),
+                            dry_run: false,
+                            parallel: true,
+                            force: options.update,
+                            global: true,
+                        },
+                        |_| {},
+                    )
+                    .await?,
             )
-            .await?;
+        };
 
         // Record realized versions in the lock.
-        for item in &result.successful {
+        let successful: &[crate::core::batch::BatchItemResult] = result
+            .as_ref()
+            .map(|r| r.successful.as_slice())
+            .unwrap_or(&[]);
+        for item in successful {
             lock.lock_package(LockedPackage::new(
                 &item.name,
                 &item.version,
                 &item.provider,
             ));
         }
+
+        // ── Custom packages (github releases / direct URLs) ──
+        // Installed AFTER regular packages so post_install hooks see both.
+        // The trust gate above already covers per-package post_install
+        // commands (they are part of the hooks content hash).
+        let mut hook_outcomes = Vec::new();
+        let mut hook_failure: Option<String> = None;
+        let mut custom_installed = Vec::new();
+        let mut custom_errors = Vec::new();
+        if !pending_customs.is_empty() {
+            let github = github_provider_from_settings(&self.settings);
+            let install_ctx = CustomInstallContext {
+                github: &github,
+                platform: crate::platform::env::current_platform(),
+                arch: crate::platform::env::current_arch(),
+                shim_base_dir: self.settings.get_root_dir(),
+            };
+            for dep in pending_customs {
+                match install_custom_package(dep, &install_ctx).await {
+                    Ok(outcome) => {
+                        let mut locked =
+                            LockedPackage::new(&outcome.name, &outcome.version, "custom");
+                        locked.checksum = outcome.checksum.clone();
+                        locked.checksum_source = outcome.checksum_source;
+                        locked.source = Some(outcome.source.clone());
+                        lock.lock_package(locked);
+
+                        if !outcome.missing_binaries.is_empty() {
+                            custom_errors.push(format!(
+                                "{}: declared binaries not found after extraction: {}",
+                                outcome.name,
+                                outcome.missing_binaries.join(", ")
+                            ));
+                        }
+
+                        // Per-package post_install commands run through the
+                        // shared hook executor (abort-by-default semantics).
+                        if !dep.post_install.is_empty() {
+                            let hooks: Vec<crate::config::manifest::HookCommand> = dep
+                                .post_install
+                                .iter()
+                                .map(|run| crate::config::manifest::HookCommand {
+                                    run: run.clone(),
+                                    platforms: Vec::new(),
+                                    on_failure: None,
+                                })
+                                .collect();
+                            let spec =
+                                vec![format!("custom:{}@{}", outcome.name, outcome.version)];
+                            let hook_report = run_hooks(
+                                &hooks,
+                                &HookContext {
+                                    manifest_path,
+                                    installed_specs: &spec,
+                                    platform: &platform,
+                                },
+                            )
+                            .await;
+                            let failure = hook_report.failure_summary();
+                            hook_outcomes.extend(hook_report.outcomes);
+                            if let Some(failure) = failure {
+                                hook_failure =
+                                    Some(format!("{} post_install: {}", outcome.name, failure));
+                                custom_installed
+                                    .push(format!("{}@{}", outcome.name, outcome.version));
+                                break;
+                            }
+                        }
+
+                        custom_installed.push(format!("{}@{}", outcome.name, outcome.version));
+                    }
+                    Err(err) => custom_errors.push(format!("{}: {}", dep.name, err)),
+                }
+            }
+        }
         lock.update_hash();
 
-        // post_install hooks run after installs succeeded and the lock
-        // reflects reality. A non-downgraded failure aborts the apply
+        // Global post_install hooks run after ALL installs succeeded and the
+        // lock reflects reality. A non-downgraded failure aborts the apply
         // (reported via hook_failure; remaining hooks were not run).
-        let mut hook_outcomes = Vec::new();
-        let mut hook_failure = None;
-        if !manifest.hooks.post_install.is_empty() && !result.successful.is_empty() {
-            let installed_specs: Vec<String> = result
-                .successful
+        if hook_failure.is_none()
+            && !manifest.hooks.post_install.is_empty()
+            && (!successful.is_empty() || !custom_installed.is_empty())
+        {
+            let mut installed_specs: Vec<String> = successful
                 .iter()
                 .map(|item| format!("{}:{}@{}", item.provider, item.name, item.version))
                 .collect();
+            installed_specs.extend(custom_installed.iter().map(|entry| format!("custom:{}", entry)));
             let hook_report = run_hooks(
                 &manifest.hooks.post_install,
                 &HookContext {
@@ -739,18 +849,20 @@ impl ManifestEngine {
             )
             .await;
             hook_failure = hook_report.failure_summary();
-            hook_outcomes = hook_report.outcomes;
+            hook_outcomes.extend(hook_report.outcomes);
         }
 
         Ok(ApplyReport {
             planned,
-            result: Some(result),
+            result,
             environments_applied,
             environment_errors,
             environments_skipped,
             trust_required: None,
             hook_outcomes,
             hook_failure,
+            custom_installed,
+            custom_errors,
             lock_written: true,
             dry_run: false,
         })
@@ -983,10 +1095,26 @@ impl ManifestEngine {
             trust_required: None,
             hook_outcomes,
             hook_failure,
+            custom_installed: Vec::new(),
+            custom_errors: Vec::new(),
             lock_written: true,
             dry_run: false,
         })
     }
+}
+
+/// GitHub provider configured the same way the registry configures it
+/// (settings token, env fallback).
+fn github_provider_from_settings(
+    settings: &Settings,
+) -> crate::provider::github::GitHubProvider {
+    let token = settings
+        .providers
+        .get("github")
+        .and_then(|ps| ps.extra.get("token"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    crate::provider::github::GitHubProvider::new().with_token(token)
 }
 
 // ---------------------------------------------------------------------------

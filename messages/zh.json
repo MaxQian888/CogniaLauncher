@@ -2309,6 +2309,7 @@
       "environmentsSkipped": "已跳过（其他平台专用）：{list}",
       "hookFailed": "清单 hook 执行失败：{error}",
       "hooksRan": "Hooks：{ok}/{total} 成功",
+      "customInstalled": "自定义包：{list}",
       "trust": {
         "title": "信任此清单的 hooks？",
         "description": "此清单声明了将在应用/更新时执行的 shell 命令。请确认来源可信后再继续。",

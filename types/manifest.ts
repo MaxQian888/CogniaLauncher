@@ -172,6 +172,10 @@ export interface ManifestApplyReport {
   hook_outcomes?: ManifestHookOutcome[];
   /** Set when a non-downgraded hook failed (operation aborted there). */
   hook_failure?: string | null;
+  /** Custom packages realized by this run (`name@version`). */
+  custom_installed?: string[];
+  /** Per-custom-package failures (install or missing binaries). */
+  custom_errors?: string[];
   lock_written: boolean;
   dry_run: boolean;
 }

@@ -2309,6 +2309,7 @@
       "environmentsSkipped": "Skipped (other platforms): {list}",
       "hookFailed": "Manifest hook failed: {error}",
       "hooksRan": "Hooks: {ok}/{total} succeeded",
+      "customInstalled": "Custom packages: {list}",
       "trust": {
         "title": "Trust manifest hooks?",
         "description": "This manifest declares shell commands that will run during apply/update. Only continue if you trust their source.",
