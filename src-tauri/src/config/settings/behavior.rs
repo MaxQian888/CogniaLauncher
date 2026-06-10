@@ -889,6 +889,9 @@ impl Settings {
             ["env_management", "auto_writeback_on_upgrade"] => {
                 Some(self.env_management.auto_writeback_on_upgrade.to_string())
             }
+            ["env_management", "detection_strategy"] => {
+                Some(self.env_management.detection_strategy.as_str().to_string())
+            }
             // Per-environment settings payload (serialized JSON).
             ["env_settings", env_type] => self.env_settings.get(*env_type).cloned(),
             ["providers", _provider, "token"] => None,
@@ -1459,6 +1462,17 @@ impl Settings {
                 self.env_management.auto_writeback_on_upgrade = value
                     .parse()
                     .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
+            }
+            ["env_management", "detection_strategy"] => {
+                self.env_management.detection_strategy =
+                    crate::config::DetectionStrategy::parse(value).ok_or_else(
+                        || {
+                            CogniaError::Config(
+                                "Invalid detection_strategy (expected first-available | prefer-cognia | only-cognia)"
+                                    .into(),
+                            )
+                        },
+                    )?;
             }
             // Per-environment settings payload (serialized JSON). An empty
             // value clears the stored settings for that environment.

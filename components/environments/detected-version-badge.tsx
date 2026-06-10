@@ -20,6 +20,7 @@ import {
   getDetectionSourceI18nKey,
   isDetectedVersionCompatible,
 } from "@/lib/environment-detection";
+import type { DetectionCandidate } from "@/types/tauri";
 
 interface DetectedVersionBadgeProps {
   version: string;
@@ -27,6 +28,9 @@ interface DetectedVersionBadgeProps {
   sourceType?: string;
   /** Full path of the file that produced the detection (tooltip detail). */
   sourcePath?: string | null;
+  /** All sources that declared a version in the winning directory (selected
+   * one first); the extras are shown as "also declared by" alternatives. */
+  candidates?: DetectionCandidate[];
   currentVersion?: string | null;
   t: (key: string, params?: Record<string, string | number>) => string;
   compact?: boolean;
@@ -44,11 +48,33 @@ export function DetectedVersionBadge({
   source,
   sourceType,
   sourcePath,
+  candidates,
   currentVersion,
   t,
   compact = false,
 }: DetectedVersionBadgeProps) {
   const formattedSource = formatDetectionSource(source, sourceType);
+  // Sources other than the selected one — the alternatives the detection
+  // strategy passed over (shown so the choice is transparent).
+  const alternatives = (candidates ?? []).filter(
+    (candidate) => candidate.source !== source,
+  );
+  const alternativesNode =
+    alternatives.length > 0 ? (
+      <div className="mt-1 border-t pt-1">
+        <p className="text-xs text-muted-foreground">
+          {t("environments.detectionAlsoDeclared")}
+        </p>
+        {alternatives.map((candidate) => (
+          <p key={candidate.source} className="text-xs">
+            <span className="font-mono">
+              {formatDetectionSource(candidate.source, candidate.source_type)}
+            </span>{" "}
+            → <span className="font-mono">{candidate.version}</span>
+          </p>
+        ))}
+      </div>
+    ) : null;
   const isMismatch =
     currentVersion != null &&
     !isDetectedVersionCompatible(currentVersion, version);
@@ -75,7 +101,7 @@ export function DetectedVersionBadge({
       </Badge>
     );
 
-    if (!sourceLabel) return badge;
+    if (!sourceLabel && !alternativesNode) return badge;
 
     return (
       <Tooltip>
@@ -83,9 +109,12 @@ export function DetectedVersionBadge({
           <span>{badge}</span>
         </TooltipTrigger>
         <TooltipContent>
-          <p className="text-xs">
-            {sourceLabel}: <span className="font-mono">{sourceDetail}</span>
-          </p>
+          {sourceLabel && (
+            <p className="text-xs">
+              {sourceLabel}: <span className="font-mono">{sourceDetail}</span>
+            </p>
+          )}
+          {alternativesNode}
         </TooltipContent>
       </Tooltip>
     );
@@ -113,17 +142,20 @@ export function DetectedVersionBadge({
             {t("environments.detected")}: {version} ({formattedSource})
           </Badge>
         </TooltipTrigger>
-        {sourceLabel && (
+        {(sourceLabel || alternativesNode) && (
           <TooltipContent>
-            <p className="text-xs">
-              {sourceLabel}
-              {sourcePath && (
-                <>
-                  {": "}
-                  <span className="font-mono">{sourceDetail}</span>
-                </>
-              )}
-            </p>
+            {sourceLabel && (
+              <p className="text-xs">
+                {sourceLabel}
+                {sourcePath && (
+                  <>
+                    {": "}
+                    <span className="font-mono">{sourceDetail}</span>
+                  </>
+                )}
+              </p>
+            )}
+            {alternativesNode}
           </TooltipContent>
         )}
       </Tooltip>

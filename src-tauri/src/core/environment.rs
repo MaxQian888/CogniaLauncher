@@ -42,6 +42,22 @@ pub struct DetectedEnvironment {
     /// Stable source category used by frontend mapping (`local`, `manifest`, `global`).
     #[serde(default = "default_detected_source_type")]
     pub source_type: String,
+    /// Every source that declared a version for this environment in the winning
+    /// directory (the selected one is first). Surfaces "why this version" and
+    /// the alternatives the detection strategy decided against. Empty for
+    /// non-project-detection results (global fallback, session pins).
+    #[serde(default)]
+    pub candidates: Vec<DetectionCandidate>,
+}
+
+/// One source that declared a version for an environment in the winning
+/// directory, retained for UI transparency about detection precedence.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetectionCandidate {
+    pub source: String,
+    pub version: String,
+    pub source_path: Option<PathBuf>,
+    pub source_type: String,
 }
 
 fn default_detected_source_type() -> String {
@@ -545,13 +561,25 @@ impl EnvironmentManager {
         })
     }
 
+    /// The user's configured detection precedence policy, loaded from settings
+    /// (defaults to `FirstAvailable` when settings are unreadable).
+    async fn detection_strategy() -> crate::config::DetectionStrategy {
+        crate::config::Settings::load()
+            .await
+            .map(|s| s.env_management.detection_strategy)
+            .unwrap_or_default()
+    }
+
     pub async fn detect_version(
         &self,
         env_type: &str,
         start_path: &Path,
     ) -> CogniaResult<Option<DetectedEnvironment>> {
         let logical = normalize_env_type(env_type);
-        let sources = super::project_env_detect::default_enabled_detection_sources(&logical);
+        let sources = super::project_env_detect::apply_detection_strategy(
+            super::project_env_detect::default_enabled_detection_sources(&logical),
+            Self::detection_strategy().await,
+        );
         self.detect_version_with_sources(&logical, start_path, &sources)
             .await
     }
@@ -588,6 +616,7 @@ impl EnvironmentManager {
                     source: "global".to_string(),
                     source_path: None,
                     source_type: "global".to_string(),
+                    candidates: Vec::new(),
                 }));
             }
         }
@@ -600,11 +629,15 @@ impl EnvironmentManager {
         start_path: &Path,
     ) -> CogniaResult<Vec<DetectedEnvironment>> {
         let all_types = SystemEnvironmentType::all();
+        let strategy = Self::detection_strategy().await;
         let mut detected = Vec::with_capacity(all_types.len());
         for env in &all_types {
             let env_type = env.env_type();
             let logical = normalize_env_type(env_type);
-            let sources = super::project_env_detect::default_enabled_detection_sources(&logical);
+            let sources = super::project_env_detect::apply_detection_strategy(
+                super::project_env_detect::default_enabled_detection_sources(&logical),
+                strategy,
+            );
             if let Some(item) = self
                 .detect_version_with_sources(&logical, start_path, &sources)
                 .await?
@@ -696,6 +729,32 @@ impl EnvironmentManager {
             .resolve_provider(env_type, provider_id, Some(version))
             .await?;
         provider.get_env_modifications(version)
+    }
+
+    /// Build a single set of environment modifications that activates EVERY
+    /// version detected for `dir` — a project may pin node AND python AND go
+    /// simultaneously. Returns the merged modifications plus the detected
+    /// environments. Used by the shell auto-activation hook.
+    pub async fn get_merged_modifications_for_dir(
+        &self,
+        dir: &Path,
+    ) -> CogniaResult<(EnvModifications, Vec<DetectedEnvironment>)> {
+        let detected = self.detect_all_versions(dir).await?;
+        let mut merged = EnvModifications::new();
+        for env in &detected {
+            if let Ok(mods) = self
+                .get_env_modifications(&env.env_type, &env.version, None)
+                .await
+            {
+                merged.path_prepend.extend(mods.path_prepend);
+                merged.path_append.extend(mods.path_append);
+                for (key, value) in mods.set_variables {
+                    merged.set_variables.insert(key, value);
+                }
+                merged.unset_variables.extend(mods.unset_variables);
+            }
+        }
+        Ok((merged, detected))
     }
 
     pub async fn get_available_versions(

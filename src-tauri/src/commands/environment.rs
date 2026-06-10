@@ -3087,8 +3087,9 @@ pub async fn env_current_version(
 #[tauri::command]
 pub async fn env_get_detection_sources(env_type: String) -> Result<Vec<String>, String> {
     let logical = EnvironmentManager::logical_env_type(&env_type);
-    let sources = crate::core::project_env_detect::default_detection_sources(&logical);
-    Ok(sources.iter().map(|s| s.to_string()).collect())
+    // Includes the cognia.toml aggregation layer so the UI lists it as a
+    // toggleable detection source alongside tool-native files.
+    Ok(crate::core::project_env_detect::all_detection_sources(&logical))
 }
 
 /// Get the backend-authoritative default-enabled detection file sources for a given environment type.
@@ -3107,10 +3108,9 @@ pub async fn env_get_all_detection_sources(
     let mut result = std::collections::HashMap::new();
     for env in SystemEnvironmentType::all() {
         let env_type = env.env_type();
-        let sources = crate::core::project_env_detect::default_detection_sources(env_type);
         result.insert(
             env_type.to_string(),
-            sources.iter().map(|s| s.to_string()).collect(),
+            crate::core::project_env_detect::all_detection_sources(env_type),
         );
     }
     Ok(result)

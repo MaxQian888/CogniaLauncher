@@ -566,6 +566,45 @@ fn normalize_level(value: &str) -> String {
     value.to_uppercase()
 }
 
+/// Parse a textual log level into a `log::LevelFilter`. Unknown values fall back to Info.
+pub fn parse_level_filter(value: &str) -> log::LevelFilter {
+    match value.trim().to_lowercase().as_str() {
+        "trace" => log::LevelFilter::Trace,
+        "debug" => log::LevelFilter::Debug,
+        "warn" => log::LevelFilter::Warn,
+        "error" => log::LevelFilter::Error,
+        _ => log::LevelFilter::Info,
+    }
+}
+
+/// Set the backend log level: applies immediately via the global max-level gate
+/// (the log plugin dispatch is built wide open at Trace) and persists to settings.
+///
+/// In debug builds CrabNebula DevTools owns logging instead of tauri-plugin-log,
+/// so only the persisted value changes there.
+#[tauri::command]
+pub async fn log_set_level(
+    level: String,
+    settings: tauri::State<'_, SharedSettings>,
+) -> Result<(), String> {
+    let normalized = level.trim().to_lowercase();
+    if !is_known_level(&normalized) {
+        return Err(format!("Unknown log level: {level}"));
+    }
+
+    // Apply first — this cannot fail, so the live session always reflects the
+    // requested level even if persisting below errors out.
+    #[cfg(not(debug_assertions))]
+    log::set_max_level(parse_level_filter(&normalized));
+
+    let mut guard = settings.write().await;
+    guard
+        .set_value("log.log_level", &normalized)
+        .map_err(|e| e.to_string())?;
+    guard.save().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn log_list_files(app: AppHandle) -> Result<Vec<LogFileInfo>, String> {
     let log_dir = get_log_dir(&app).ok_or("Failed to get log directory")?;
@@ -1666,6 +1705,27 @@ mod tests {
             .iter()
             .map(|entry| entry.message.clone())
             .collect::<Vec<_>>()
+    }
+
+    #[test]
+    fn parse_level_filter_maps_known_levels() {
+        assert_eq!(parse_level_filter("trace"), log::LevelFilter::Trace);
+        assert_eq!(parse_level_filter("debug"), log::LevelFilter::Debug);
+        assert_eq!(parse_level_filter("info"), log::LevelFilter::Info);
+        assert_eq!(parse_level_filter("warn"), log::LevelFilter::Warn);
+        assert_eq!(parse_level_filter("error"), log::LevelFilter::Error);
+    }
+
+    #[test]
+    fn parse_level_filter_tolerates_case_and_whitespace() {
+        assert_eq!(parse_level_filter(" TRACE "), log::LevelFilter::Trace);
+        assert_eq!(parse_level_filter("Warn"), log::LevelFilter::Warn);
+    }
+
+    #[test]
+    fn parse_level_filter_falls_back_to_info() {
+        assert_eq!(parse_level_filter("verbose"), log::LevelFilter::Info);
+        assert_eq!(parse_level_filter(""), log::LevelFilter::Info);
     }
 
     #[test]

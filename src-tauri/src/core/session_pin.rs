@@ -85,6 +85,7 @@ fn session_detected(pin: &SessionPin) -> DetectedEnvironment {
         source: "session".to_string(),
         source_path: None,
         source_type: "session".to_string(),
+        candidates: Vec::new(),
     }
 }
 

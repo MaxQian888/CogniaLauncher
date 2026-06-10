@@ -135,6 +135,7 @@ mod tests {
             source: source.to_string(),
             source_path: Some(PathBuf::from("D:\\proj")),
             source_type: source_type.to_string(),
+            candidates: Vec::new(),
         }
     }
 

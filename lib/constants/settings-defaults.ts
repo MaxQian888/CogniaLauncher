@@ -61,6 +61,7 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   // Environment management
   "env_management.auto_install_missing": "false",
   "env_management.auto_writeback_on_upgrade": "false",
+  "env_management.detection_strategy": "first-available",
 
   // Shortcuts (recorder keys are custom-rendered but their defaults are
   // centralized here; extracted from the former DEFAULT_SHORTCUTS map)

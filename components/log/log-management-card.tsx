@@ -26,7 +26,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useLocale } from "@/components/providers/locale-provider";
-import { isTauri, configGet, configSet } from "@/lib/tauri";
+import { isTauri, configGet, configSet, logSetLevel } from "@/lib/tauri";
 import type {
   LogActionResult,
   LogCleanupPreviewSummary,
@@ -162,7 +162,13 @@ export function LogManagementCard({
       setPolicySaveState("saving");
       setPolicySaveError(null);
       try {
-        await configSet(key, value);
+        if (key === "log.log_level") {
+          // Dedicated command: persists the setting AND hot-applies the level
+          // to the running backend logger without requiring a restart.
+          await logSetLevel(value);
+        } else {
+          await configSet(key, value);
+        }
         setPolicySaveState("saved");
         setLastFailedWrite(null);
         return true;

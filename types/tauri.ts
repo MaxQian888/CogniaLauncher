@@ -83,12 +83,23 @@ export interface InstalledVersion {
   is_current: boolean;
 }
 
+/** One source that declared a version in the winning directory. */
+export interface DetectionCandidate {
+  source: string;
+  version: string;
+  source_path: string | null;
+  source_type: string;
+}
+
 export interface DetectedEnvironment {
   env_type: string;
   version: string;
   source: string;
   source_path: string | null;
   source_type?: 'local' | 'manifest' | 'global' | 'unknown';
+  /** Every source that declared a version in the winning directory (selected
+   * one first); surfaces the alternatives the detection strategy passed over. */
+  candidates?: DetectionCandidate[];
 }
 
 export interface EnvVersionMutationResult {

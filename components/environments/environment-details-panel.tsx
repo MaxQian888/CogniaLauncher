@@ -306,6 +306,8 @@ export function EnvironmentDetailsPanel({
                   version={detectedVersion.version}
                   source={detectedVersion.source}
                   sourceType={detectedVersion.source_type}
+                  sourcePath={detectedVersion.source_path}
+                  candidates={detectedVersion.candidates}
                   currentVersion={env.current_version}
                   t={t}
                 />

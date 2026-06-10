@@ -153,6 +153,33 @@ fn test_get_set_resolve_strategy_all_variants() {
 }
 
 #[test]
+fn test_get_set_detection_strategy_all_variants() {
+    let mut s = Settings::default();
+    // Default is first-available.
+    assert_eq!(
+        s.get_value("env_management.detection_strategy"),
+        Some("first-available".to_string())
+    );
+    for (input, expected) in [
+        ("first-available", DetectionStrategy::FirstAvailable),
+        ("prefer-cognia", DetectionStrategy::PreferCognia),
+        ("only-cognia", DetectionStrategy::OnlyCognia),
+    ] {
+        s.set_value("env_management.detection_strategy", input)
+            .unwrap();
+        assert_eq!(s.env_management.detection_strategy, expected);
+        assert_eq!(
+            s.get_value("env_management.detection_strategy"),
+            Some(input.to_string())
+        );
+    }
+    // Invalid value is rejected.
+    assert!(s
+        .set_value("env_management.detection_strategy", "bogus")
+        .is_err());
+}
+
+#[test]
 fn test_get_set_auto_update_metadata() {
     let mut s = Settings::default();
     assert_eq!(

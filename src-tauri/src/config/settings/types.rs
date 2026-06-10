@@ -32,6 +32,44 @@ pub struct Settings {
     pub env_settings: HashMap<String, String>,
 }
 
+/// Precedence policy for project version detection when several sources declare
+/// a version for the same environment (proto-style `detect-strategy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum DetectionStrategy {
+    /// Walk deepest-first; within a directory the first matching enabled source
+    /// wins (tool-native files take their declared priority, cognia.toml last).
+    /// Closest to the historical behavior.
+    #[default]
+    FirstAvailable,
+    /// cognia.toml wins over tool-native files at the same level, falling back
+    /// to tool-native files where cognia.toml declares nothing.
+    PreferCognia,
+    /// Only cognia.toml is consulted; tool-native files are ignored entirely.
+    OnlyCognia,
+}
+
+impl DetectionStrategy {
+    /// Stable kebab-case identifier used in config values and the IPC contract.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DetectionStrategy::FirstAvailable => "first-available",
+            DetectionStrategy::PreferCognia => "prefer-cognia",
+            DetectionStrategy::OnlyCognia => "only-cognia",
+        }
+    }
+
+    /// Parse a kebab-case identifier; `None` for unknown values.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "first-available" => Some(DetectionStrategy::FirstAvailable),
+            "prefer-cognia" => Some(DetectionStrategy::PreferCognia),
+            "only-cognia" => Some(DetectionStrategy::OnlyCognia),
+            _ => None,
+        }
+    }
+}
+
 /// Environment-management behavior toggles.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -41,6 +79,8 @@ pub struct EnvManagementSettings {
     pub auto_install_missing: bool,
     /// Write the new version back to the pin source file after an upgrade.
     pub auto_writeback_on_upgrade: bool,
+    /// Precedence policy when multiple detection sources coexist.
+    pub detection_strategy: DetectionStrategy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,9 +348,10 @@ pub struct LogSettings {
     pub max_retention_days: u32,
     /// Maximum total size of all log files in MB (0 = unlimited)
     pub max_total_size_mb: u32,
-    /// Automatically clean old logs on startup
+    /// Automatically clean old logs on startup and periodically at runtime
     pub auto_cleanup: bool,
-    /// Backend log level (trace/debug/info/warn/error). Applied on next app restart.
+    /// Backend log level (trace/debug/info/warn/error). Applied immediately
+    /// via the `log_set_level` command (release builds).
     pub log_level: String,
 }
 

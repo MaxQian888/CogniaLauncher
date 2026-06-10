@@ -1,4 +1,4 @@
-use crate::core::DetectedEnvironment;
+use crate::core::{DetectedEnvironment, DetectionCandidate};
 use crate::error::CogniaResult;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,10 @@ const CPP_VCPKG_MANIFEST_SOURCE: &str = "vcpkg.json";
 const CPP_VCPKG_CONFIGURATION_SOURCE: &str = "vcpkg-configuration.json";
 const CPP_CONANFILE_TXT_SOURCE: &str = "conanfile.txt";
 const CPP_CONANFILE_PY_SOURCE: &str = "conanfile.py";
+
+/// Aggregation-layer detection source: the project's own `cognia.toml`
+/// `[environments]` table. Appended last so tool-native pins always win.
+pub const COGNIA_TOML_SOURCE: &str = "cognia.toml (environments)";
 
 /// Default detection sources for a logical environment type.
 ///
@@ -197,16 +201,66 @@ pub fn default_detection_sources(env_type: &str) -> &'static [&'static str] {
 ///
 /// We intentionally enable every supported authoritative source by default so
 /// new and existing projects do not silently miss valid runtime pins.
-pub fn default_enabled_detection_sources(env_type: &str) -> Vec<String> {
-    default_detection_sources(env_type)
+/// Every detection source for live use: the tool-native table plus the
+/// `cognia.toml` aggregation layer appended last (so any tool-native pin in the
+/// same or a nearer directory always wins). The static `default_detection_sources`
+/// table stays tool-native only (it drives frontend `DEFAULT_DETECTION_FILES`
+/// sync and the contract tests); cognia.toml is surfaced as an additional
+/// available/toggleable source through this derived list.
+pub fn all_detection_sources(env_type: &str) -> Vec<String> {
+    let mut sources: Vec<String> = default_detection_sources(env_type)
         .iter()
         .map(|s| (*s).to_string())
-        .collect()
+        .collect();
+    if !sources.is_empty() {
+        sources.push(COGNIA_TOML_SOURCE.to_string());
+    }
+    sources
+}
+
+pub fn default_enabled_detection_sources(env_type: &str) -> Vec<String> {
+    all_detection_sources(env_type)
+}
+
+/// Reorder an enabled-source list according to the user's detection strategy
+/// (proto-style precedence). `FirstAvailable` keeps the list as-is (tool-native
+/// priority, cognia.toml last); `PreferCognia` floats cognia.toml to the front
+/// so it wins at the same directory level; `OnlyCognia` drops every tool-native
+/// source. Applied per env-type just before [`detect_env_version`].
+pub fn apply_detection_strategy(
+    sources: Vec<String>,
+    strategy: crate::config::DetectionStrategy,
+) -> Vec<String> {
+    use crate::config::DetectionStrategy;
+    match strategy {
+        DetectionStrategy::FirstAvailable => sources,
+        DetectionStrategy::PreferCognia => {
+            let mut reordered = Vec::with_capacity(sources.len());
+            if sources.iter().any(|s| s == COGNIA_TOML_SOURCE) {
+                reordered.push(COGNIA_TOML_SOURCE.to_string());
+            }
+            reordered.extend(sources.into_iter().filter(|s| s != COGNIA_TOML_SOURCE));
+            reordered
+        }
+        DetectionStrategy::OnlyCognia => {
+            if sources.iter().any(|s| s == COGNIA_TOML_SOURCE) {
+                vec![COGNIA_TOML_SOURCE.to_string()]
+            } else {
+                Vec::new()
+            }
+        }
+    }
 }
 
 pub fn classify_detection_source(env_type: &str, source: &str) -> String {
     if matches!(source, "global" | "global_default" | "system") {
         return "global".to_string();
+    }
+
+    // The aggregation layer is a manifest source; the substring heuristic below
+    // does not catch its label, so classify it explicitly.
+    if source == COGNIA_TOML_SOURCE {
+        return "manifest".to_string();
     }
 
     if env_type == "java" {
@@ -266,16 +320,30 @@ pub async fn detect_env_version(
 
     let mut current = start_dir;
     loop {
+        // Collect every source that matches in THIS directory (in priority
+        // order). The first is the winner; the rest are surfaced as candidates
+        // so the UI can explain the detection-strategy decision.
+        let mut matches: Vec<DetectionCandidate> = Vec::new();
         for source in sources_in_priority {
             if let Some(version) = detect_from_source(env_type, &current, source).await? {
-                return Ok(Some(DetectedEnvironment {
-                    env_type: env_type.to_string(),
-                    version: version.value,
+                matches.push(DetectionCandidate {
                     source: version.source,
+                    version: version.value,
                     source_path: Some(version.path),
                     source_type: classify_detection_source(env_type, source),
-                }));
+                });
             }
+        }
+
+        if let Some(winner) = matches.first().cloned() {
+            return Ok(Some(DetectedEnvironment {
+                env_type: env_type.to_string(),
+                version: winner.version,
+                source: winner.source,
+                source_path: winner.source_path,
+                source_type: winner.source_type,
+                candidates: matches,
+            }));
         }
 
         if !current.pop() {
@@ -309,6 +377,12 @@ async fn detect_from_source(
     dir: &Path,
     source: &str,
 ) -> CogniaResult<Option<DetectedValue>> {
+    // The aggregation layer is env-type-agnostic: read the version straight from
+    // cognia.toml's effective `[environments]` table.
+    if source == COGNIA_TOML_SOURCE {
+        return read_cognia_toml_env(dir, env_type).await;
+    }
+
     match env_type {
         "node" => detect_node(dir, source).await,
         "python" => detect_python(dir, source).await,
@@ -343,6 +417,39 @@ async fn detect_from_source(
         "typescript" => detect_typescript(dir, source).await,
         _ => Ok(None),
     }
+}
+
+/// Platform key matching `manifest_engine::current_platform_key`, used to honor
+/// `[platforms]` overlays when reading the aggregation layer.
+fn current_platform_key() -> String {
+    format!("{:?}", crate::platform::env::current_platform()).to_lowercase()
+}
+
+/// Read the pinned version for `env_type` from the project's `cognia.toml`
+/// effective `[environments]` table (base overlaid by the current platform).
+async fn read_cognia_toml_env(
+    dir: &Path,
+    env_type: &str,
+) -> CogniaResult<Option<DetectedValue>> {
+    let manifest = match crate::config::manifest::Manifest::load_from_dir(dir).await {
+        Ok(Some(manifest)) => manifest,
+        _ => return Ok(None),
+    };
+
+    let platform = current_platform_key();
+    let effective = manifest.get_effective_environments(&platform, None);
+    if let Some(spec) = effective.get(env_type) {
+        let version = spec.version.trim();
+        if !version.is_empty() {
+            return Ok(Some(DetectedValue {
+                value: version.to_string(),
+                source: COGNIA_TOML_SOURCE.to_string(),
+                path: dir.join(crate::config::manifest::MANIFEST_FILENAME),
+            }));
+        }
+    }
+
+    Ok(None)
 }
 
 async fn detect_node(dir: &Path, source: &str) -> CogniaResult<Option<DetectedValue>> {
@@ -4449,6 +4556,126 @@ rust-version = "1.70"
     }
 
     #[tokio::test]
+    async fn cognia_toml_detected_as_manifest_source() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        crate::platform::fs::write_file_string(
+            root.join("cognia.toml"),
+            "[environments]\nnode = \"20.11.0\"\n",
+        )
+        .await
+        .unwrap();
+
+        let sources = vec![COGNIA_TOML_SOURCE.to_string()];
+        let detected = detect_env_version("node", root, &sources)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detected.version, "20.11.0");
+        assert_eq!(detected.source, COGNIA_TOML_SOURCE);
+        assert_eq!(detected.source_type, "manifest");
+    }
+
+    #[tokio::test]
+    async fn tool_native_pin_wins_over_cognia_toml() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        crate::platform::fs::write_file_string(root.join(".nvmrc"), "18.20.0\n")
+            .await
+            .unwrap();
+        crate::platform::fs::write_file_string(
+            root.join("cognia.toml"),
+            "[environments]\nnode = \"20.11.0\"\n",
+        )
+        .await
+        .unwrap();
+
+        // Full enabled source list appends cognia.toml last, so the tool-native
+        // pin must win.
+        let sources = default_enabled_detection_sources("node");
+        let detected = detect_env_version("node", root, &sources)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detected.version, "18.20.0");
+        assert_eq!(detected.source, ".nvmrc");
+    }
+
+    #[tokio::test]
+    async fn candidates_collect_all_sources_at_winning_dir() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        crate::platform::fs::write_file_string(root.join(".nvmrc"), "18.20.0\n")
+            .await
+            .unwrap();
+        crate::platform::fs::write_file_string(
+            root.join("cognia.toml"),
+            "[environments]\nnode = \"20.11.0\"\n",
+        )
+        .await
+        .unwrap();
+
+        let sources = default_enabled_detection_sources("node");
+        let detected = detect_env_version("node", root, &sources)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Winner is the tool-native pin; both sources are surfaced as candidates.
+        assert_eq!(detected.source, ".nvmrc");
+        assert_eq!(detected.candidates.len(), 2);
+        assert_eq!(detected.candidates[0].source, ".nvmrc");
+        assert!(detected
+            .candidates
+            .iter()
+            .any(|c| c.source == COGNIA_TOML_SOURCE && c.version == "20.11.0"));
+    }
+
+    #[test]
+    fn default_enabled_sources_appends_cognia_toml() {
+        let sources = default_enabled_detection_sources("node");
+        assert_eq!(sources.last().map(String::as_str), Some(COGNIA_TOML_SOURCE));
+        // Unknown types stay empty — no aggregation layer appended.
+        assert!(default_enabled_detection_sources("unknown_lang").is_empty());
+    }
+
+    #[test]
+    fn detection_strategy_reorders_sources() {
+        use crate::config::DetectionStrategy;
+        let sources = all_detection_sources("node");
+        assert_eq!(sources.last().map(String::as_str), Some(COGNIA_TOML_SOURCE));
+
+        // FirstAvailable: unchanged (tool-native priority, cognia last).
+        let first = apply_detection_strategy(sources.clone(), DetectionStrategy::FirstAvailable);
+        assert_eq!(first, sources);
+
+        // PreferCognia: cognia.toml floats to the front, rest preserved.
+        let prefer = apply_detection_strategy(sources.clone(), DetectionStrategy::PreferCognia);
+        assert_eq!(prefer.first().map(String::as_str), Some(COGNIA_TOML_SOURCE));
+        assert_eq!(prefer.len(), sources.len());
+        assert!(prefer.contains(&".nvmrc".to_string()));
+
+        // OnlyCognia: tool-native sources dropped entirely.
+        let only = apply_detection_strategy(sources, DetectionStrategy::OnlyCognia);
+        assert_eq!(only, vec![COGNIA_TOML_SOURCE.to_string()]);
+    }
+
+    #[test]
+    fn all_detection_sources_exposes_cognia_toml_for_ui() {
+        // The UI list must include cognia.toml as a toggleable source, last,
+        // while the static tool-native table stays unchanged.
+        let all = all_detection_sources("python");
+        assert_eq!(all.last().map(String::as_str), Some(COGNIA_TOML_SOURCE));
+        assert!(!default_detection_sources("python")
+            .iter()
+            .any(|s| *s == COGNIA_TOML_SOURCE));
+        assert!(all_detection_sources("unknown_lang").is_empty());
+    }
+
+    #[tokio::test]
     async fn default_detection_sources_returns_non_empty_for_known_types() {
         for env_type in &[
             "node",
@@ -4578,6 +4805,7 @@ rust-version = "1.70"
                 "package.json (volta.node)".to_string(),
                 "package.json (engines.node)".to_string(),
                 "mise.toml".to_string(),
+                COGNIA_TOML_SOURCE.to_string(),
             ]
         );
     }
@@ -4596,6 +4824,7 @@ rust-version = "1.70"
                 JAVA_GRADLE_SOURCE.to_string(),
                 JAVA_GRADLE_WRAPPER_SOURCE.to_string(),
                 JAVA_MAVEN_WRAPPER_SOURCE.to_string(),
+                COGNIA_TOML_SOURCE.to_string(),
             ],
         );
     }

@@ -106,6 +106,43 @@ describe("DetectedVersionBadge", () => {
     expect(classes.some((c) => /file.*code/i.test(c))).toBe(true);
   });
 
+  it("renders with detection candidates without error", () => {
+    render(
+      <DetectedVersionBadge
+        {...defaultProps}
+        source="nvmrc"
+        sourceType="local"
+        candidates={[
+          { source: "nvmrc", version: "18.0.0", source_path: null, source_type: "local" },
+          {
+            source: "package.json (engines.node)",
+            version: "^18",
+            source_path: null,
+            source_type: "manifest",
+          },
+        ]}
+      />,
+    );
+    // Selected source remains the visible badge label.
+    expect(screen.getByText(/Detected.*18\.0\.0.*\(nvmrc\)/)).toBeInTheDocument();
+  });
+
+  it("renders compact badge with candidates without error", () => {
+    render(
+      <DetectedVersionBadge
+        {...defaultProps}
+        compact
+        candidates={[
+          { source: "nvmrc", version: "18.0.0", source_path: null, source_type: "local" },
+          { source: "other", version: "19", source_path: null, source_type: "manifest" },
+        ]}
+      />,
+    );
+    // Compact mode wraps the badge in a span inside the tooltip trigger, so the
+    // text appears on both the span and the badge — assert at least one match.
+    expect(screen.getAllByText(/Detected.*18\.0\.0/).length).toBeGreaterThan(0);
+  });
+
   it("shows mismatch warning when current version is not compatible", () => {
     render(
       <DetectedVersionBadge

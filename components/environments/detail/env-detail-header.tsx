@@ -94,6 +94,7 @@ export function EnvDetailHeader({
                   version={detectedVersion.version}
                   source={detectedVersion.source}
                   sourceType={detectedVersion.source_type}
+                  candidates={detectedVersion.candidates}
                   t={t}
                   compact
                 />

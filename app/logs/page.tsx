@@ -47,7 +47,7 @@ import {
   getLatestLogsWorkspaceAction,
   parseLogsWorkspaceRouteContext,
 } from "@/lib/log-workspace";
-import { isTauri } from "@/lib/tauri";
+import { isTauri, listenLogCleanupCompleted } from "@/lib/tauri";
 import type { LogCleanupOptions, LogCleanupPolicyInput } from "@/types/tauri";
 import { cn, formatBytes } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
@@ -273,6 +273,26 @@ export default function LogsPage() {
   useEffect(() => {
     refreshLogsPage();
   }, [refreshLogsPage]);
+
+  // Refresh the file list when the backend's periodic log cleanup runs.
+  useEffect(() => {
+    if (!desktopRuntime) return;
+    let unlisten: (() => void) | undefined;
+    let active = true;
+    void listenLogCleanupCompleted(() => {
+      void loadLogFiles();
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [desktopRuntime, loadLogFiles]);
 
   useEffect(() => {
     const nextTotalSize = logFiles.reduce(

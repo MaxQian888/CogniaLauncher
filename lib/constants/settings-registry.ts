@@ -923,6 +923,32 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
     keywords: ['environment', 'upgrade', 'writeback', 'pin', 'version', 'file', '环境', '升级', '回写', '版本'],
     tauriOnly: true,
   },
+  {
+    key: 'env_management.detection_strategy',
+    section: 'startup',
+    labelKey: 'settings.detectionStrategy',
+    descKey: 'settings.detectionStrategyDesc',
+    type: 'select',
+    options: [
+      { value: 'first-available', labelKey: 'settings.detectionFirstAvailable' },
+      { value: 'prefer-cognia', labelKey: 'settings.detectionPreferCognia' },
+      { value: 'only-cognia', labelKey: 'settings.detectionOnlyCognia' },
+    ],
+    keywords: [
+      'detection',
+      'strategy',
+      'version',
+      'source',
+      'cognia',
+      'nvmrc',
+      'precedence',
+      '检测',
+      '策略',
+      '优先级',
+      '来源',
+    ],
+    tauriOnly: true,
+  },
 
   // Shortcuts Settings
   {
