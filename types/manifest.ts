@@ -47,11 +47,25 @@ export interface ManifestDetailedPackageDep {
 /** `"name"` shorthand or a detailed table. */
 export type ManifestPackageDep = string | ManifestDetailedPackageDep;
 
+/**
+ * Serialized cognia.toml `[env]` block. Mirrors the backend's TOML-shaped
+ * encoding: static `KEY = "value"` entries (string), plus reserved `_files`
+ * (dotenv files) and `_path` (PATH additions) as string arrays.
+ */
+export type ManifestEnvConfig = Record<string, string | string[]>;
+
+/** Reserved `[env]` key for dotenv files. */
+export const MANIFEST_ENV_FILES_KEY = '_files';
+/** Reserved `[env]` key for PATH additions. */
+export const MANIFEST_ENV_PATH_KEY = '_path';
+
 export interface ManifestDocument {
   manifest_version: number;
   project: ManifestProjectInfo;
   environments: Record<string, ManifestEnvironmentSpec | string>;
   packages: ManifestPackageDep[];
+  /** Project `[env]` block (static vars + `_files` + `_path`). */
+  env?: ManifestEnvConfig;
   meta?: { bookmarks?: string[] };
 }
 

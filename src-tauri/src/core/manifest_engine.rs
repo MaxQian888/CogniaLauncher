@@ -32,8 +32,8 @@ use crate::core::environment::EnvironmentManager;
 use crate::core::custom_package_installer::{install_custom_package, CustomInstallContext};
 use crate::core::manifest_hooks::{run_hooks, HookContext, HookOutcome};
 use crate::core::manifest_trust::{
-    canonical_manifest_path, hooks_content_hash, manifest_has_hooks, manifest_hook_commands,
-    TrustRegistry, TrustStatus,
+    canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
+    manifest_security_lines, TrustRegistry, TrustStatus,
 };
 use crate::error::CogniaResult;
 use crate::platform::env::current_platform;
@@ -173,6 +173,16 @@ pub struct DumpOptions {
     pub merge: bool,
 }
 
+/// Where applied environment versions are pinned. Project-scoped applies write
+/// tool-native local pins; everything else updates the global default.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PinScope {
+    #[default]
+    Global,
+    Local,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ApplyOptions {
     /// Re-resolve latest versions and rewrite the lock (cargo-update
@@ -191,6 +201,11 @@ pub struct ApplyOptions {
     /// absent from the lock, or a realized version violates its pin.
     #[serde(default)]
     pub frozen: bool,
+    /// Where applied environment versions are pinned. Defaults to global; a
+    /// project-scoped apply passes `Local` to write tool-native local pins in
+    /// the manifest directory instead.
+    #[serde(default)]
+    pub pin_scope: PinScope,
 }
 
 /// Prompt returned when a manifest's hooks need an explicit trust grant
@@ -675,10 +690,12 @@ impl ManifestEngine {
         default_trusted: bool,
         lock_present: bool,
     ) -> CogniaResult<ApplyReport> {
-        // Trust gate: hooks from an untrusted (or changed) manifest stop the
-        // whole apply BEFORE any side effects. Dry runs never execute hooks,
-        // so planning stays available without a grant.
-        if manifest_has_hooks(manifest) && !options.dry_run {
+        // Trust gate: an untrusted (or changed) manifest with any security
+        // surface (hooks OR an `[env]` block) stops the whole apply BEFORE any
+        // side effects. One project trust grant covers both apply and shell-
+        // hook activation. Dry runs never execute side effects, so planning
+        // stays available without a grant.
+        if manifest_has_security_content(manifest) && !options.dry_run {
             let registry = TrustRegistry::load().await?;
             let canonical_path = canonical_manifest_path(manifest_path);
             match registry.evaluate(&canonical_path, manifest, default_trusted) {
@@ -686,8 +703,8 @@ impl ManifestEngine {
                 status => {
                     let mut report = ApplyReport::empty(false);
                     report.trust_required = Some(TrustPrompt {
-                        hooks_hash: hooks_content_hash(manifest),
-                        commands: manifest_hook_commands(manifest),
+                        hooks_hash: manifest_security_hash(manifest),
+                        commands: manifest_security_lines(manifest),
                         reason: match status {
                             TrustStatus::Changed => "changed".to_string(),
                             _ => "untrusted".to_string(),
@@ -767,14 +784,25 @@ impl ManifestEngine {
         let mut environment_errors = Vec::new();
         if !options.dry_run && !effective_environments.is_empty() {
             let env_manager = EnvironmentManager::new(self.registry.clone());
+            let manifest_dir = manifest_path.parent();
             for (env_type, spec) in &effective_environments {
                 let result = async {
+                    let provider = spec.provider.as_deref();
                     env_manager
-                        .install_version(env_type, &spec.version, spec.provider.as_deref())
+                        .install_version(env_type, &spec.version, provider)
                         .await?;
-                    env_manager
-                        .set_global_version(env_type, &spec.version, spec.provider.as_deref())
-                        .await
+                    match (options.pin_scope, manifest_dir) {
+                        (PinScope::Local, Some(dir)) => {
+                            env_manager
+                                .set_local_version(env_type, dir, &spec.version, provider)
+                                .await
+                        }
+                        _ => {
+                            env_manager
+                                .set_global_version(env_type, &spec.version, provider)
+                                .await
+                        }
+                    }
                 }
                 .await;
                 match result {
@@ -1071,8 +1099,8 @@ impl ManifestEngine {
         manifest_path: &Path,
         default_trusted: bool,
     ) -> CogniaResult<ApplyReport> {
-        // Same trust gate as apply(): hooks never run without a grant.
-        if manifest_has_hooks(manifest) {
+        // Same trust gate as apply(): a security surface never runs without a grant.
+        if manifest_has_security_content(manifest) {
             let registry = TrustRegistry::load().await?;
             let canonical_path = canonical_manifest_path(manifest_path);
             match registry.evaluate(&canonical_path, manifest, default_trusted) {
@@ -1080,8 +1108,8 @@ impl ManifestEngine {
                 status => {
                     let mut report = ApplyReport::empty(false);
                     report.trust_required = Some(TrustPrompt {
-                        hooks_hash: hooks_content_hash(manifest),
-                        commands: manifest_hook_commands(manifest),
+                        hooks_hash: manifest_security_hash(manifest),
+                        commands: manifest_security_lines(manifest),
                         reason: match status {
                             TrustStatus::Changed => "changed".to_string(),
                             _ => "untrusted".to_string(),
@@ -1305,6 +1333,18 @@ pub fn manifest_to_exported_list(manifest: &Manifest, exported_at: &str) -> Expo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_scope_defaults_to_global_and_deserializes() {
+        // Back-compat: an apply payload without pin_scope stays Global.
+        let opts: ApplyOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(opts.pin_scope, PinScope::Global);
+        assert_eq!(PinScope::default(), PinScope::Global);
+
+        let local: ApplyOptions =
+            serde_json::from_str(r#"{"pin_scope":"local"}"#).unwrap();
+        assert_eq!(local.pin_scope, PinScope::Local);
+    }
 
     #[test]
     fn dep_spec_string_respects_lock_unless_updating() {

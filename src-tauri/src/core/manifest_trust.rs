@@ -32,6 +32,26 @@ use std::path::{Path, PathBuf};
 static TEST_TRUST_PATH_OVERRIDE: once_cell::sync::Lazy<std::sync::Mutex<Option<PathBuf>>> =
     once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
 
+/// Serializes every test that touches the global trust-registry path override
+/// (this module and `core::shell_hook`), so they don't clobber each other's
+/// temp registry under parallel `cargo test`.
+#[cfg(test)]
+pub(crate) static TEST_TRUST_LOCK: once_cell::sync::Lazy<std::sync::Mutex<()>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
+
+/// Point the trust registry at `path` for the duration of a test. Callers must
+/// hold [`TEST_TRUST_LOCK`] first.
+#[cfg(test)]
+pub(crate) fn set_test_registry_path(path: PathBuf) {
+    *TEST_TRUST_PATH_OVERRIDE.lock().unwrap() = Some(path);
+}
+
+/// Clear the test registry override.
+#[cfg(test)]
+pub(crate) fn clear_test_registry_path() {
+    *TEST_TRUST_PATH_OVERRIDE.lock().unwrap() = None;
+}
+
 /// One trusted manifest: path + the hooks content hash it was trusted at.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrustedManifestEntry {
@@ -83,14 +103,11 @@ fn dunce_canonicalize(path: &Path) -> Option<PathBuf> {
     ))
 }
 
-/// Stable hash over every hook command a manifest could execute: the
+/// Append every hook command a manifest could execute to `buffer`: the
 /// `[hooks]` tables plus each custom package's `post_install` list. Platform
 /// filters and `on_failure` are included so weakening/retargeting a hook also
 /// re-prompts.
-pub fn hooks_content_hash(manifest: &Manifest) -> String {
-    // A stable, order-preserving textual encoding; Vec ordering inside the
-    // manifest is meaningful (hooks run in declared order).
-    let mut buffer = String::new();
+fn push_hook_content(buffer: &mut String, manifest: &Manifest) {
     let mut push_hooks = |label: &str, hooks: &[crate::config::manifest::HookCommand]| {
         for hook in hooks {
             buffer.push_str(label);
@@ -120,7 +137,66 @@ pub fn hooks_content_hash(manifest: &Manifest) -> String {
         buffer.push_str(&dep.post_install.join("\u{1}"));
         buffer.push('\u{2}');
     }
+}
 
+/// Append the security-relevant parts of every `[env]` block (base + platform
+/// overlays + profiles) to `buffer`. Variable VALUES are deliberately excluded
+/// — they often hold secrets and would leak through the (persisted) hash;
+/// only the variable KEYS, dotenv filenames and PATH additions participate, so
+/// adding/removing an injected variable, a loaded dotenv file, or a PATH entry
+/// re-prompts, while editing a secret's value does not.
+fn push_env_content(buffer: &mut String, manifest: &Manifest) {
+    let mut push_env = |label: &str, env: &crate::config::manifest::EnvConfig| {
+        if env.is_empty() {
+            return;
+        }
+        buffer.push_str(label);
+        buffer.push('\u{3}');
+        let mut keys: Vec<&String> = env.vars.keys().collect();
+        keys.sort();
+        for key in keys {
+            buffer.push_str(key);
+            buffer.push('\u{1}');
+        }
+        buffer.push('\u{1}');
+        buffer.push_str(&env.files.join(","));
+        buffer.push('\u{1}');
+        buffer.push_str(&env.path_add.join(","));
+        buffer.push('\u{2}');
+    };
+    push_env("env", &manifest.env);
+
+    let mut platforms: Vec<_> = manifest.platforms.iter().collect();
+    platforms.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, overlay) in platforms {
+        push_env(&format!("env@platform:{}", name), &overlay.env);
+    }
+
+    let mut profiles: Vec<_> = manifest.profiles.iter().collect();
+    profiles.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, profile) in profiles {
+        push_env(&format!("env@profile:{}", name), &profile.env);
+    }
+}
+
+/// Stable hash over every hook command a manifest could execute (see
+/// [`push_hook_content`]). Retained for callers that gate *only* on hooks.
+pub fn hooks_content_hash(manifest: &Manifest) -> String {
+    let mut buffer = String::new();
+    push_hook_content(&mut buffer, manifest);
+    hex::encode(Sha256::digest(buffer.as_bytes()))
+}
+
+/// Unified security fingerprint over a manifest's entire executable / shell-
+/// mutating surface: hook commands **and** every `[env]` block's keys, dotenv
+/// files and PATH additions. This is the hash a *project* trust grant is keyed
+/// by — one grant covers both `manifest apply` (which runs hooks) and shell-
+/// hook activation (which injects `[env]`). Editing either surface re-prompts.
+pub fn manifest_security_hash(manifest: &Manifest) -> String {
+    let mut buffer = String::new();
+    push_hook_content(&mut buffer, manifest);
+    buffer.push('\u{4}');
+    push_env_content(&mut buffer, manifest);
     hex::encode(Sha256::digest(buffer.as_bytes()))
 }
 
@@ -133,6 +209,17 @@ pub fn manifest_has_hooks(manifest: &Manifest) -> bool {
             .custom_packages
             .iter()
             .any(|dep| !dep.post_install.is_empty())
+}
+
+/// Whether a manifest carries any security-relevant content — hooks OR a
+/// non-empty `[env]` block anywhere (base / platform overlay / profile). A
+/// manifest with neither needs no trust grant (it can only pin already-
+/// installed runtimes, which is not a code-execution vector).
+pub fn manifest_has_security_content(manifest: &Manifest) -> bool {
+    manifest_has_hooks(manifest)
+        || !manifest.env.is_empty()
+        || manifest.platforms.values().any(|p| !p.env.is_empty())
+        || manifest.profiles.values().any(|p| !p.env.is_empty())
 }
 
 /// Flat list of every hook command string a manifest declares — shown to the
@@ -154,6 +241,87 @@ pub fn manifest_hook_commands(manifest: &Manifest) -> Vec<String> {
         }
     }
     commands
+}
+
+/// Structured, human-reviewable summary of a manifest's full security surface,
+/// shown in the project trust prompt.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecuritySummary {
+    /// Hook commands that would run on `manifest apply`.
+    pub commands: Vec<String>,
+    /// Variable names injected by `[env]` (values omitted to avoid leaking
+    /// secrets), sorted and de-duplicated across base/platform/profile.
+    pub env_keys: Vec<String>,
+    /// Dotenv files loaded via `[env]._files`.
+    pub dotenv_files: Vec<String>,
+    /// Directories prepended to PATH via `[env]._path`.
+    pub path_additions: Vec<String>,
+}
+
+impl SecuritySummary {
+    pub fn is_empty(&self) -> bool {
+        self.commands.is_empty()
+            && self.env_keys.is_empty()
+            && self.dotenv_files.is_empty()
+            && self.path_additions.is_empty()
+    }
+}
+
+/// Build the structured security summary (hooks + every `[env]` block).
+pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
+    use std::collections::BTreeSet;
+
+    let mut env_keys: BTreeSet<String> = BTreeSet::new();
+    let mut dotenv_files: Vec<String> = Vec::new();
+    let mut path_additions: Vec<String> = Vec::new();
+
+    let mut collect = |env: &crate::config::manifest::EnvConfig| {
+        for key in env.vars.keys() {
+            env_keys.insert(key.clone());
+        }
+        for file in &env.files {
+            if !dotenv_files.contains(file) {
+                dotenv_files.push(file.clone());
+            }
+        }
+        for path in &env.path_add {
+            if !path_additions.contains(path) {
+                path_additions.push(path.clone());
+            }
+        }
+    };
+    collect(&manifest.env);
+    for overlay in manifest.platforms.values() {
+        collect(&overlay.env);
+    }
+    for profile in manifest.profiles.values() {
+        collect(&profile.env);
+    }
+
+    SecuritySummary {
+        commands: manifest_hook_commands(manifest),
+        env_keys: env_keys.into_iter().collect(),
+        dotenv_files,
+        path_additions,
+    }
+}
+
+/// Flat one-line-per-item rendering of the full security surface — hook
+/// commands plus `[env]` summary lines — for prompts that take a `Vec<String>`.
+pub fn manifest_security_lines(manifest: &Manifest) -> Vec<String> {
+    let summary = manifest_security_summary(manifest);
+    let mut lines = summary.commands;
+    for key in &summary.env_keys {
+        lines.push(format!("env: {}", key));
+    }
+    for file in &summary.dotenv_files {
+        lines.push(format!("dotenv: {}", file));
+    }
+    for path in &summary.path_additions {
+        lines.push(format!("path: {}", path));
+    }
+    lines
 }
 
 impl TrustRegistry {
@@ -223,10 +391,10 @@ impl TrustRegistry {
         manifest: &Manifest,
         default_trusted: bool,
     ) -> TrustStatus {
-        if !manifest_has_hooks(manifest) || default_trusted {
+        if !manifest_has_security_content(manifest) || default_trusted {
             return TrustStatus::Trusted;
         }
-        let hash = hooks_content_hash(manifest);
+        let hash = manifest_security_hash(manifest);
         match self
             .entries
             .iter()
@@ -310,7 +478,7 @@ mod tests {
     #[test]
     fn evaluate_three_states_and_default_trust() {
         let manifest = manifest_with_hooks(&["npm ci"]);
-        let hash = hooks_content_hash(&manifest);
+        let hash = manifest_security_hash(&manifest);
         let mut registry = TrustRegistry::default();
 
         // Unknown manifest with hooks → confirm.
@@ -381,8 +549,101 @@ mod tests {
         );
     }
 
+    #[test]
+    fn security_hash_tracks_env_keys_files_path_not_values() {
+        use crate::config::manifest::EnvConfig;
+        use std::collections::HashMap;
+
+        let base = Manifest {
+            env: EnvConfig {
+                vars: HashMap::from([("NODE_ENV".to_string(), "dev".to_string())]),
+                files: vec![".env".to_string()],
+                path_add: vec!["./bin".to_string()],
+            },
+            ..Default::default()
+        };
+
+        // Changing a variable VALUE does not change the hash (secrets stay out).
+        let mut value_changed = base.clone();
+        value_changed.env.vars.insert("NODE_ENV".to_string(), "prod".to_string());
+        assert_eq!(
+            manifest_security_hash(&base),
+            manifest_security_hash(&value_changed)
+        );
+
+        // Adding a NEW key re-prompts.
+        let mut key_added = base.clone();
+        key_added.env.vars.insert("SECRET".to_string(), "x".to_string());
+        assert_ne!(manifest_security_hash(&base), manifest_security_hash(&key_added));
+
+        // Adding a dotenv file re-prompts.
+        let mut file_added = base.clone();
+        file_added.env.files.push(".env.local".to_string());
+        assert_ne!(manifest_security_hash(&base), manifest_security_hash(&file_added));
+
+        // Adding a PATH entry re-prompts.
+        let mut path_added = base.clone();
+        path_added.env.path_add.push("./tools".to_string());
+        assert_ne!(manifest_security_hash(&base), manifest_security_hash(&path_added));
+    }
+
+    #[test]
+    fn env_only_manifest_needs_trust() {
+        use crate::config::manifest::EnvConfig;
+        use std::collections::HashMap;
+
+        let env_only = Manifest {
+            env: EnvConfig {
+                vars: HashMap::from([("FOO".to_string(), "bar".to_string())]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(!manifest_has_hooks(&env_only));
+        assert!(manifest_has_security_content(&env_only));
+
+        let registry = TrustRegistry::default();
+        // Untrusted env-only manifest → must confirm (not silently activated).
+        assert_eq!(
+            registry.evaluate("/p/cognia.toml", &env_only, false),
+            TrustStatus::NeedsConfirm
+        );
+        // A manifest with neither hooks nor env needs no trust.
+        assert_eq!(
+            registry.evaluate("/p/cognia.toml", &Manifest::default(), false),
+            TrustStatus::Trusted
+        );
+    }
+
+    #[test]
+    fn security_summary_lists_keys_files_path_without_values() {
+        use crate::config::manifest::EnvConfig;
+        use std::collections::HashMap;
+
+        let manifest = Manifest {
+            env: EnvConfig {
+                vars: HashMap::from([
+                    ("B_VAR".to_string(), "secret".to_string()),
+                    ("A_VAR".to_string(), "secret2".to_string()),
+                ]),
+                files: vec![".env".to_string()],
+                path_add: vec!["./bin".to_string()],
+            },
+            ..manifest_with_hooks(&["npm ci"])
+        };
+        let summary = manifest_security_summary(&manifest);
+        assert_eq!(summary.commands, vec!["post_install: npm ci".to_string()]);
+        assert_eq!(summary.env_keys, vec!["A_VAR".to_string(), "B_VAR".to_string()]);
+        assert_eq!(summary.dotenv_files, vec![".env".to_string()]);
+        assert_eq!(summary.path_additions, vec!["./bin".to_string()]);
+        // Values never appear in the summary.
+        let joined = format!("{:?}", summary);
+        assert!(!joined.contains("secret"));
+    }
+
     #[tokio::test]
     async fn persistence_roundtrip_and_quarantine() {
+        let _guard = super::TEST_TRUST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("trusted_manifests.json");
         set_test_path(path.clone());

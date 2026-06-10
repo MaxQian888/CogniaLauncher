@@ -92,6 +92,26 @@ impl Manifest {
         environments
     }
 
+    /// Effective `[env]` block: base layer, overridden by the current
+    /// platform's overlay, overridden by the selected profile (later layer
+    /// wins per-key; dotenv files and PATH additions concatenate in that
+    /// order). Mirrors [`Self::get_effective_environments`].
+    pub fn get_effective_env(&self, platform: &str, profile: Option<&str>) -> EnvConfig {
+        let mut env = self.env.clone();
+
+        if let Some(platform_override) = self.platforms.get(platform) {
+            env.merge(&platform_override.env);
+        }
+
+        if let Some(profile_name) = profile {
+            if let Some(profile_config) = self.profiles.get(profile_name) {
+                env.merge(&profile_config.env);
+            }
+        }
+
+        env
+    }
+
     /// Stable hash over the manifest's semantically relevant content:
     /// packages, environments, custom_packages, platform overlays and
     /// profiles — explicitly excluding `[project]`, `meta` and any TOML

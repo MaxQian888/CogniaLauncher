@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Reserved `[env]` key carrying the ordered list of dotenv files to load.
+pub const ENV_FILES_KEY: &str = "_files";
+/// Reserved `[env]` key carrying the dirs to prepend to PATH (project-relative).
+pub const ENV_PATH_KEY: &str = "_path";
+
 /// Declarative manifest filename (project scope: searched upward from cwd).
 pub const MANIFEST_FILENAME: &str = "cognia.toml";
 /// Machine-scope manifest filename (lives in the app state directory).
@@ -29,6 +34,10 @@ pub struct Manifest {
     pub profiles: HashMap<String, ProfileConfig>,
     #[serde(default)]
     pub hooks: HooksConfig,
+    /// Project environment block: static vars + dotenv files + PATH additions,
+    /// applied on shell-hook activation. See [`EnvConfig`].
+    #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
+    pub env: EnvConfig,
     /// UI metadata carried for lossless round-trips of the legacy JSON
     /// export (bookmarks); hand-authored manifests never need it.
     #[serde(default, skip_serializing_if = "ManifestMeta::is_empty")]
@@ -182,6 +191,8 @@ pub struct PlatformOverride {
     pub environments: HashMap<String, EnvironmentSpec>,
     #[serde(default)]
     pub packages: Vec<PackageDep>,
+    #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
+    pub env: EnvConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -190,6 +201,8 @@ pub struct ProfileConfig {
     pub environments: HashMap<String, EnvironmentSpec>,
     #[serde(default)]
     pub packages: Vec<PackageDep>,
+    #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
+    pub env: EnvConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -211,4 +224,117 @@ pub struct HookCommand {
     /// downgrades a failure to a logged warning and continues.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_failure: Option<String>,
+}
+
+/// Project `[env]` block — environment side effects applied when a directory
+/// is activated by the shell hook (mise `[env]` model):
+///
+/// ```toml
+/// [env]
+/// DATABASE_URL = "postgres://localhost/dev"  # static var
+/// _files = [".env", ".env.local"]            # dotenv files, loaded in order
+/// _path  = ["./bin", "./node_modules/.bin"]  # dirs prepended to PATH
+/// ```
+///
+/// Static `vars` override values loaded from `_files`. Because `[env]` can
+/// inject arbitrary variables it is part of the manifest security surface
+/// (see `core::manifest_trust::manifest_security_hash`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EnvConfig {
+    /// Static `KEY = "value"` entries (everything except reserved keys).
+    pub vars: HashMap<String, String>,
+    /// Reserved `_files`: dotenv files to load, in declared order.
+    pub files: Vec<String>,
+    /// Reserved `_path`: directories to prepend to PATH (project-relative).
+    pub path_add: Vec<String>,
+}
+
+impl EnvConfig {
+    pub fn is_empty(&self) -> bool {
+        self.vars.is_empty() && self.files.is_empty() && self.path_add.is_empty()
+    }
+
+    /// Layer `other` on top of `self` (later layer wins): static vars override
+    /// per-key, files and path additions concatenate (other appended last).
+    pub fn merge(&mut self, other: &EnvConfig) {
+        for (key, value) in &other.vars {
+            self.vars.insert(key.clone(), value.clone());
+        }
+        self.files.extend(other.files.iter().cloned());
+        self.path_add.extend(other.path_add.iter().cloned());
+    }
+}
+
+/// A single `[env]` value: a string (static var / single file or path) or a
+/// list of strings (the usual form for `_files` / `_path`).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EnvValue {
+    Str(String),
+    List(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for EnvConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw: HashMap<String, EnvValue> = HashMap::deserialize(deserializer)?;
+        let mut config = EnvConfig::default();
+        for (key, value) in raw {
+            match key.as_str() {
+                ENV_FILES_KEY => {
+                    config.files = match value {
+                        EnvValue::List(list) => list,
+                        EnvValue::Str(single) => vec![single],
+                    };
+                }
+                ENV_PATH_KEY => {
+                    config.path_add = match value {
+                        EnvValue::List(list) => list,
+                        EnvValue::Str(single) => vec![single],
+                    };
+                }
+                // Static vars are strings; list-typed non-reserved keys are
+                // ignored (TOML has no env-var array semantics).
+                _ => {
+                    if let EnvValue::Str(single) = value {
+                        config.vars.insert(key, single);
+                    }
+                }
+            }
+        }
+        Ok(config)
+    }
+}
+
+impl Serialize for EnvConfig {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+
+        let mut len = self.vars.len();
+        if !self.files.is_empty() {
+            len += 1;
+        }
+        if !self.path_add.is_empty() {
+            len += 1;
+        }
+        let mut map = serializer.serialize_map(Some(len))?;
+        // Deterministic key order for stable round-trips and hashing.
+        let mut keys: Vec<&String> = self.vars.keys().collect();
+        keys.sort();
+        for key in keys {
+            map.serialize_entry(key, &self.vars[key])?;
+        }
+        if !self.files.is_empty() {
+            map.serialize_entry(ENV_FILES_KEY, &self.files)?;
+        }
+        if !self.path_add.is_empty() {
+            map.serialize_entry(ENV_PATH_KEY, &self.path_add)?;
+        }
+        map.end()
+    }
 }

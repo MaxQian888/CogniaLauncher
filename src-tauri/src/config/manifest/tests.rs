@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 #[test]
 fn test_manifest_filename_constant() {
@@ -20,7 +21,93 @@ fn test_manifest_default() {
     assert!(m.hooks.post_install.is_empty());
     assert!(m.hooks.pre_update.is_empty());
     assert!(m.hooks.post_update.is_empty());
+    assert!(m.env.is_empty());
     assert!(m.meta.is_empty());
+}
+
+#[test]
+fn test_env_config_parses_static_files_and_path() {
+    let toml_src = r#"
+[env]
+NODE_ENV = "development"
+DATABASE_URL = "postgres://localhost/dev"
+_files = [".env", ".env.local"]
+_path = ["./bin", "./node_modules/.bin"]
+"#;
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
+    assert_eq!(manifest.env.vars.get("NODE_ENV").unwrap(), "development");
+    assert_eq!(
+        manifest.env.vars.get("DATABASE_URL").unwrap(),
+        "postgres://localhost/dev"
+    );
+    assert_eq!(manifest.env.files, vec![".env", ".env.local"]);
+    assert_eq!(manifest.env.path_add, vec!["./bin", "./node_modules/.bin"]);
+    // Reserved keys must not leak into static vars.
+    assert!(!manifest.env.vars.contains_key(ENV_FILES_KEY));
+    assert!(!manifest.env.vars.contains_key(ENV_PATH_KEY));
+}
+
+#[test]
+fn test_env_config_roundtrip_serialization() {
+    let toml_src = r#"
+[env]
+FOO = "bar"
+_files = [".env"]
+_path = ["./bin"]
+"#;
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
+    let serialized = toml::to_string_pretty(&manifest).unwrap();
+    let reparsed: Manifest = toml::from_str(&serialized).unwrap();
+    assert_eq!(reparsed.env, manifest.env);
+    assert_eq!(reparsed.env.vars.get("FOO").unwrap(), "bar");
+    assert_eq!(reparsed.env.files, vec![".env"]);
+    assert_eq!(reparsed.env.path_add, vec!["./bin"]);
+}
+
+#[test]
+fn test_env_config_merge_layers() {
+    let mut base = EnvConfig {
+        vars: HashMap::from([("A".to_string(), "1".to_string())]),
+        files: vec![".env".to_string()],
+        path_add: vec!["./bin".to_string()],
+    };
+    let overlay = EnvConfig {
+        vars: HashMap::from([
+            ("A".to_string(), "2".to_string()),
+            ("B".to_string(), "3".to_string()),
+        ]),
+        files: vec![".env.local".to_string()],
+        path_add: vec!["./tools".to_string()],
+    };
+    base.merge(&overlay);
+    assert_eq!(base.vars.get("A").unwrap(), "2"); // overlay wins
+    assert_eq!(base.vars.get("B").unwrap(), "3");
+    assert_eq!(base.files, vec![".env", ".env.local"]); // concatenated
+    assert_eq!(base.path_add, vec!["./bin", "./tools"]);
+}
+
+#[test]
+fn test_get_effective_env_platform_and_profile_layering() {
+    let toml_src = r#"
+[env]
+BASE = "base"
+SHARED = "from-base"
+
+[platforms.windows.env]
+SHARED = "from-platform"
+WIN = "yes"
+
+[profiles.ci.env]
+SHARED = "from-profile"
+CI = "true"
+"#;
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
+    let effective = manifest.get_effective_env("windows", Some("ci"));
+    assert_eq!(effective.vars.get("BASE").unwrap(), "base");
+    assert_eq!(effective.vars.get("WIN").unwrap(), "yes");
+    assert_eq!(effective.vars.get("CI").unwrap(), "true");
+    // profile layer is applied last and wins.
+    assert_eq!(effective.vars.get("SHARED").unwrap(), "from-profile");
 }
 
 #[test]

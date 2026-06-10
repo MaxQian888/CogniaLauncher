@@ -8,6 +8,7 @@
 use crate::commands::package::{SharedRegistry, SharedSettings};
 use crate::config::lockfile::Lockfile;
 use crate::config::manifest::Manifest;
+use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_engine::{
     exported_list_to_manifest, manifest_to_exported_list, resolve_scope, ApplyOptions,
     ApplyReport, CheckReport, CleanupOptions, CleanupReport, DumpOptions, ExportedPackageList,
@@ -270,6 +271,63 @@ pub async fn manifest_apply(
     }
 
     Ok(report)
+}
+
+/// Roll up a project's tool-native LOCAL pins (`.nvmrc`, `.tool-versions`, …)
+/// into the `cognia.toml` `[environments]` aggregation layer. Tool-native files
+/// remain the source of truth; this only mirrors them into the manifest.
+#[tauri::command]
+pub async fn manifest_sync_local_pins(
+    scope: ManifestScope,
+    registry: State<'_, SharedRegistry>,
+    settings: State<'_, SharedSettings>,
+) -> Result<Manifest, String> {
+    let settings_snapshot = settings.read().await.clone();
+    let paths = resolve_scope(&scope, &settings_snapshot)
+        .await
+        .map_err(|e| e.to_string())?;
+    let manifest_path = PathBuf::from(&paths.manifest_path);
+    let dir = manifest_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(get_default_project_path);
+
+    let manager = EnvironmentManager::new(registry.inner().clone());
+    let detected = manager
+        .detect_all_versions(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Only tool-native local pins (.nvmrc, .tool-versions, …); skip manifest
+    // sources (package.json, cognia.toml itself) and global versions.
+    let local_pins: Vec<(String, String)> = detected
+        .into_iter()
+        .filter(|env| env.source_type == "local")
+        .map(|env| (env.env_type, env.version))
+        .collect();
+
+    // Edit cognia.toml in place with toml_edit so existing comments, ordering
+    // and whitespace are preserved (Manifest::save would re-serialize and drop
+    // them).
+    let existing = if paths.manifest_exists {
+        crate::platform::fs::read_file_string(&manifest_path)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        String::new()
+    };
+    let mut doc: toml_edit::DocumentMut = existing
+        .parse()
+        .map_err(|e| format!("Failed to parse cognia.toml: {}", e))?;
+    for (env_type, version) in &local_pins {
+        doc["environments"][env_type] = toml_edit::value(version.as_str());
+    }
+    crate::platform::fs::write_file_string(&manifest_path, &doc.to_string())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Return the reparsed manifest for the frontend.
+    load_manifest_at(&paths.manifest_path).await
 }
 
 /// List (dry-run) or remove (force) installed packages absent from the manifest.
