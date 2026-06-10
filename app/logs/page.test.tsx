@@ -232,6 +232,7 @@ jest.mock('@/hooks/logs/use-logs', () => ({
 
 jest.mock('@/lib/tauri', () => ({
   isTauri: () => mockIsTauri,
+  listenLogCleanupCompleted: jest.fn(() => Promise.resolve(() => {})),
 }));
 
 jest.mock('sonner', () => ({
