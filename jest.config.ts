@@ -285,6 +285,32 @@ const scopedProjects: Config[] = [
     ],
   }),
   createScopedProjectConfig({
+    displayName: "projects",
+    testMatch: [
+      "<rootDir>/app/projects/**/*.test.ts?(x)",
+      "<rootDir>/components/projects/**/*.test.ts?(x)",
+      "<rootDir>/hooks/projects/**/*.test.ts?(x)",
+      "<rootDir>/lib/stores/project.test.ts",
+    ],
+    collectCoverageFrom: [
+      "app/projects/**/*.{js,jsx,ts,tsx}",
+      "components/projects/**/*.{js,jsx,ts,tsx}",
+      "hooks/projects/**/*.{js,jsx,ts,tsx}",
+      "lib/stores/project.ts",
+      "!components/projects/index.ts",
+      "!hooks/projects/index.ts",
+      "!**/*.test.{js,jsx,ts,tsx}",
+    ],
+    coverageThreshold: {
+      global: {
+        branches: 90,
+        functions: 90,
+        lines: 90,
+        statements: 90,
+      },
+    },
+  }),
+  createScopedProjectConfig({
     displayName: "providers",
     testMatch: [
       "<rootDir>/app/providers/**/*.test.ts?(x)",
@@ -494,7 +520,7 @@ const scopedProjects: Config[] = [
       ...(baseJestConfig.testPathIgnorePatterns ?? []),
       "<rootDir>/app/page\\.test\\.tsx$",
       "<rootDir>/components/layout/page-header\\.test\\.tsx$",
-      "<rootDir>/lib/stores/(dashboard|environment|feedback|git|health-check|log|packages|plugin|settings|terminal|toolbox|wsl)\\.test\\.ts$",
+      "<rootDir>/lib/stores/(dashboard|environment|feedback|git|health-check|log|packages|plugin|project|settings|terminal|toolbox|wsl)\\.test\\.ts$",
       "<rootDir>/lib/(about.*|dashboard.*|downloads|environment-.*|envvar|log.*|onboarding.*|packages|plugin.*|provider.*|toolbox.*|wsl)\\.test\\.ts$",
     ],
   },
@@ -573,6 +599,24 @@ const coverageProject = {
       statements: 90,
     },
     "./lib/wsl/": {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    "./components/projects/": {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    "./hooks/projects/": {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    "./lib/stores/project.ts": {
       branches: 90,
       functions: 90,
       lines: 90,

@@ -15,6 +15,10 @@ import {
 import { isTauri, terminalLaunchProfileExternal } from "@/lib/tauri";
 import { isWindows } from "@/lib/platform";
 import { getToolboxDetailPath } from "@/lib/toolbox-route";
+import { useToolboxStore } from "@/lib/stores/toolbox";
+import { suggestToolsForInput } from "@/lib/toolbox/smart-detect";
+import { useCopyToClipboard } from "@/hooks/shared/use-clipboard";
+import { toast } from "sonner";
 import {
   CommandDialog,
   CommandInput,
@@ -35,6 +39,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const router = useRouter();
   const { t } = useLocale();
   const { allTools } = useToolbox();
+  const setPendingToolInput = useToolboxStore((state) => state.setPendingToolInput);
+  const { paste } = useCopyToClipboard();
   const { available, checkAvailability, refreshStatus, refreshDistros, status, distros } = useWsl();
   const terminalProfiles = useTerminalStore((state) => state.profiles);
   const hydrateTerminalStore = useTerminalStore((state) => state.hydrate);
@@ -115,6 +121,29 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     setSearch("");
     onOpenChange(false);
   }, [onOpenChange]);
+
+  const handleDetectFromClipboard = useCallback(async () => {
+    const text = await paste();
+    if (!text || !text.trim()) {
+      toast.info(t("commandPalette.detectEmpty"));
+      return;
+    }
+    const suggestions = suggestToolsForInput(text, allTools);
+    if (suggestions.length === 0) {
+      toast.info(t("commandPalette.detectNoMatch"));
+      return;
+    }
+    const top = suggestions[0];
+    setPendingToolInput({
+      targetToolId: top.toolId,
+      payload: text,
+      dataType: top.dataType,
+      sourceToolId: null,
+      ts: Date.now(),
+    });
+    router.push(getToolboxDetailPath(top.toolId));
+    closePalette();
+  }, [paste, allTools, setPendingToolInput, router, closePalette, t]);
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -201,6 +230,17 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         </CommandGroup>
         {allTools.length > 0 && (
           <>
+            <CommandSeparator />
+            <CommandGroup heading={t("commandPalette.groups.smart")}>
+              <CommandItem
+                value={t("commandPalette.detectFromClipboard")}
+                onSelect={() => {
+                  void handleDetectFromClipboard();
+                }}
+              >
+                {t("commandPalette.detectFromClipboard")}
+              </CommandItem>
+            </CommandGroup>
             <CommandSeparator />
             <CommandGroup heading={t("commandPalette.groups.tools")}>
               {allTools.map((tool) => (

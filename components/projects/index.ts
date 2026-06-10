@@ -1,0 +1,11 @@
+export { ProjectsView } from "./projects-view";
+export { ProjectCard } from "./project-card";
+export { DriftBadge } from "./drift-badge";
+export { ManifestPanel } from "./manifest-panel";
+export { ManifestApplyResult } from "./manifest-apply-result";
+export { ProjectProfileSwitcher } from "./project-profile-switcher";
+export { ShellIntegrationPanel } from "./shell-integration-panel";
+export { TrustBadge } from "./trust-badge";
+export { TrustPromptDialog } from "./trust-prompt-dialog";
+export { ShellIntegrationDoctor } from "./shell-integration-doctor";
+export { ProjectEnvEditor } from "./project-env-editor";

@@ -22,6 +22,7 @@ import {
   Variable,
   Wrench,
   ShieldCheck,
+  FolderGit2,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -77,6 +78,12 @@ const SIDEBAR_LINK_ITEMS: Record<
   Exclude<SidebarItemId, "environments" | "cache" | "wsl">,
   SidebarLinkItem
 > = {
+  projects: {
+    href: "/projects",
+    labelKey: "nav.projects",
+    icon: FolderGit2,
+    match: "prefix",
+  },
   packages: {
     href: "/packages",
     labelKey: "nav.packages",

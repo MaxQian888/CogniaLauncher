@@ -1,5 +1,6 @@
 export const PRIMARY_SIDEBAR_ITEM_IDS = [
   "environments",
+  "projects",
   "packages",
   "providers",
   "cache",
@@ -34,6 +35,7 @@ const SECONDARY_ITEM_SET = new Set<string>(SECONDARY_SIDEBAR_ITEM_IDS);
 
 export const SIDEBAR_ITEM_LABEL_KEYS: Record<SidebarItemId, string> = {
   environments: "nav.environments",
+  projects: "nav.projects",
   packages: "nav.packages",
   providers: "nav.providers",
   cache: "nav.cache",

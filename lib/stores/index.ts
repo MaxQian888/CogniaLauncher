@@ -11,6 +11,7 @@ export * from './onboarding';
 export * from './operations';
 export * from './packages';
 export * from './plugin';
+export * from './project';
 export * from './settings';
 export * from './terminal';
 export * from './toolbox';

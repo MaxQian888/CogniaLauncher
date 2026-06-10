@@ -37,6 +37,7 @@ test.describe('Navigation & Layout', () => {
     const expectedLabels = [
       'Dashboard',
       'Environments',
+      'Projects',
       'Packages',
       'Providers',
       'Cache',
