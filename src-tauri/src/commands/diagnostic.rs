@@ -329,6 +329,14 @@ pub async fn diagnostic_capture_frontend_crash(
         report_path: output_path.to_string_lossy().to_string(),
     })?;
 
+    // Feed crash-loop detection (cheap sync file I/O).
+    let elapsed = crate::core::crash_resilience::seconds_since_session_start();
+    crate::core::crash_resilience::record_crash_event(
+        crate::core::crash_resilience::CrashSource::FrontendFatal,
+        elapsed,
+        None,
+    );
+
     if let Err(e) = cleanup_old_crash_reports(CRASH_REPORTS_KEEP_COUNT) {
         warn!("Failed to cleanup old crash reports: {e}");
     }
@@ -347,6 +355,113 @@ pub async fn diagnostic_capture_frontend_crash(
         report_path: output_path.to_string_lossy().to_string(),
         timestamp: marker_timestamp,
         message: Some(marker_message),
+    })
+}
+
+/// Reset the safe-mode latch and crash counter ("restore normal startup").
+/// The frontend relaunches the app afterwards; a manual restart works too
+/// since the latch is already cleared on disk.
+#[tauri::command]
+pub fn diagnostic_reset_safe_mode() -> Result<(), String> {
+    crate::core::crash_resilience::reset_crash_counter();
+    info!("Safe mode latch cleared; normal startup restored");
+    Ok(())
+}
+
+/// Current safe-mode state (active flag + consecutive startup crash count).
+#[tauri::command]
+pub fn diagnostic_get_safe_mode_state(
+) -> Result<crate::core::crash_resilience::SafeModeState, String> {
+    let active = crate::get_startup_status().safe_mode;
+    Ok(crate::core::crash_resilience::get_safe_mode_state(active))
+}
+
+// ---------------------------------------------------------------------------
+// Abnormal-exit reports — called from lib.rs after stale-marker scan
+// ---------------------------------------------------------------------------
+
+/// Generate a crash report for a session that terminated without a clean
+/// shutdown (hard crash, OOM kill, power loss, forced termination) and append
+/// it to the pending-crash pipeline so the recovery dialog surfaces it.
+///
+/// Synchronous like the panic-hook path; callers run it on a blocking task.
+pub(crate) fn record_abnormal_exit_crash(
+    marker: &crate::core::crash_resilience::SessionMarker,
+) -> Result<CrashInfo, String> {
+    let file_timestamp = Local::now().format("%Y-%m-%dT%H-%M-%S").to_string();
+    let marker_timestamp = Local::now().to_rfc3339();
+    let source = "abnormal-exit";
+    // Suffix with the dead session's id so two markers reaped in the same
+    // second cannot collide on the report file name.
+    let short_session = marker.session_id.chars().take(8).collect::<String>();
+    let crash_id = generate_crash_id(source, &format!("{file_timestamp}-{short_session}"));
+    let message = format!(
+        "Abnormal exit: session {} (pid {}, v{}) started at {} terminated without clean shutdown",
+        marker.session_id, marker.pid, marker.app_version, marker.started_at
+    );
+
+    let crash_dir = get_crash_reports_dir();
+    fs::create_dir_all(&crash_dir)
+        .map_err(|e| format!("Failed to create crash-reports dir: {e}"))?;
+    let output_path = crash_dir.join(format!("crash-{file_timestamp}-{short_session}.zip"));
+
+    let error_ctx = ErrorContext {
+        message: Some(message.clone()),
+        stack: None,
+        component: Some("session-guard".to_string()),
+        timestamp: Some(marker_timestamp.clone()),
+        extra: serde_json::to_value(marker).ok(),
+    };
+    let manifest = CrashManifest {
+        schema_version: 1,
+        crash_id: crash_id.clone(),
+        source: source.to_string(),
+        captured_at: marker_timestamp.clone(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        report_file: output_path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_string(),
+        message: Some(message.clone()),
+        includes_config: false,
+        includes_error_context: true,
+        includes_runtime_breadcrumbs: false,
+    };
+
+    // Bundle the whole log dir (same behaviour as the other crash paths); the
+    // dead session's log file name is embedded in the error context for triage.
+    let log_dir = find_log_dir_sync();
+    build_zip_bundle(
+        &output_path,
+        log_dir.as_deref(),
+        None,
+        Some(&error_ctx),
+        Some(&manifest),
+        None,
+    )?;
+
+    append_pending_crash(PendingCrashRecord {
+        id: crash_id.clone(),
+        source: source.to_string(),
+        timestamp: marker_timestamp.clone(),
+        message: Some(message.clone()),
+        report_path: output_path.to_string_lossy().to_string(),
+    })?;
+
+    if let Err(e) = cleanup_old_crash_reports(CRASH_REPORTS_KEEP_COUNT) {
+        warn!("Failed to cleanup old crash reports: {e}");
+    }
+    if let Err(e) = synchronize_pending_crashes_with_reports() {
+        warn!("Failed to synchronize pending crash records: {e}");
+    }
+
+    Ok(CrashInfo {
+        id: crash_id,
+        source: source.to_string(),
+        report_path: output_path.to_string_lossy().to_string(),
+        timestamp: marker_timestamp,
+        message: Some(message),
     })
 }
 
@@ -416,6 +531,14 @@ pub fn install_panic_hook() {
                 eprintln!("Failed to generate crash report: {e}");
             }
         }
+
+        // Feed crash-loop detection. Pure sync file I/O, must never panic here.
+        let elapsed = crate::core::crash_resilience::seconds_since_session_start();
+        crate::core::crash_resilience::record_crash_event(
+            crate::core::crash_resilience::CrashSource::Panic,
+            elapsed,
+            None,
+        );
 
         eprintln!("=== END PANIC REPORT ===");
 
@@ -926,7 +1049,7 @@ fn find_log_dir_sync() -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-fn collect_log_dir_candidates() -> Vec<PathBuf> {
+pub(crate) fn collect_log_dir_candidates() -> Vec<PathBuf> {
     let identifier = "com.cognia.launcher";
     let mut candidates = Vec::<PathBuf>::new();
 

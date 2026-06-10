@@ -203,6 +203,7 @@ pub fn handle_cli(app: &tauri::AppHandle) -> Option<i32> {
             "log" => cmd_log(&ctx, &subcmd.matches, json_mode).await,
             "download" => cmd_download(&ctx, &subcmd.matches, json_mode).await,
             "wsl" => cmd_wsl(&ctx, &subcmd.matches, json_mode).await,
+            "hook" => cmd_hook(&ctx, &subcmd.matches).await,
             other => usage_error(other, json_mode, format!("Unknown subcommand: {}", other)),
         }
     });
@@ -1711,6 +1712,45 @@ async fn cmd_info(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_mo
 }
 
 // ── Subcommand: env ──────────────────────────────────────────────
+
+/// `cognia hook resolve` — invoked by the shell rc snippet on every prompt/cd.
+/// Prints ONLY the activation script to stdout (the shell evals it); stays
+/// silent on any error so an eval of empty output is a harmless no-op.
+async fn cmd_hook(ctx: &CliContext, matches: &tauri_plugin_cli::Matches) -> i32 {
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => return EXIT_USAGE_ERROR,
+    };
+
+    match subcmd.name.as_str() {
+        "resolve" => {
+            let shell = get_string(&subcmd.matches.args, "shell")
+                .as_deref()
+                .and_then(env::ShellType::from_id)
+                .unwrap_or_else(env::ShellType::detect);
+            let cwd = get_string(&subcmd.matches.args, "cwd").unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default()
+            });
+            let manager = EnvironmentManager::new(ctx.registry.clone());
+            let output = crate::core::shell_hook::resolve_hook_output(
+                shell,
+                std::path::Path::new(&cwd),
+                &manager,
+            )
+            .await;
+            if !output.script.is_empty() {
+                println!("{}", output.script);
+            }
+            0
+        }
+        other => {
+            eprintln!("Unknown hook subcommand: {}", other);
+            EXIT_USAGE_ERROR
+        }
+    }
+}
 
 async fn cmd_env(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
     const COMMAND: &str = "env";
@@ -5258,6 +5298,7 @@ async fn cmd_manifest(
                         profile: get_string(args, "profile"),
                         dry_run: get_flag(args, "dry-run"),
                         frozen,
+                        ..Default::default()
                     },
                     std::path::Path::new(&paths.manifest_path),
                     matches!(scope, ManifestScope::Global),
@@ -5469,8 +5510,8 @@ async fn cmd_manifest(
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
             use crate::core::manifest_trust::{
-                canonical_manifest_path, hooks_content_hash, manifest_has_hooks,
-                manifest_hook_commands, TrustRegistry,
+                canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
+                manifest_security_lines, TrustRegistry,
             };
             if get_flag(args, "revoke") {
                 let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
@@ -5494,22 +5535,22 @@ async fn cmd_manifest(
                 }
                 return EXIT_OK;
             }
-            if !manifest_has_hooks(&manifest) {
+            if !manifest_has_security_content(&manifest) {
                 if json_mode {
                     print_json(&cli_success_envelope(
                         COMMAND,
                         json!({ "trusted": true, "hooks": [] }),
                     ));
                 } else {
-                    println!("Manifest declares no hooks; nothing to trust.");
+                    println!("Manifest declares no hooks or [env] block; nothing to trust.");
                 }
                 return EXIT_OK;
             }
             let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
-            let hash = hooks_content_hash(&manifest);
-            let commands = manifest_hook_commands(&manifest);
+            let hash = manifest_security_hash(&manifest);
+            let commands = manifest_security_lines(&manifest);
             if !json_mode {
-                println!("Trusting hooks declared by {}:", canonical);
+                println!("Trusting the security surface declared by {}:", canonical);
                 for command in &commands {
                     println!("  {}", command);
                 }

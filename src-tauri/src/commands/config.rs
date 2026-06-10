@@ -474,6 +474,7 @@ mod tests {
         assert_eq!(json["initialized"], false);
         assert_eq!(json["interactive"], false);
         assert_eq!(json["degraded"], false);
+        assert_eq!(json["safeMode"], false);
         assert_eq!(json["phase"], "checking");
         assert_eq!(json["progress"], 0);
         assert_eq!(json["message"], "splash.starting");

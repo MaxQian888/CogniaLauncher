@@ -47,6 +47,27 @@
         }
       ],
       "subcommands": {
+        "hook": {
+          "description": "Shell auto-activation hook integration",
+          "subcommands": {
+            "resolve": {
+              "description": "Emit the activation script for a directory (called by the shell hook)",
+              "args": [
+                {
+                  "name": "shell",
+                  "short": "s",
+                  "takesValue": true,
+                  "description": "Shell id (bash, zsh, fish, powershell)"
+                },
+                {
+                  "name": "cwd",
+                  "takesValue": true,
+                  "description": "Directory to resolve from (default: current directory)"
+                }
+              ]
+            }
+          }
+        },
         "search": {
           "description": "Search packages across providers",
           "args": [
