@@ -3,41 +3,20 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { ToolCategoryFilter } from '@/types/toolbox';
 import type { ToolLifecyclePhase, ToolLifecycleSnapshot } from '@/types/tool-contract';
 import type { ToolboxContinuationHint } from '@/types/toolbox-marketplace';
+import type {
+  PendingToolInput,
+  RecentToolEntry,
+  ToolboxChipFilter,
+  ToolPreferenceRecord,
+  ToolPreferenceShape,
+} from '@/types/toolbox-runtime';
+
+// Domain types now live in types/toolbox-runtime.ts; re-exported here so existing
+// `@/lib/stores/toolbox` import sites keep working.
+export type { RecentToolEntry, ToolboxChipFilter, ToolPreferenceRecord, ToolPreferenceShape };
 
 const MAX_RECENT_TOOLS = 10;
-const TOOLBOX_STORE_VERSION = 6;
-
-export const TOOLBOX_ASSISTANCE_PANEL_IDS = ['history', 'featured'] as const;
-export type ToolboxAssistancePanelId = (typeof TOOLBOX_ASSISTANCE_PANEL_IDS)[number];
-
-export interface ToolboxAssistancePanelPreference {
-  collapsed: boolean;
-  hidden: boolean;
-}
-
-export type ToolboxAssistancePanelsState = Record<
-  ToolboxAssistancePanelId,
-  ToolboxAssistancePanelPreference
->;
-
-export interface RecentToolEntry {
-  id: string;
-  ts: number;
-}
-
-export type ToolboxChipFilter =
-  | 'all'
-  | 'new'
-  | 'beta'
-  | 'builtin'
-  | 'plugin';
-
-type ToolPreferencePrimitive = string | number | boolean | null;
-export type ToolPreferenceRecord = Record<string, ToolPreferencePrimitive>;
-type WidenPrimitive<T> = T extends string ? string : T extends number ? number : T extends boolean ? boolean : T;
-export type ToolPreferenceShape<T extends ToolPreferenceRecord> = {
-  [K in keyof T]: WidenPrimitive<T[K]>;
-};
+const TOOLBOX_STORE_VERSION = 7;
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -110,47 +89,16 @@ export function sanitizeViewMode(value: unknown): 'grid' | 'list' {
   return value === 'list' ? 'list' : 'grid';
 }
 
-function createDefaultAssistancePanelsState(): ToolboxAssistancePanelsState {
-  return {
-    history: {
-      collapsed: false,
-      hidden: false,
-    },
-    featured: {
-      collapsed: false,
-      hidden: false,
-    },
-  };
-}
-
-export function sanitizeAssistancePanelsState(value: unknown): ToolboxAssistancePanelsState {
-  const sanitized = createDefaultAssistancePanelsState();
-  if (!isObjectRecord(value)) return sanitized;
-
-  for (const panelId of TOOLBOX_ASSISTANCE_PANEL_IDS) {
-    const rawPanel = value[panelId];
-    if (!isObjectRecord(rawPanel)) continue;
-
-    if (typeof rawPanel.collapsed === 'boolean') {
-      sanitized[panelId].collapsed = rawPanel.collapsed;
-    }
-    if (typeof rawPanel.hidden === 'boolean') {
-      sanitized[panelId].hidden = rawPanel.hidden;
-    }
-  }
-
-  return sanitized;
-}
-
 interface ToolboxState {
   favorites: string[];
   recentTools: RecentToolEntry[];
   toolUseCounts: Record<string, number>;
   toolPreferences: Record<string, ToolPreferenceRecord>;
-  assistancePanels: ToolboxAssistancePanelsState;
   viewMode: 'grid' | 'list';
   toolLifecycles: Record<string, ToolLifecycleSnapshot>;
   continuationHint: ToolboxContinuationHint | null;
+  /** Ephemeral (non-persisted) forwarded/deep-link input for a target tool. */
+  pendingToolInput: PendingToolInput | null;
 
   selectedCategory: ToolCategoryFilter;
   chipFilter: ToolboxChipFilter;
@@ -177,10 +125,9 @@ interface ToolboxState {
   clearToolLifecycle: (toolId: string) => void;
   setContinuationHint: (hint: ToolboxContinuationHint) => void;
   clearContinuationHint: () => void;
-  setAssistancePanelCollapsed: (panelId: ToolboxAssistancePanelId, collapsed: boolean) => void;
-  hideAssistancePanel: (panelId: ToolboxAssistancePanelId) => void;
-  restoreAssistancePanel: (panelId: ToolboxAssistancePanelId) => void;
-  restoreAllAssistancePanels: () => void;
+  setPendingToolInput: (input: PendingToolInput) => void;
+  /** Returns and clears the pending input iff it targets `targetToolId`. */
+  consumePendingToolInput: (targetToolId: string) => PendingToolInput | null;
 
   enterSelection: () => void;
   exitSelection: () => void;
@@ -192,7 +139,6 @@ interface ToolboxState {
   replaceFavorites: (next: string[]) => void;
   replaceRecentTools: (next: RecentToolEntry[]) => void;
   replaceToolPreferences: (next: Record<string, ToolPreferenceRecord>) => void;
-  replaceAssistancePanels: (next: ToolboxAssistancePanelsState) => void;
 }
 
 export const useToolboxStore = create<ToolboxState>()(
@@ -202,10 +148,10 @@ export const useToolboxStore = create<ToolboxState>()(
       recentTools: [],
       toolUseCounts: {},
       toolPreferences: {},
-      assistancePanels: createDefaultAssistancePanelsState(),
       viewMode: 'grid',
       toolLifecycles: {},
       continuationHint: null,
+      pendingToolInput: null,
 
       selectedCategory: 'all',
       chipFilter: 'all',
@@ -289,49 +235,13 @@ export const useToolboxStore = create<ToolboxState>()(
         }),
       setContinuationHint: (continuationHint) => set({ continuationHint }),
       clearContinuationHint: () => set({ continuationHint: null }),
-      setAssistancePanelCollapsed: (panelId, collapsed) =>
-        set((state) => ({
-          assistancePanels: {
-            ...state.assistancePanels,
-            [panelId]: {
-              ...state.assistancePanels[panelId],
-              collapsed,
-            },
-          },
-        })),
-      hideAssistancePanel: (panelId) =>
-        set((state) => ({
-          assistancePanels: {
-            ...state.assistancePanels,
-            [panelId]: {
-              ...state.assistancePanels[panelId],
-              hidden: true,
-            },
-          },
-        })),
-      restoreAssistancePanel: (panelId) =>
-        set((state) => ({
-          assistancePanels: {
-            ...state.assistancePanels,
-            [panelId]: {
-              ...state.assistancePanels[panelId],
-              hidden: false,
-            },
-          },
-        })),
-      restoreAllAssistancePanels: () =>
-        set((state) => ({
-          assistancePanels: {
-            history: {
-              ...state.assistancePanels.history,
-              hidden: false,
-            },
-            featured: {
-              ...state.assistancePanels.featured,
-              hidden: false,
-            },
-          },
-        })),
+      setPendingToolInput: (pendingToolInput) => set({ pendingToolInput }),
+      consumePendingToolInput: (targetToolId) => {
+        const pending = get().pendingToolInput;
+        if (!pending || pending.targetToolId !== targetToolId) return null;
+        set({ pendingToolInput: null });
+        return pending;
+      },
 
       enterSelection: () =>
         set({ isSelecting: true, selectedToolIds: [] }),
@@ -362,8 +272,6 @@ export const useToolboxStore = create<ToolboxState>()(
       replaceRecentTools: (next) => set({ recentTools: sanitizeRecentTools(next) }),
       replaceToolPreferences: (next) =>
         set({ toolPreferences: sanitizeToolPreferencesMap(next) }),
-      replaceAssistancePanels: (next) =>
-        set({ assistancePanels: sanitizeAssistancePanelsState(next) }),
     }),
     {
       name: 'cognia-toolbox',
@@ -378,7 +286,6 @@ export const useToolboxStore = create<ToolboxState>()(
           recentTools: sanitizeRecentTools(state.recentTools),
           toolUseCounts: sanitizeToolUseCounts(state.toolUseCounts),
           toolPreferences: sanitizeToolPreferencesMap(state.toolPreferences),
-          assistancePanels: sanitizeAssistancePanelsState(state.assistancePanels),
           viewMode: sanitizeViewMode(state.viewMode),
           toolLifecycles: {},
           continuationHint: state.continuationHint ?? null,
@@ -389,7 +296,6 @@ export const useToolboxStore = create<ToolboxState>()(
         recentTools: state.recentTools,
         toolUseCounts: state.toolUseCounts,
         toolPreferences: state.toolPreferences,
-        assistancePanels: state.assistancePanels,
         viewMode: state.viewMode,
         continuationHint: state.continuationHint,
       }),

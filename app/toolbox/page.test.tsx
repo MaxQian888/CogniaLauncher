@@ -35,10 +35,6 @@ const createToolboxState = (overrides: Record<string, unknown> = {}) => ({
   recentTimestampMap: new Map<string, number>(),
   mostUsedCount: 0,
   toolUseCounts: {},
-  assistancePanels: {
-    history: { collapsed: false, hidden: false },
-    featured: { collapsed: false, hidden: false },
-  },
   viewMode: 'grid' as const,
   selectedCategory: 'all' as const,
   chipFilter: 'all' as const,
@@ -55,10 +51,6 @@ const createToolboxState = (overrides: Record<string, unknown> = {}) => ({
   setSearchQuery: jest.fn(),
   setActiveToolId: jest.fn(),
   setHoveredToolId: jest.fn(),
-  setAssistancePanelCollapsed: jest.fn(),
-  hideAssistancePanel: jest.fn(),
-  restoreAssistancePanel: jest.fn(),
-  restoreAllAssistancePanels: jest.fn(),
   ...overrides,
 });
 let mockToolboxState = createToolboxState();

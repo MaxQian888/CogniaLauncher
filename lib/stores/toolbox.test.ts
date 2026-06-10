@@ -9,13 +9,10 @@ describe('useToolboxStore', () => {
       recentTools: [],
       toolUseCounts: {},
       toolPreferences: {},
-      assistancePanels: {
-        history: { collapsed: false, hidden: false },
-        featured: { collapsed: false, hidden: false },
-      },
       viewMode: 'grid',
       toolLifecycles: {},
       continuationHint: null,
+      pendingToolInput: null,
       selectedCategory: 'all',
       chipFilter: 'all',
       searchQuery: '',
@@ -38,8 +35,6 @@ describe('useToolboxStore', () => {
     expect(result.current.isSelecting).toBe(false);
     expect(result.current.selectedToolIds).toEqual([]);
     expect(result.current.viewMode).toBe('grid');
-    expect(result.current.assistancePanels.history).toEqual({ collapsed: false, hidden: false });
-    expect(result.current.assistancePanels.featured).toEqual({ collapsed: false, hidden: false });
   });
 
   // --- Favorites ---
@@ -437,57 +432,47 @@ describe('useToolboxStore', () => {
     });
   });
 
-  describe('assistance panel preferences', () => {
-    it('collapses and expands a panel independently', () => {
+  describe('pending tool input', () => {
+    const hint = {
+      targetToolId: 'builtin:json-formatter',
+      payload: '{"a":1}',
+      dataType: 'json' as const,
+      sourceToolId: 'builtin:base64-converter',
+      ts: 42,
+    };
+
+    it('sets a pending tool input', () => {
       const { result } = renderHook(() => useToolboxStore());
-
       act(() => {
-        result.current.setAssistancePanelCollapsed('history', true);
+        result.current.setPendingToolInput(hint);
       });
-      expect(result.current.assistancePanels.history.collapsed).toBe(true);
-      expect(result.current.assistancePanels.featured.collapsed).toBe(false);
-
-      act(() => {
-        result.current.setAssistancePanelCollapsed('history', false);
-      });
-      expect(result.current.assistancePanels.history.collapsed).toBe(false);
+      expect(result.current.pendingToolInput).toEqual(hint);
     });
 
-    it('hides and restores a single panel without losing collapsed state', () => {
+    it('consumes and clears the input when the target matches', () => {
       const { result } = renderHook(() => useToolboxStore());
-
       act(() => {
-        result.current.setAssistancePanelCollapsed('featured', true);
-        result.current.hideAssistancePanel('featured');
+        result.current.setPendingToolInput(hint);
       });
-
-      expect(result.current.assistancePanels.featured.hidden).toBe(true);
-      expect(result.current.assistancePanels.featured.collapsed).toBe(true);
-
+      let consumed: unknown;
       act(() => {
-        result.current.restoreAssistancePanel('featured');
+        consumed = result.current.consumePendingToolInput('builtin:json-formatter');
       });
-
-      expect(result.current.assistancePanels.featured.hidden).toBe(false);
-      expect(result.current.assistancePanels.featured.collapsed).toBe(true);
+      expect(consumed).toEqual(hint);
+      expect(result.current.pendingToolInput).toBeNull();
     });
 
-    it('restores all hidden panels', () => {
+    it('returns null and keeps the input when the target does not match', () => {
       const { result } = renderHook(() => useToolboxStore());
-
       act(() => {
-        result.current.hideAssistancePanel('history');
-        result.current.hideAssistancePanel('featured');
+        result.current.setPendingToolInput(hint);
       });
-      expect(result.current.assistancePanels.history.hidden).toBe(true);
-      expect(result.current.assistancePanels.featured.hidden).toBe(true);
-
+      let consumed: unknown;
       act(() => {
-        result.current.restoreAllAssistancePanels();
+        consumed = result.current.consumePendingToolInput('builtin:uuid-generator');
       });
-
-      expect(result.current.assistancePanels.history.hidden).toBe(false);
-      expect(result.current.assistancePanels.featured.hidden).toBe(false);
+      expect(consumed).toBeNull();
+      expect(result.current.pendingToolInput).toEqual(hint);
     });
   });
 
@@ -507,10 +492,6 @@ describe('useToolboxStore', () => {
             'json-formatter': { indent: '2', sortKeys: true, invalid: { nested: true } },
             invalid: 'value',
           },
-          assistancePanels: {
-            history: { collapsed: true, hidden: 'no' },
-            featured: { collapsed: 'yes', hidden: true },
-          },
           viewMode: 'invalid',
         },
         5,
@@ -527,10 +508,6 @@ describe('useToolboxStore', () => {
       expect(migrated.toolPreferences).toEqual({
         'json-formatter': { indent: '2', sortKeys: true },
         invalid: {},
-      });
-      expect(migrated.assistancePanels).toEqual({
-        history: { collapsed: true, hidden: false },
-        featured: { collapsed: false, hidden: true },
       });
     });
 

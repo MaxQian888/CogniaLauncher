@@ -41,7 +41,6 @@ const SECTION_LABEL_KEY: Record<ToolboxConfigSectionKey, string> = {
   recentTools: 'toolbox.importExport.sections.recentTools',
   toolPreferences: 'toolbox.importExport.sections.toolPreferences',
   viewMode: 'toolbox.importExport.sections.viewMode',
-  assistancePanels: 'toolbox.importExport.sections.assistancePanels',
 };
 
 function allSelected(value: boolean): ToolboxConfigSectionSelection {
@@ -50,7 +49,6 @@ function allSelected(value: boolean): ToolboxConfigSectionSelection {
     recentTools: value,
     toolPreferences: value,
     viewMode: value,
-    assistancePanels: value,
   };
 }
 

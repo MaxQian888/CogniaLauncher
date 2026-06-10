@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { useLocale } from '@/components/providers/locale-provider';
 import { PluginToolRunner } from '@/components/toolbox/plugin-tool-runner';
 import { BuiltInToolRenderer } from '@/components/toolbox/built-in-tool-renderer';
+import { ToolShell } from '@/components/toolbox/tool-shell';
 import { Button } from '@/components/ui/button';
 import { usePluginStore } from '@/lib/stores/plugin';
 import {
@@ -137,7 +138,9 @@ export function ToolDetailPanel({ tool, open, onOpenChange }: ToolDetailPanelPro
                 </div>
               )}
               {tool.isBuiltIn && tool.builtInDef ? (
-                <BuiltInToolRenderer builtInId={tool.builtInDef.id} />
+                <ToolShell tool={tool}>
+                  <BuiltInToolRenderer builtInId={tool.builtInDef.id} />
+                </ToolShell>
               ) : tool.pluginTool ? (
                 <PluginToolRunner tool={tool.pluginTool} />
               ) : (

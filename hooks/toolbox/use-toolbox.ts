@@ -20,42 +20,13 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { useNowMinute } from '@/hooks/shared/use-now-minute';
 import { isTauri } from '@/lib/tauri';
-import type { ToolCompatibility, ToolContractMetadata } from '@/types/tool-contract';
-import type { ToolCategory, ToolCategoryMeta, ToolDefinitionWithMeta } from '@/types/toolbox';
 import type {
-  PluginDeprecationNotice,
-  PluginSdkCapabilityCoverage,
-  PluginToolInfo,
-} from '@/types/plugin';
-
-/** Unified tool item that can be either a built-in tool or a plugin tool */
-export interface UnifiedTool {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-  category: string;
-  keywords: string[];
-  isBuiltIn: boolean;
-  isNew: boolean;
-  isBeta: boolean;
-  contractMetadata?: ToolContractMetadata;
-  compatibility?: ToolCompatibility;
-  pluginHealthStatus?: PluginHealthStatus;
-  deprecationWarnings?: PluginDeprecationNotice[];
-  sdkCapabilityCoverage?: PluginSdkCapabilityCoverage[];
-  /** Only for built-in tools */
-  builtInDef?: ToolDefinitionWithMeta;
-  /** Only for plugin tools */
-  pluginTool?: PluginToolInfo;
-}
-
-export interface ExcludedToolDiagnostic {
-  toolId: string;
-  pluginId: string;
-  name: string;
-  reason: string;
-}
+  ToolCategory,
+  ToolCategoryMeta,
+  ToolDefinitionWithMeta,
+} from '@/types/toolbox';
+import type { PluginDeprecationNotice, PluginToolInfo } from '@/types/plugin';
+import type { ExcludedToolDiagnostic, UnifiedTool } from '@/types/toolbox-runtime';
 
 function builtInToUnified(tool: ToolDefinitionWithMeta, t: (key: string) => string): UnifiedTool {
   return {
@@ -68,6 +39,12 @@ function builtInToUnified(tool: ToolDefinitionWithMeta, t: (key: string) => stri
     isBuiltIn: true,
     isNew: tool.isNew,
     isBeta: tool.isBeta ?? false,
+    acceptedDataTypes: [...(tool.acceptedDataTypes ?? [])],
+    producesDataType: tool.producesDataType,
+    execution: tool.execution,
+    sampleInput: tool.sampleInput,
+    suggestedNext: tool.suggestedNext,
+    sensitiveOutput: tool.sensitiveOutput,
     contractMetadata: buildBuiltInToolContractMetadata(tool),
     compatibility: buildBuiltInCompatibility(),
     builtInDef: tool,
@@ -92,6 +69,8 @@ function pluginToolToUnified(
     isBuiltIn: false,
     isNew: false,
     isBeta: false,
+    // Plugins do not declare data types yet → excluded from detect/forward candidates.
+    acceptedDataTypes: [],
     contractMetadata: buildPluginToolContractMetadata(tool),
     compatibility: buildPluginCompatibility(tool),
     pluginHealthStatus: options?.pluginHealthStatus,
@@ -328,7 +307,6 @@ export function useToolbox() {
     activeToolId: store.activeToolId,
     hoveredToolId: store.hoveredToolId,
     toolLifecycles: store.toolLifecycles,
-    assistancePanels: store.assistancePanels,
     isSelecting: store.isSelecting,
     selectedToolIds: store.selectedToolIds,
     toggleFavorite: store.toggleFavorite,
@@ -343,10 +321,6 @@ export function useToolbox() {
     setHoveredToolId: store.setHoveredToolId,
     setToolLifecycle: store.setToolLifecycle,
     clearToolLifecycle: store.clearToolLifecycle,
-    setAssistancePanelCollapsed: store.setAssistancePanelCollapsed,
-    hideAssistancePanel: store.hideAssistancePanel,
-    restoreAssistancePanel: store.restoreAssistancePanel,
-    restoreAllAssistancePanels: store.restoreAllAssistancePanels,
     enterSelection: store.enterSelection,
     exitSelection: store.exitSelection,
     toggleSelected: store.toggleSelected,
@@ -356,7 +330,7 @@ export function useToolbox() {
   };
 }
 
-export type { RecentToolEntry, ToolboxChipFilter };
+export type { RecentToolEntry, ToolboxChipFilter, UnifiedTool, ExcludedToolDiagnostic };
 
 function dedupeDeprecationWarnings(
   warnings: PluginDeprecationNotice[],

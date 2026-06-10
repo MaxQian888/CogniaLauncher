@@ -1,48 +1,36 @@
 import {
-  sanitizeAssistancePanelsState,
   sanitizeRecentTools,
   sanitizeStringArray,
   sanitizeToolPreferencesMap,
   sanitizeViewMode,
   useToolboxStore,
-  type RecentToolEntry,
-  type ToolPreferenceRecord,
-  type ToolboxAssistancePanelsState,
 } from '@/lib/stores/toolbox';
+import {
+  TOOLBOX_CONFIG_PAYLOAD_VERSION,
+  type ToolboxConfigPayload,
+  type ToolboxConfigSectionKey,
+  type ToolboxConfigSectionSelection,
+  type ToolboxPayloadSectionSummary,
+  type ValidateResult,
+} from '@/types/toolbox-runtime';
 
-export const TOOLBOX_CONFIG_PAYLOAD_VERSION = 1;
-
-/** Portable toolbox configuration for cross-device sync. */
-export interface ToolboxConfigPayload {
-  version: typeof TOOLBOX_CONFIG_PAYLOAD_VERSION;
-  exportedAt: string;
-  favorites?: string[];
-  recentTools?: RecentToolEntry[];
-  toolPreferences?: Record<string, ToolPreferenceRecord>;
-  viewMode?: 'grid' | 'list';
-  assistancePanels?: ToolboxAssistancePanelsState;
-}
-
-export type ToolboxConfigSectionKey =
-  | 'favorites'
-  | 'recentTools'
-  | 'toolPreferences'
-  | 'viewMode'
-  | 'assistancePanels';
+// Payload types + version now live in types/toolbox-runtime.ts; re-exported here
+// so existing `@/lib/toolbox/import-export-schema` import sites keep working.
+export {
+  TOOLBOX_CONFIG_PAYLOAD_VERSION,
+  type ToolboxConfigPayload,
+  type ToolboxConfigSectionKey,
+  type ToolboxConfigSectionSelection,
+  type ToolboxPayloadSectionSummary,
+  type ValidateResult,
+};
 
 export const TOOLBOX_CONFIG_SECTIONS: ToolboxConfigSectionKey[] = [
   'favorites',
   'recentTools',
   'toolPreferences',
   'viewMode',
-  'assistancePanels',
 ];
-
-export type ToolboxConfigSectionSelection = Record<ToolboxConfigSectionKey, boolean>;
-
-export type ValidateResult =
-  | { ok: true; data: ToolboxConfigPayload }
-  | { ok: false; errors: string[] };
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -83,9 +71,6 @@ export function validateToolboxPayload(json: unknown): ValidateResult {
   ) {
     errors.push('viewMode must be "grid" or "list"');
   }
-  if (json.assistancePanels !== undefined && !isObjectRecord(json.assistancePanels)) {
-    errors.push('assistancePanels must be an object');
-  }
 
   if (errors.length > 0) {
     return { ok: false, errors };
@@ -107,18 +92,8 @@ export function validateToolboxPayload(json: unknown): ValidateResult {
   if (json.viewMode !== undefined) {
     data.viewMode = sanitizeViewMode(json.viewMode);
   }
-  if (json.assistancePanels !== undefined) {
-    data.assistancePanels = sanitizeAssistancePanelsState(json.assistancePanels);
-  }
 
   return { ok: true, data };
-}
-
-/** Summary of what a payload would change, for the import preview UI. */
-export interface ToolboxPayloadSectionSummary {
-  key: ToolboxConfigSectionKey;
-  present: boolean;
-  itemCount: number | null;
 }
 
 export function summarizeToolboxPayload(
@@ -143,11 +118,6 @@ export function summarizeToolboxPayload(
     {
       key: 'viewMode',
       present: payload.viewMode !== undefined,
-      itemCount: null,
-    },
-    {
-      key: 'assistancePanels',
-      present: payload.assistancePanels !== undefined,
       itemCount: null,
     },
   ];
@@ -180,10 +150,6 @@ export function applyToolboxPayload(
     store.setViewMode(payload.viewMode);
     applied += 1;
   }
-  if (sections.assistancePanels && payload.assistancePanels !== undefined) {
-    store.replaceAssistancePanels(payload.assistancePanels);
-    applied += 1;
-  }
 
   return applied;
 }
@@ -206,11 +172,5 @@ export function buildToolboxPayload(
     );
   }
   if (sections.viewMode) payload.viewMode = state.viewMode;
-  if (sections.assistancePanels) {
-    payload.assistancePanels = {
-      history: { ...state.assistancePanels.history },
-      featured: { ...state.assistancePanels.featured },
-    };
-  }
   return payload;
 }

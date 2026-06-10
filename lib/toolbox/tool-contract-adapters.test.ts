@@ -51,6 +51,30 @@ describe('tool-contract-adapters', () => {
     expect(metadata.capabilityDeclarations).not.toBe(tool.capabilityDeclarations);
   });
 
+  it('threads built-in data types from the tool definition (copied, not shared)', () => {
+    const tool = createBuiltInTool({
+      acceptedDataTypes: ['json'],
+      producesDataType: 'json',
+    });
+    const metadata = buildBuiltInToolContractMetadata(tool);
+
+    expect(metadata.acceptedDataTypes).toEqual(['json']);
+    expect(metadata.acceptedDataTypes).not.toBe(tool.acceptedDataTypes);
+    expect(metadata.producesDataType).toBe('json');
+  });
+
+  it('defaults built-in data types to empty when undeclared', () => {
+    const metadata = buildBuiltInToolContractMetadata(createBuiltInTool());
+    expect(metadata.acceptedDataTypes).toEqual([]);
+    expect(metadata.producesDataType).toBeUndefined();
+  });
+
+  it('leaves plugin data types empty (manifest support is a later stage)', () => {
+    const metadata = buildPluginToolContractMetadata(createPluginTool());
+    expect(metadata.acceptedDataTypes).toEqual([]);
+    expect(metadata.producesDataType).toBeUndefined();
+  });
+
   it('builds plugin metadata with plugin contract override', () => {
     const tool = createPluginTool({
       contractVersion: '2.1.0',

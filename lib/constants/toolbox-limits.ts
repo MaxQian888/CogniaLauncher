@@ -10,4 +10,13 @@ export const TOOLBOX_LIMITS = {
   cronExpressionChars: 256,
   cronPreviewCount: 20,
   generatorCount: 200,
+  /** Max recorded I/O history entries kept per tool (ring buffer). */
+  historyPerTool: 50,
+  /** Max chars stored per history entry input/output (truncated beyond). */
+  historyEntryChars: 20_000,
+  /** Max chars scanned by smart-detect before bailing out. */
+  detectScanChars: 100_000,
+  /** Max input chars accepted via a deep-link URL before falling back to the store. */
+  deeplinkChars: 4_000,
 } as const;
+

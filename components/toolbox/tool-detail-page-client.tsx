@@ -19,6 +19,7 @@ import { useToolboxStore } from '@/lib/stores/toolbox';
 import { usePluginStore } from '@/lib/stores/plugin';
 import { PluginToolRunner } from '@/components/toolbox/plugin-tool-runner';
 import { BuiltInToolRenderer } from '@/components/toolbox/built-in-tool-renderer';
+import { ToolShell } from '@/components/toolbox/tool-shell';
 import { ToolRuntimeState } from '@/components/toolbox/tool-runtime-state';
 import {
   evaluatePluginHealthStatus,
@@ -304,7 +305,17 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
       )}
 
       {!recoveryState && tool.isBuiltIn && tool.builtInDef ? (
-        <BuiltInToolRenderer builtInId={tool.builtInDef.id} />
+        <ToolShell
+          tool={{
+            id: tool.id,
+            sampleInput: tool.builtInDef.sampleInput,
+            producesDataType: tool.builtInDef.producesDataType,
+            acceptedDataTypes: tool.builtInDef.acceptedDataTypes,
+            sensitiveOutput: tool.builtInDef.sensitiveOutput,
+          }}
+        >
+          <BuiltInToolRenderer builtInId={tool.builtInDef.id} />
+        </ToolShell>
       ) : !recoveryState && tool.pluginTool ? (
         <PluginToolRunner tool={tool.pluginTool} />
       ) : !recoveryState ? (

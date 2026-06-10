@@ -35,6 +35,10 @@ export const TOOL_CATEGORIES: ToolCategoryMeta[] = [
   { id: 'graphics', nameKey: 'toolbox.categories.graphics', descriptionKey: 'toolbox.categories.graphicsDesc', icon: 'Palette', color: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
   { id: 'developer', nameKey: 'toolbox.categories.developer', descriptionKey: 'toolbox.categories.developerDesc', icon: 'Terminal', color: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   { id: 'system', nameKey: 'toolbox.categories.system', descriptionKey: 'toolbox.categories.systemDesc', icon: 'Monitor', color: 'bg-slate-500/10 text-slate-600 dark:text-slate-400' },
+  { id: 'data', nameKey: 'toolbox.categories.data', descriptionKey: 'toolbox.categories.dataDesc', icon: 'Database', color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  { id: 'crypto', nameKey: 'toolbox.categories.crypto', descriptionKey: 'toolbox.categories.cryptoDesc', icon: 'KeyRound', color: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+  { id: 'math', nameKey: 'toolbox.categories.math', descriptionKey: 'toolbox.categories.mathDesc', icon: 'Sigma', color: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
+  { id: 'web', nameKey: 'toolbox.categories.web', descriptionKey: 'toolbox.categories.webDesc', icon: 'Globe2', color: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
 ];
 
 // ============================================================================
@@ -51,6 +55,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'formatters',
     keywords: ['json', 'format', 'beautify', 'minify', 'pretty', 'indent', 'validate', 'sort', 'unicode'],
     component: () => import('@/components/toolbox/tools/json-formatter'),
+    acceptedDataTypes: ['json'],
+    producesDataType: 'json',
+    sampleInput: '{"name":"Cognia","version":1,"tags":["a","b"],"nested":{"ok":true}}',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -63,6 +70,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'encoders',
     keywords: ['base64', 'encode', 'decode', 'binary', 'text', 'url-safe'],
     component: () => import('@/components/toolbox/tools/base64-converter'),
+    acceptedDataTypes: ['text', 'base64', 'base64url'],
+    producesDataType: 'base64',
+    sampleInput: 'Hello, Cognia!',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -73,6 +83,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'encoders',
     keywords: ['url', 'encode', 'decode', 'uri', 'percent', 'query', 'parameter', 'plus', 'space'],
     component: () => import('@/components/toolbox/tools/url-encoder'),
+    acceptedDataTypes: ['text', 'url'],
+    producesDataType: 'url',
+    sampleInput: 'https://example.com/path?q=hello world&x=1',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -83,6 +96,10 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'encoders',
     keywords: ['jwt', 'json', 'web', 'token', 'decode', 'header', 'payload', 'claim'],
     component: () => import('@/components/toolbox/tools/jwt-decoder'),
+    acceptedDataTypes: ['jwt', 'base64url'],
+    producesDataType: 'json',
+    sampleInput:
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0IiwibmFtZSI6IkNvZ25pYSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -93,6 +110,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'encoders',
     keywords: ['html', 'entity', 'encode', 'decode', 'escape', 'unescape', 'amp', 'lt', 'gt'],
     component: () => import('@/components/toolbox/tools/html-entity-converter'),
+    acceptedDataTypes: ['text', 'html'],
+    producesDataType: 'html',
+    sampleInput: '<div class="x">5 < 10 && "ok"</div>',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -105,6 +125,7 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'generators',
     keywords: ['uuid', 'guid', 'random', 'unique', 'id', 'generate', 'v4', 'batch'],
     component: () => import('@/components/toolbox/tools/uuid-generator'),
+    producesDataType: 'uuid',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -115,6 +136,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'generators',
     keywords: ['hash', 'md5', 'sha', 'sha256', 'sha512', 'digest', 'checksum', 'sha384'],
     component: () => import('@/components/toolbox/tools/hash-generator'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'hex',
+    sampleInput: 'The quick brown fox jumps over the lazy dog',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -125,6 +149,8 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'generators',
     keywords: ['password', 'generate', 'random', 'secure', 'strong', 'passphrase', 'batch'],
     component: () => import('@/components/toolbox/tools/password-generator'),
+    producesDataType: 'text',
+    sensitiveOutput: true,
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -135,6 +161,7 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'generators',
     keywords: ['lorem', 'ipsum', 'placeholder', 'text', 'dummy', 'paragraph'],
     component: () => import('@/components/toolbox/tools/lorem-generator'),
+    producesDataType: 'text',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -147,6 +174,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'converters',
     keywords: ['binary', 'octal', 'decimal', 'hex', 'hexadecimal', 'base', 'convert', 'radix'],
     component: () => import('@/components/toolbox/tools/number-base-converter'),
+    acceptedDataTypes: ['number', 'hex'],
+    producesDataType: 'number',
+    sampleInput: '255',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -159,6 +189,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'text',
     keywords: ['regex', 'regular', 'expression', 'match', 'test', 'pattern', 'replace'],
     component: () => import('@/components/toolbox/tools/regex-tester'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'text',
+    sampleInput: '2026-06-10 cognia@example.com (555) 123-4567',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -169,6 +202,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'text',
     keywords: ['diff', 'compare', 'text', 'difference', 'merge', 'patch', 'whitespace', 'case'],
     component: () => import('@/components/toolbox/tools/text-diff'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'text',
+    sampleInput: 'line one\nline two\nline three',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -179,6 +215,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'text',
     keywords: ['markdown', 'md', 'preview', 'render', 'github', 'gfm'],
     component: () => import('@/components/toolbox/tools/markdown-preview'),
+    acceptedDataTypes: ['markdown', 'text'],
+    producesDataType: 'html',
+    sampleInput: '# Title\n\nSome **bold** and a [link](https://example.com).\n\n- a\n- b',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -191,6 +230,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'graphics',
     keywords: ['color', 'colour', 'hex', 'rgb', 'hsl', 'pick', 'convert', 'palette'],
     component: () => import('@/components/toolbox/tools/color-picker'),
+    acceptedDataTypes: ['color', 'text'],
+    producesDataType: 'color',
+    sampleInput: '#3b82f6',
     createdAt: new Date('2026-02-28'),
   }),
 
@@ -203,6 +245,9 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'developer',
     keywords: ['timestamp', 'unix', 'epoch', 'date', 'time', 'convert', 'iso', 'utc'],
     component: () => import('@/components/toolbox/tools/timestamp-converter'),
+    acceptedDataTypes: ['unix-timestamp', 'iso-datetime', 'number'],
+    producesDataType: 'iso-datetime',
+    sampleInput: '1718000000',
     createdAt: new Date('2026-02-28'),
   }),
   defineTool({
@@ -213,7 +258,65 @@ export const TOOL_REGISTRY: ToolDefinitionWithMeta[] = [
     category: 'developer',
     keywords: ['cron', 'schedule', 'expression', 'parse', 'job', 'task', 'interval'],
     component: () => import('@/components/toolbox/tools/cron-parser'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'text',
+    sampleInput: '*/5 * * * *',
     createdAt: new Date('2026-02-28'),
+  }),
+
+  // --- Network ---
+  defineTool({
+    id: 'ipv4-subnet-calculator',
+    nameKey: 'toolbox.tools.ipv4SubnetCalculator.name',
+    descriptionKey: 'toolbox.tools.ipv4SubnetCalculator.desc',
+    icon: 'Network',
+    category: 'network',
+    keywords: ['ip', 'ipv4', 'subnet', 'cidr', 'netmask', 'network', 'broadcast', 'host', 'calculator'],
+    component: () => import('@/components/toolbox/tools/ipv4-subnet-calculator'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'text',
+    sampleInput: '192.168.1.0/24',
+    createdAt: new Date('2026-06-10'),
+  }),
+
+  // --- System ---
+  defineTool({
+    id: 'chmod-calculator',
+    nameKey: 'toolbox.tools.chmodCalculator.name',
+    descriptionKey: 'toolbox.tools.chmodCalculator.desc',
+    icon: 'FileLock2',
+    category: 'system',
+    keywords: ['chmod', 'permission', 'unix', 'octal', 'rwx', 'file', 'mode', 'calculator'],
+    component: () => import('@/components/toolbox/tools/chmod-calculator'),
+    producesDataType: 'text',
+    createdAt: new Date('2026-06-10'),
+  }),
+  defineTool({
+    id: 'http-status-lookup',
+    nameKey: 'toolbox.tools.httpStatusLookup.name',
+    descriptionKey: 'toolbox.tools.httpStatusLookup.desc',
+    icon: 'Globe',
+    category: 'system',
+    keywords: ['http', 'status', 'code', 'response', '404', '500', 'lookup', 'reference'],
+    component: () => import('@/components/toolbox/tools/http-status-lookup'),
+    acceptedDataTypes: ['text'],
+    sampleInput: '404',
+    createdAt: new Date('2026-06-10'),
+  }),
+
+  // --- Text ---
+  defineTool({
+    id: 'case-converter',
+    nameKey: 'toolbox.tools.caseConverter.name',
+    descriptionKey: 'toolbox.tools.caseConverter.desc',
+    icon: 'CaseSensitive',
+    category: 'text',
+    keywords: ['case', 'camel', 'snake', 'kebab', 'pascal', 'title', 'upper', 'lower', 'convert'],
+    component: () => import('@/components/toolbox/tools/case-converter'),
+    acceptedDataTypes: ['text'],
+    producesDataType: 'text',
+    sampleInput: 'hello world example',
+    createdAt: new Date('2026-06-10'),
   }),
 ];
 

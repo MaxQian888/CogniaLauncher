@@ -23,6 +23,8 @@ export function buildBuiltInToolContractMetadata(
     contractVersion: DEFAULT_TOOL_CONTRACT_VERSION,
     origin: 'builtIn',
     capabilityDeclarations: [...(tool.capabilityDeclarations ?? [])],
+    acceptedDataTypes: [...(tool.acceptedDataTypes ?? [])],
+    producesDataType: tool.producesDataType,
   };
 }
 
@@ -31,6 +33,10 @@ export function buildPluginToolContractMetadata(tool: PluginToolInfo): ToolContr
     contractVersion: tool.contractVersion ?? DEFAULT_TOOL_CONTRACT_VERSION,
     origin: tool.origin ?? 'plugin',
     capabilityDeclarations: [...(tool.capabilityDeclarations ?? [])],
+    // Plugins do not declare data types yet (manifest support is a later stage);
+    // default to empty so detect/forward consumers treat built-in and plugin uniformly.
+    acceptedDataTypes: [],
+    producesDataType: undefined,
   };
 }
 

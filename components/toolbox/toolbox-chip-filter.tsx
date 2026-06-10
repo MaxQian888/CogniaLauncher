@@ -5,18 +5,10 @@ import { Button } from '@/components/ui/button';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { useLocale } from '@/components/providers/locale-provider';
 import { cn } from '@/lib/utils';
-import type { ToolboxChipFilter as ChipFilterValue } from '@/lib/stores/toolbox';
 import type { ToolCategoryFilter } from '@/types/toolbox';
+import type { ToolboxChipFilter as ChipFilterValue, ToolboxChipKey } from '@/types/toolbox-runtime';
 
-export type ToolboxChipKey =
-  | 'all'
-  | 'favorites'
-  | 'recent'
-  | 'most-used'
-  | 'new'
-  | 'beta'
-  | 'builtin'
-  | 'plugin';
+export type { ToolboxChipKey };
 
 const CATEGORY_DRIVEN: Record<string, ToolCategoryFilter> = {
   all: 'all',
@@ -25,7 +17,12 @@ const CATEGORY_DRIVEN: Record<string, ToolCategoryFilter> = {
   'most-used': 'most-used',
 };
 
-const CHIP_FILTER_DRIVEN = new Set<ToolboxChipKey>(['new', 'beta', 'builtin', 'plugin']);
+const CHIP_FILTER_DRIVEN: ReadonlySet<string> = new Set(['new', 'beta', 'builtin', 'plugin']);
+
+/** The chip-driven members are exactly `ToolboxChipFilter` minus `all`'s category overlap. */
+function isChipFilter(key: ToolboxChipKey): key is ChipFilterValue {
+  return CHIP_FILTER_DRIVEN.has(key);
+}
 
 const CHIP_ORDER: ToolboxChipKey[] = [
   'all',
@@ -63,8 +60,8 @@ function chipIsActive(
   selectedCategory: ToolCategoryFilter,
   chipFilter: ChipFilterValue,
 ): boolean {
-  if (CHIP_FILTER_DRIVEN.has(key)) {
-    return chipFilter === (key as ChipFilterValue);
+  if (isChipFilter(key)) {
+    return chipFilter === key;
   }
   return selectedCategory === CATEGORY_DRIVEN[key];
 }
@@ -74,8 +71,8 @@ function applyChipChange(
   onCategoryChange: (next: ToolCategoryFilter) => void,
   onChipFilterChange: (next: ChipFilterValue) => void,
 ) {
-  if (CHIP_FILTER_DRIVEN.has(key)) {
-    onChipFilterChange(key as ChipFilterValue);
+  if (isChipFilter(key)) {
+    onChipFilterChange(key);
   } else {
     onCategoryChange(CATEGORY_DRIVEN[key]);
     // Reset chip-driven filter so the category change is the user-visible effect.

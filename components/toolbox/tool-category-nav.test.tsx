@@ -118,10 +118,10 @@ describe('ToolCategoryNavContent', () => {
     expect(mostUsedBtn?.textContent).toContain('7');
   });
 
-  it('disables categories with 0 tools', () => {
+  it('hides categories with 0 tools', () => {
     render(<ToolCategoryNavContent {...defaultProps} />);
-    const networkBtn = screen.getByText('Network').closest('button');
-    expect(networkBtn).toBeDisabled();
+    expect(screen.queryByText('Network')).toBeNull();
+    expect(screen.queryByText('System')).toBeNull();
   });
 
   it('highlights selected category', () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -66,7 +67,14 @@ export default function MarkdownPreview({ className }: ToolComponentProps) {
   };
 
   const exportHtml = () => {
-    const html = `<article>\n${previewContent}\n</article>`;
+    // Serialize the RENDERED markdown tree to real HTML using the same
+    // remark/rehype pipeline the preview uses — not the raw markdown source.
+    const body = renderToStaticMarkup(
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
+        {previewContent}
+      </ReactMarkdown>,
+    );
+    const html = `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n<article class="prose">\n${body}\n</article>\n</body>\n</html>`;
     void copy(html);
   };
 

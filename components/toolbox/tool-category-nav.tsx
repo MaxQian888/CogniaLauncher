@@ -169,12 +169,13 @@ export function ToolCategoryNavContent({
 
       {TOOL_CATEGORIES.map((cat) => {
         const count = categoryToolCounts.get(cat.id) ?? 0;
+        // Hide categories with no tools (e.g. not-yet-populated network/system/data/...).
+        if (count === 0) return null;
         return (
           <NavEntry
             key={cat.id}
             testid={`tool-category-${cat.id}`}
             selected={selectedCategory === cat.id}
-            disabled={count === 0}
             iconOnly={iconOnly}
             label={t(cat.nameKey)}
             count={count}

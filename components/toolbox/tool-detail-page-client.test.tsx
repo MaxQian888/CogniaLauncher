@@ -85,6 +85,10 @@ jest.mock('@/lib/stores/plugin', () => ({
     selector(mockPluginStoreState),
 }));
 
+jest.mock('@/components/toolbox/tool-shell', () => ({
+  ToolShell: ({ children }: { children: import('react').ReactNode }) => <>{children}</>,
+}));
+
 jest.mock('@/components/toolbox/built-in-tool-renderer', () => ({
   BuiltInToolRenderer: ({ builtInId }: { builtInId: string }) => <div>builtin:{builtInId}</div>,
 }));

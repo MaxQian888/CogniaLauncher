@@ -146,4 +146,37 @@ describe('ToolboxSidePanel', () => {
     fireEvent.click(screen.getByTestId('toolbox-side-panel-show-shortcuts'));
     expect(onShowShortcuts).toHaveBeenCalled();
   });
+
+  it('omits the resume card when there is no continuation hint', () => {
+    render(<ToolboxSidePanel />);
+    expect(screen.queryByTestId('toolbox-side-panel-resume')).toBeNull();
+  });
+
+  it('renders a resume card with an open-tool link when the hint has a toolId', () => {
+    mockMarketplaceState.continuationHint = {
+      kind: 'marketplace-install',
+      listingId: 'l1',
+      pluginId: 'p1',
+      toolId: 'plugin:p1:t1',
+      timestamp: 1,
+    };
+    render(<ToolboxSidePanel />);
+    expect(screen.getByTestId('toolbox-side-panel-resume')).toBeInTheDocument();
+    expect(screen.getByTestId('toolbox-side-panel-resume-open')).toBeInTheDocument();
+    expect(screen.queryByTestId('toolbox-side-panel-resume-manage')).toBeNull();
+  });
+
+  it('renders a resume card with a manage-plugin link when the hint has no toolId', () => {
+    mockMarketplaceState.continuationHint = {
+      kind: 'marketplace-update',
+      listingId: 'l1',
+      pluginId: 'p1',
+      toolId: null,
+      timestamp: 1,
+    };
+    render(<ToolboxSidePanel />);
+    expect(screen.getByTestId('toolbox-side-panel-resume')).toBeInTheDocument();
+    expect(screen.getByTestId('toolbox-side-panel-resume-manage')).toBeInTheDocument();
+    expect(screen.queryByTestId('toolbox-side-panel-resume-open')).toBeNull();
+  });
 });

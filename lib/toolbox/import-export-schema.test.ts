@@ -13,7 +13,6 @@ const ALL_SECTIONS = {
   recentTools: true,
   toolPreferences: true,
   viewMode: true,
-  assistancePanels: true,
 };
 
 const NO_SECTIONS = {
@@ -21,7 +20,6 @@ const NO_SECTIONS = {
   recentTools: false,
   toolPreferences: false,
   viewMode: false,
-  assistancePanels: false,
 };
 
 function resetStore() {
@@ -30,10 +28,6 @@ function resetStore() {
     recentTools: [],
     toolUseCounts: {},
     toolPreferences: {},
-    assistancePanels: {
-      history: { collapsed: false, hidden: false },
-      featured: { collapsed: false, hidden: false },
-    },
     viewMode: 'grid',
   });
 }
@@ -51,6 +45,15 @@ describe('validateToolboxPayload', () => {
     if (!result.ok) {
       expect(result.errors.some((e) => e.includes('version'))).toBe(true);
     }
+  });
+
+  it('rejects a legacy v1 payload (assistancePanels dropped in v2)', () => {
+    const result = validateToolboxPayload({
+      version: 1,
+      exportedAt: '2026-06-04T00:00:00.000Z',
+      favorites: ['a'],
+    });
+    expect(result.ok).toBe(false);
   });
 
   it('rejects invalid exportedAt', () => {
@@ -162,7 +165,7 @@ describe('applyToolboxPayload / buildToolboxPayload round-trip', () => {
     resetStore();
     if (validated.ok) {
       const applied = applyToolboxPayload(validated.data, ALL_SECTIONS);
-      expect(applied).toBe(5);
+      expect(applied).toBe(4);
     }
     const state = useToolboxStore.getState();
     expect(state.favorites).toEqual(['builtin:x']);

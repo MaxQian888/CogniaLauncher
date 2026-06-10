@@ -54,6 +54,10 @@ jest.mock('@/components/toolbox/plugin-tool-runner', () => ({
   PluginToolRunner: () => <div data-testid="plugin-tool-runner" />,
 }));
 
+jest.mock('@/components/toolbox/tool-shell', () => ({
+  ToolShell: ({ children }: { children: import('react').ReactNode }) => <>{children}</>,
+}));
+
 jest.mock('@/components/toolbox/built-in-tool-renderer', () => ({
   BuiltInToolRenderer: ({ builtInId }: { builtInId: string }) => (
     <div data-testid={`built-in-renderer-${builtInId}`} />

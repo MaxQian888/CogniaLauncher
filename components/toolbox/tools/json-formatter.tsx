@@ -18,6 +18,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { Minimize2, Maximize2, Copy, Check } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
@@ -160,6 +161,9 @@ export default function JsonFormatter({ className }: ToolComponentProps) {
   const [outputMeta, setOutputMeta] = useState<{ inputSize: number; outputSize: number } | null>(null);
   const [copiedMinified, setCopiedMinified] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const getOutput = useCallback(() => output, [output]);
+  useToolIO({ onInject: setInput, getOutput });
 
   const indent = preferences.indent;
 

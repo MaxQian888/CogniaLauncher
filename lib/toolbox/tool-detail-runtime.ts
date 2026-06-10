@@ -2,31 +2,16 @@ import { TOOL_REGISTRY } from '@/lib/constants/toolbox';
 import { getDiscoverabilityDiagnostic } from '@/lib/plugin-governance';
 import { getPluginMarketplaceHref } from '@/lib/plugin-source';
 import { getBuiltInIdFromToolId, toBuiltInUnifiedToolId } from '@/lib/toolbox-route';
-import type { PluginDeprecationNotice, PluginHealth, PluginInfo, PluginPermissionMode, PluginPermissionState, PluginToolInfo } from '@/types/plugin';
+import type { PluginHealth, PluginInfo, PluginPermissionMode, PluginPermissionState, PluginToolInfo } from '@/types/plugin';
 import type { ToolDefinitionWithMeta } from '@/types/toolbox';
+import type {
+  ToolDetailRecoveryState,
+  ToolDetailRuntimeContext,
+  ToolDetailRuntimeTool,
+} from '@/types/toolbox-runtime';
 
-export interface ToolDetailRuntimeTool {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-  category: string;
-  keywords: string[];
-  isBuiltIn: boolean;
-  isNew: boolean;
-  isBeta: boolean;
-  builtInDef?: ToolDefinitionWithMeta;
-  pluginTool?: PluginToolInfo;
-  deprecationWarnings?: PluginDeprecationNotice[];
-}
-
-export interface ToolDetailRecoveryState {
-  kind: 'blocked' | 'unsupported' | 'unknown';
-  title: string;
-  description: string;
-  manageHref?: string;
-  marketHref?: string | null;
-}
+// Types now live in types/toolbox-runtime.ts; re-exported for existing import sites.
+export type { ToolDetailRecoveryState, ToolDetailRuntimeContext, ToolDetailRuntimeTool };
 
 interface ResolveToolDetailRuntimeOptions {
   toolId: string;
@@ -38,12 +23,6 @@ interface ResolveToolDetailRuntimeOptions {
   permissionStates: Record<string, PluginPermissionState>;
   isDesktop: boolean;
   t: (key: string) => string;
-}
-
-export interface ToolDetailRuntimeContext {
-  tool?: ToolDetailRuntimeTool;
-  canonicalToolId: string | null;
-  recoveryState: ToolDetailRecoveryState | null;
 }
 
 function buildBuiltInRuntimeTool(

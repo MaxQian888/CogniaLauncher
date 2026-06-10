@@ -19,6 +19,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { useToolbox } from '@/hooks/toolbox/use-toolbox';
 import { useToolboxMarketplace } from '@/hooks/toolbox/use-toolbox-marketplace';
 import { formatRelativeUsedAt } from '@/lib/toolbox/relative-time';
+import { getToolboxDetailPath } from '@/lib/toolbox-route';
 import { ToolboxHoverPreview } from '@/components/toolbox/toolbox-hover-preview';
 import { cn } from '@/lib/utils';
 
@@ -46,7 +47,7 @@ export function ToolboxSidePanel({
     hoveredToolId,
     toggleFavorite,
   } = useToolbox();
-  const { featuredListings } = useToolboxMarketplace();
+  const { featuredListings, continuationHint } = useToolboxMarketplace();
 
   // Debounce hover so rapid pointer sweeps across the grid do not thrash the preview.
   const [debouncedHoverId, setDebouncedHoverId] = useState<string | null>(null);
@@ -101,6 +102,37 @@ export function ToolboxSidePanel({
         onOpenFullPage={onOpenFullPage}
         className="shrink-0"
       />
+
+      {continuationHint && (
+        <div
+          data-testid="toolbox-side-panel-resume"
+          className="shrink-0 rounded-md border bg-accent/30 p-3"
+        >
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <p className="text-sm font-medium">{t('toolbox.marketplace.resumeTitle')}</p>
+            <Badge variant="secondary" className="ml-auto text-[10px]">
+              {t('toolbox.marketplace.resumeBadge')}
+            </Badge>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t('toolbox.marketplace.resumeDesc')}
+          </p>
+          <div className="mt-2">
+            {continuationHint.toolId ? (
+              <Button size="sm" asChild data-testid="toolbox-side-panel-resume-open">
+                <Link href={getToolboxDetailPath(continuationHint.toolId)}>
+                  {t('toolbox.marketplace.openInstalledTool')}
+                </Link>
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" asChild data-testid="toolbox-side-panel-resume-manage">
+                <Link href="/toolbox/plugins">{t('toolbox.marketplace.managePlugin')}</Link>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <Tabs defaultValue="recent" className="flex min-h-0 flex-1 flex-col">
         <TabsList className="grid w-full shrink-0 grid-cols-4">

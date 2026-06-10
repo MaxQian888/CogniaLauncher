@@ -17,7 +17,11 @@ export type ToolCategory =
   | 'network'
   | 'graphics'
   | 'developer'
-  | 'system';
+  | 'system'
+  | 'data'
+  | 'crypto'
+  | 'math'
+  | 'web';
 
 /** Category metadata for navigation display */
 export interface ToolCategoryMeta {
@@ -30,6 +34,36 @@ export interface ToolCategoryMeta {
 
 /** Virtual category for navigation (includes special groups) */
 export type ToolCategoryFilter = ToolCategory | 'all' | 'favorites' | 'recent' | 'most-used';
+
+// ============================================================================
+// Data Types (for smart-detection + cross-tool forwarding)
+// ============================================================================
+
+/**
+ * Logical content shapes a tool can consume or produce. Used by the central
+ * smart-detection registry (input -> candidate tools) and the cross-tool
+ * "send output to..." matcher (producesDataType -> acceptedDataTypes). Inspired
+ * by DevToys' IDataTypeDetector + DataTypeName model.
+ */
+export type ToolDataType =
+  | 'text'
+  | 'json'
+  | 'jwt'
+  | 'base64'
+  | 'base64url'
+  | 'hex'
+  | 'url'
+  | 'uuid'
+  | 'unix-timestamp'
+  | 'iso-datetime'
+  | 'yaml'
+  | 'xml'
+  | 'csv'
+  | 'toml'
+  | 'color'
+  | 'number'
+  | 'markdown'
+  | 'html';
 
 // ============================================================================
 // Tool Definition
@@ -55,6 +89,18 @@ export interface ToolDefinition {
   version?: string;
   requiresTauri?: boolean;
   isBeta?: boolean;
+  /** Input content types this tool handles (smart-detect + forward-target match). Non-empty implies the tool can receive forwarded/clipboard input. */
+  acceptedDataTypes?: ToolDataType[];
+  /** Primary output content type (forward-source match / recipe chaining). */
+  producesDataType?: ToolDataType;
+  /** Host hint: debounced live recompute vs explicit run. */
+  execution?: 'live' | 'manual';
+  /** One-click "Load example" payload — language-neutral data, NOT an i18n key. */
+  sampleInput?: string;
+  /** Tool ids to pin first in the "Send output to..." menu. */
+  suggestedNext?: string[];
+  /** Exempt this tool's output from I/O history by default (e.g. password generator). */
+  sensitiveOutput?: boolean;
 }
 
 /** Extended tool definition with computed properties */

@@ -2,14 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { isTauri, listenToolProgress } from '@/lib/tauri';
-import type { ToolExecutionError, ToolProgressPhase } from '@/types/toolbox';
+import type { ToolProgressState } from '@/types/toolbox-runtime';
 
-export interface ToolProgressState {
-  phase: ToolProgressPhase | null;
-  progress: number | null;
-  message: string | null;
-  error: ToolExecutionError | null;
-}
+export type { ToolProgressState };
 
 const EMPTY_STATE: ToolProgressState = {
   phase: null,
