@@ -57,6 +57,9 @@ pub struct StartupStatus {
     pub initialized: bool,
     pub interactive: bool,
     pub degraded: bool,
+    /// True when this launch runs in safe mode (crash loop detected:
+    /// plugin/detection/download/integrity phases are skipped).
+    pub safe_mode: bool,
     pub phase: String,
     pub progress: u8,
     pub message: String,
@@ -72,6 +75,7 @@ impl Default for StartupStatus {
             initialized: false,
             interactive: false,
             degraded: false,
+            safe_mode: false,
             phase: "checking".to_string(),
             progress: 0,
             message: "splash.starting".to_string(),
@@ -125,6 +129,12 @@ fn mark_startup_phase(phase: &str, progress: u8, message: &str) {
             status.initialized = true;
             status.interactive = true;
         }
+    });
+}
+
+fn set_safe_mode(active: bool) {
+    mutate_startup_status(|status| {
+        status.safe_mode = active;
     });
 }
 
@@ -204,6 +214,12 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Session log file base name — used by the log plugin's LogDir
+            // target (release) and by the session lifecycle marker (always).
+            let session_file_name = chrono::Local::now()
+                .format("%Y-%m-%d_%H-%M-%S")
+                .to_string();
+
             #[cfg(not(debug_assertions))]
             {
                 // Keep structured file/webview logging in release builds.
@@ -214,19 +230,8 @@ pub fn run() {
                     let guard = tauri::async_runtime::block_on(settings_state.read());
                     let configured = guard.log.log_level.clone();
                     drop(guard);
-                    match configured.as_str() {
-                        "trace" => log::LevelFilter::Trace,
-                        "debug" => log::LevelFilter::Debug,
-                        "warn" => log::LevelFilter::Warn,
-                        "error" => log::LevelFilter::Error,
-                        "info" => log::LevelFilter::Info,
-                        _ => log::LevelFilter::Info,
-                    }
+                    commands::log::parse_level_filter(&configured)
                 };
-
-                let session_file_name = chrono::Local::now()
-                    .format("%Y-%m-%d_%H-%M-%S")
-                    .to_string();
 
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -234,7 +239,7 @@ pub fn run() {
                             Target::new(TargetKind::Stdout),
                             Target::new(TargetKind::Webview),
                             Target::new(TargetKind::LogDir {
-                                file_name: Some(session_file_name),
+                                file_name: Some(session_file_name.clone()),
                             }),
                         ])
                         .format(|out, message, record| {
@@ -248,13 +253,17 @@ pub fn run() {
                         })
                         .rotation_strategy(RotationStrategy::KeepAll)
                         .max_file_size(50_000_000)
-                        .level(log_level)
+                        // Build the dispatch wide open (Trace) and gate verbosity via the
+                        // global `log::set_max_level` instead, so `log_set_level` can
+                        // hot-switch the level at runtime without restarting the app.
+                        .level(log::LevelFilter::Trace)
                         .level_for("hyper", log::LevelFilter::Info)
                         .level_for("reqwest", log::LevelFilter::Info)
                         .level_for("tao", log::LevelFilter::Info)
                         .level_for("wry", log::LevelFilter::Info)
                         .build(),
                 )?;
+                log::set_max_level(log_level);
             }
 
             // Register CLI plugin for argument parsing
@@ -270,6 +279,10 @@ pub fn run() {
             let settings = app.state::<SharedSettings>().inner().clone();
             let tray_state = app.state::<SharedTrayState>().inner().clone();
             let custom_detection = app.state::<SharedCustomDetectionManager>().inner().clone();
+            let project_registry = app
+                .state::<core::project_registry::SharedProjectRegistry>()
+                .inner()
+                .clone();
             let package_pin_store = app
                 .state::<core::package_pins::SharedPinStore>()
                 .inner()
@@ -418,6 +431,74 @@ pub fn run() {
             }
 
             // ═══════════════════════════════════════════════════════════════════
+            // CRASH RESILIENCE — session marker, abnormal-exit detection and
+            // the safe-mode decision. Placed AFTER the CLI handler so headless
+            // CLI runs (which exit via std::process::exit) never leave markers.
+            // ═══════════════════════════════════════════════════════════════════
+            {
+                // Detect sessions that died without a clean shutdown. The scan
+                // is cheap (marker files + targeted PID probes) and must run
+                // synchronously: its crash events feed this launch's safe-mode
+                // decision.
+                let abnormal_exits =
+                    core::crash_resilience::scan_and_reap_stale_markers(std::process::id());
+                for exit in &abnormal_exits {
+                    info!(
+                        "Detected abnormal exit of session {} (pid {}, ~{}s after start)",
+                        exit.marker.session_id,
+                        exit.marker.pid,
+                        if exit.seconds_since_session_start == core::crash_resilience::ELAPSED_UNKNOWN {
+                            "?".to_string()
+                        } else {
+                            exit.seconds_since_session_start.to_string()
+                        }
+                    );
+                    core::crash_resilience::record_crash_event(
+                        core::crash_resilience::CrashSource::AbnormalExit,
+                        exit.seconds_since_session_start,
+                        Some(exit.marker.session_id.clone()),
+                    );
+                }
+
+                // Generate the (slow) crash-report ZIPs off the startup path.
+                if !abnormal_exits.is_empty() {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            for exit in abnormal_exits {
+                                match commands::diagnostic::record_abnormal_exit_crash(&exit.marker)
+                                {
+                                    Ok(crash_info) => info!(
+                                        "Abnormal-exit crash report saved: {}",
+                                        crash_info.report_path
+                                    ),
+                                    Err(e) => {
+                                        info!("Failed to build abnormal-exit report: {e}")
+                                    }
+                                }
+                            }
+                        })
+                        .await;
+                    });
+                }
+
+                // Safe-mode decision for THIS launch (includes the abnormal
+                // exits recorded above).
+                let safe_mode = core::crash_resilience::should_enter_safe_mode();
+                set_safe_mode(safe_mode);
+                if safe_mode {
+                    info!(
+                        "SAFE MODE: crash loop detected — skipping plugin, detection, \
+                         download-resume and integrity-check startup phases"
+                    );
+                }
+
+                // Mark this session as alive; removed again on clean exit.
+                let session_guard =
+                    core::crash_resilience::begin_session(env!("CARGO_PKG_VERSION"), &session_file_name);
+                app.manage(session_guard);
+            }
+
+            // ═══════════════════════════════════════════════════════════════════
             // PRE-REGISTER MANAGERS as empty/default placeholders.
             // Commands will see empty state until background init completes.
             // ═══════════════════════════════════════════════════════════════════
@@ -465,12 +546,17 @@ pub fn run() {
             let bg_terminal = terminal_mgr.clone();
             let bg_plugin = plugin_mgr.clone();
             let bg_config_dir = config_dir.clone();
+            let bg_project_registry = project_registry.clone();
+            let bg_registry = registry.clone();
 
             tauri::async_runtime::spawn(async move {
                 // Read startup settings once for the entire deferred init
                 let startup_cfg = bg_settings.read().await.startup.clone();
                 let phase_timeout =
                     Duration::from_secs(u64::from(startup_cfg.startup_timeout_secs.max(1)));
+                // Safe mode skips the risky/heavy phases (decided synchronously
+                // in setup before this task was spawned).
+                let safe_mode = get_startup_status().safe_mode;
 
                 // ── Resource integrity check (config parsability, cache DB) ──
                 emit_init_progress(&bg_app, "resources", 50, "splash.checkingResources");
@@ -497,7 +583,10 @@ pub fn run() {
                     }
 
                     // Cache DB integrity check (can be slow on large databases)
-                    if startup_cfg.integrity_check {
+                    if safe_mode {
+                        record_startup_skip("resources.integrity_check.safe_mode");
+                        info!("Cache DB integrity check skipped (safe mode)");
+                    } else if startup_cfg.integrity_check {
                         if let Ok(dl_cache) = DownloadCache::open(&cache_dir).await {
                             match dl_cache.integrity_check().await {
                                 Ok(result) if !result.ok => {
@@ -528,6 +617,11 @@ pub fn run() {
                 // ── Custom detection manager ──
                 emit_init_progress(&bg_app, "detection", 60, "splash.loadingDetection");
                 if tokio::time::timeout(phase_timeout, async {
+                    if safe_mode {
+                        record_startup_skip("detection.safe_mode");
+                        info!("Custom detection rules load skipped (safe mode)");
+                        return;
+                    }
                     let mut custom_detection_guard = bg_custom_detection.write().await;
                     *custom_detection_guard = CustomDetectionManager::new(&bg_config_dir);
                     if let Err(e) = custom_detection_guard.load().await {
@@ -550,6 +644,11 @@ pub fn run() {
                 // ── Download manager (replaces pre-registered default) ──
                 emit_init_progress(&bg_app, "downloads", 70, "splash.loadingDownloads");
                 if tokio::time::timeout(phase_timeout, async {
+                    if safe_mode {
+                        record_startup_skip("downloads.safe_mode");
+                        info!("Download manager startup init skipped (safe mode)");
+                        return;
+                    }
                     let settings_guard = bg_settings.read().await;
                     setup_download_manager(bg_download, bg_app.clone(), &settings_guard).await;
                     drop(settings_guard);
@@ -592,6 +691,21 @@ pub fn run() {
                     emit_startup_status(&bg_app);
                 }
 
+                // ── Project registry (replaces pre-registered placeholder) ──
+                {
+                    let state_dir = bg_settings.read().await.get_state_dir();
+                    let mut pr_guard = bg_project_registry.write().await;
+                    *pr_guard = core::project_registry::ProjectRegistry::new(
+                        state_dir,
+                        bg_registry.clone(),
+                    );
+                    if let Err(e) = pr_guard.load().await {
+                        info!("Project registry load error (using empty): {}", e);
+                    } else {
+                        info!("Project registry initialized");
+                    }
+                }
+
                 // ── Plugin manager (init discovers & loads plugins) ──
                 emit_init_progress(&bg_app, "plugins", 90, "splash.loadingPlugins");
                 if tokio::time::timeout(phase_timeout, async {
@@ -600,7 +714,10 @@ pub fn run() {
                         settings_guard.plugin.auto_load_on_startup
                     };
 
-                    if !auto_load_plugins {
+                    if safe_mode {
+                        record_startup_skip("plugins.safe_mode");
+                        info!("Plugin manager startup init skipped (safe mode)");
+                    } else if !auto_load_plugins {
                         record_startup_skip("plugins.auto_load_on_startup");
                         info!("Plugin manager startup init skipped (auto_load_on_startup=false)");
                     } else {
@@ -627,6 +744,16 @@ pub fn run() {
                 mark_startup_ready();
                 emit_init_progress(&bg_app, "ready", 100, "splash.ready");
                 info!("Application initialization complete");
+
+                // Stable-run reset: after running this long without crashing,
+                // clear the consecutive-crash counter. When safe mode is
+                // active the latch is kept — a stable run with risky phases
+                // skipped proves nothing about normal startup.
+                tokio::time::sleep(Duration::from_secs(
+                    core::crash_resilience::STABLE_RUN_RESET_SECS,
+                ))
+                .await;
+                core::crash_resilience::mark_stable_run(safe_mode);
             });
 
             // Apply window effect from persisted settings
@@ -752,6 +879,10 @@ pub fn run() {
             std::path::Path::new(""),
         ))) as SharedCustomDetectionManager)
         .manage(core::create_shared_profile_manager(
+            std::path::PathBuf::from(""),
+            Arc::new(RwLock::new(ProviderRegistry::new())),
+        ))
+        .manage(core::create_shared_project_registry(
             std::path::PathBuf::from(""),
             Arc::new(RwLock::new(ProviderRegistry::new())),
         ))
@@ -964,6 +1095,7 @@ pub fn run() {
             commands::manifest::manifest_dump,
             commands::manifest::manifest_check,
             commands::manifest::manifest_apply,
+            commands::manifest::manifest_sync_local_pins,
             commands::manifest::manifest_cleanup,
             commands::manifest::manifest_update,
             commands::manifest::manifest_list_profiles,
@@ -1000,6 +1132,25 @@ pub fn run() {
             commands::profiles::profile_create_from_current,
             commands::profiles::profile_capture_wsl_snapshot,
             commands::profiles::profile_apply_wsl_snapshot,
+            // Project registry commands
+            commands::project_registry::project_add,
+            commands::project_registry::project_remove,
+            commands::project_registry::project_list,
+            commands::project_registry::project_get,
+            commands::project_registry::project_refresh,
+            commands::project_registry::project_set_active_profile,
+            commands::project_registry::project_apply_profile,
+            commands::project_registry::project_trust_status,
+            commands::project_registry::project_trust,
+            commands::project_registry::project_revoke_trust,
+            commands::project_registry::project_set_env,
+            // Shell integration (auto-activation hook) commands
+            commands::shell_hook::shell_hook_generate,
+            commands::shell_hook::shell_hook_install,
+            commands::shell_hook::shell_hook_uninstall,
+            commands::shell_hook::shell_hook_status,
+            commands::shell_hook::shell_hook_resolve,
+            commands::shell_hook::shell_integration_doctor,
             // Search commands
             commands::search::advanced_search,
             commands::search::search_suggestions,
@@ -1075,6 +1226,7 @@ pub fn run() {
             commands::log::log_cleanup_preview,
             commands::log::log_delete_file,
             commands::log::log_delete_batch,
+            commands::log::log_set_level,
             // Diagnostic commands
             commands::diagnostic::diagnostic_export_bundle,
             commands::diagnostic::diagnostic_get_default_export_path,
@@ -1082,6 +1234,8 @@ pub fn run() {
             commands::diagnostic::diagnostic_list_crash_reports,
             commands::diagnostic::diagnostic_dismiss_crash,
             commands::diagnostic::diagnostic_capture_frontend_crash,
+            commands::diagnostic::diagnostic_reset_safe_mode,
+            commands::diagnostic::diagnostic_get_safe_mode_state,
             // Manifest commands
             commands::manifest::manifest_read,
             commands::manifest::manifest_init,
@@ -1696,8 +1850,19 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Graceful shutdown: remove the session marker so the next
+                // launch does not report this session as an abnormal exit.
+                if let Some(guard) =
+                    app_handle.try_state::<core::crash_resilience::SessionGuard>()
+                {
+                    core::crash_resilience::end_session_clean(&guard);
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -1736,12 +1901,25 @@ mod tests {
         assert!(!status.initialized);
         assert!(!status.interactive);
         assert!(!status.degraded);
+        assert!(!status.safe_mode);
         assert_eq!(status.phase, "checking");
         assert_eq!(status.progress, 0);
         assert_eq!(status.message, "splash.starting");
         assert_eq!(status.startup_timeout_ms, 30_000);
         assert!(status.timed_out_phases.is_empty());
         assert!(status.skipped_phases.is_empty());
+    }
+
+    #[test]
+    fn set_safe_mode_marks_flag() {
+        let _guard = STARTUP_TEST_MUTEX.lock().expect("lock startup test mutex");
+        reset_startup_status();
+
+        set_safe_mode(true);
+        assert!(get_startup_status().safe_mode);
+
+        set_safe_mode(false);
+        assert!(!get_startup_status().safe_mode);
     }
 
     #[test]
@@ -1869,11 +2047,13 @@ async fn cache_cleanup_task(settings: SharedSettings, app: tauri::AppHandle) {
                 let max_size = s.log.max_total_size_mb;
                 drop(s);
                 match commands::log::cleanup_logs_with_policy(&app, max_ret, max_size).await {
-                    Ok(result) if result.deleted_count > 0 => {
+                    Ok(result) if result.deleted_count > 0 || result.freed_bytes > 0 => {
                         debug!(
                             "Periodic log cleanup: deleted {} files, freed {} bytes",
                             result.deleted_count, result.freed_bytes
                         );
+                        // Notify the frontend so the log file list refreshes
+                        let _ = app.emit("log-cleanup-completed", &result);
                     }
                     Err(e) => {
                         debug!("Periodic log cleanup error: {}", e);

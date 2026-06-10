@@ -1896,6 +1896,105 @@ export const manifestImportClassic = (
     { scope, list },
   );
 
+// ============================================================================
+// Multi-project workspace + shell integration
+// ============================================================================
+
+export type {
+  ShellKind,
+  TrackedEnvSnapshot,
+  TrackedProject,
+  HookSnippet,
+  HookInstallStatus,
+  HookResolveOutput,
+} from "@/types/projects";
+
+export const projectAdd = (path: string) =>
+  invoke<import("@/types/projects").TrackedProject>("project_add", { path });
+
+export const projectRemove = (path: string) =>
+  invoke<void>("project_remove", { path });
+
+export const projectList = () =>
+  invoke<import("@/types/projects").TrackedProject[]>("project_list");
+
+export const projectGet = (path: string) =>
+  invoke<import("@/types/projects").TrackedProject | null>("project_get", {
+    path,
+  });
+
+export const projectRefresh = (path: string) =>
+  invoke<import("@/types/projects").TrackedProject>("project_refresh", {
+    path,
+  });
+
+export const projectSetActiveProfile = (path: string, profile: string | null) =>
+  invoke<import("@/types/projects").TrackedProject>(
+    "project_set_active_profile",
+    { path, profile },
+  );
+
+export const projectApplyProfile = (path: string) =>
+  invoke<import("@/types/manifest").ManifestApplyReport>(
+    "project_apply_profile",
+    { path },
+  );
+
+export const projectTrustStatus = (path: string) =>
+  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust_status", {
+    path,
+  });
+
+export const projectTrust = (path: string) =>
+  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust", { path });
+
+export const projectRevokeTrust = (path: string) =>
+  invoke<boolean>("project_revoke_trust", { path });
+
+export const projectSetEnv = (
+  path: string,
+  vars: Record<string, string>,
+  files: string[],
+  pathAdd: string[],
+) => invoke<void>("project_set_env", { path, vars, files, pathAdd });
+
+export const shellHookGenerate = (shell: string | null) =>
+  invoke<import("@/types/projects").HookSnippet>("shell_hook_generate", {
+    shell,
+  });
+
+export const shellHookInstall = (shell: string) =>
+  invoke<import("@/types/projects").HookInstallStatus>("shell_hook_install", {
+    shell,
+  });
+
+export const shellHookUninstall = (shell: string) =>
+  invoke<import("@/types/projects").HookInstallStatus>("shell_hook_uninstall", {
+    shell,
+  });
+
+export const shellHookStatus = () =>
+  invoke<import("@/types/projects").HookInstallStatus[]>("shell_hook_status");
+
+export const shellHookResolve = (shell: string, cwd: string) =>
+  invoke<import("@/types/projects").HookResolveOutput>("shell_hook_resolve", {
+    shell,
+    cwd,
+  });
+
+export const shellIntegrationDoctor = () =>
+  invoke<import("@/types/projects").ShellIntegrationReport>(
+    "shell_integration_doctor",
+  );
+
+export const manifestSyncLocalPins = (
+  scope: import("@/types/manifest").ManifestScope,
+) =>
+  invoke<import("@/types/manifest").ManifestDocument>(
+    "manifest_sync_local_pins",
+    { scope },
+  );
+
 export async function listenOperationProgress(
   callback: (event: import("@/types/operations").OperationProgressEvent) => void,
 ): Promise<UnlistenFn> {
@@ -2041,6 +2140,17 @@ export const logDeleteFile = (fileName: string) =>
   invoke<LogCleanupResult>("log_delete_file", { fileName });
 export const logDeleteBatch = (fileNames: string[]) =>
   invoke<LogCleanupResult>("log_delete_batch", { fileNames });
+export const logSetLevel = (level: string) =>
+  invoke<void>("log_set_level", { level });
+
+/** Fired by the backend after periodic log cleanup removed or compressed files. */
+export async function listenLogCleanupCompleted(
+  callback: (event: LogCleanupResult) => void,
+): Promise<UnlistenFn> {
+  return listen<LogCleanupResult>("log-cleanup-completed", (event) => {
+    callback(event.payload);
+  });
+}
 
 // Diagnostic commands
 export const diagnosticExportBundle = (options: DiagnosticExportOptions) =>

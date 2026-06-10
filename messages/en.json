@@ -78,6 +78,7 @@
   "nav": {
     "dashboard": "Dashboard",
     "environments": "Environments",
+    "projects": "Projects",
     "packages": "Packages",
     "providers": "Providers",
     "cache": "Cache",
@@ -91,7 +92,102 @@
     "terminal": "Terminal",
     "toolbox": "Toolbox",
     "docs": "Documentation",
-    "health": "Health Report"
+    "health": "Health Report",
+    "projects": "Projects"
+  },
+  "projects": {
+    "title": "Projects",
+    "description": "Track multi-language project workspaces and manage shell integration",
+    "desktopOnly": "Projects require the desktop app",
+    "desktopOnlyDescription": "Project tracking and shell integration are only available in the CogniaLauncher desktop application.",
+    "addProject": "Add Project",
+    "removeProject": "Remove Project",
+    "refresh": "Refresh",
+    "apply": "Apply",
+    "syncLocalPins": "Sync local pins → cognia.toml",
+    "empty": {
+      "title": "No tracked projects",
+      "description": "Add a project folder to detect its environments, manifest, and profiles."
+    },
+    "card": {
+      "activeProject": "Active: {name}",
+      "moreActions": "More actions",
+      "details": "Manifest",
+      "openInEnvironments": "Open in Environments"
+    },
+    "confirmRemove": {
+      "title": "Remove project?",
+      "description": "Stop tracking \"{name}\"? Detected versions and profiles stay on disk; only the workspace entry is removed."
+    },
+    "drift": {
+      "inSync": "In sync",
+      "drift": "Drift",
+      "notApplied": "Not applied",
+      "noManifest": "No manifest",
+      "missing": "{count} missing",
+      "outdated": "{count} outdated",
+      "extraneous": "{count} extraneous",
+      "lockMismatch": "Manifest changed since last apply"
+    },
+    "manifest": {
+      "title": "Manifest environments",
+      "empty": "This project declares no environments in its cognia.toml.",
+      "envType": "Environment",
+      "version": "Version",
+      "provider": "Provider"
+    },
+    "applyResult": {
+      "title": "Apply complete",
+      "dryRunTitle": "Dry run preview"
+    },
+    "profileSwitcher": {
+      "title": "Profile",
+      "none": "Default"
+    },
+    "shellIntegration": {
+      "title": "Shell integration",
+      "description": "Auto-activate project environments when you cd into a tracked directory.",
+      "detectedShell": "Detected shell",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "install": "Install",
+      "uninstall": "Uninstall",
+      "copySnippet": "Copy snippet",
+      "snippetCopied": "Snippet copied to clipboard",
+      "instructions": "Install the hook to activate environments automatically, or copy the snippet into your shell config manually.",
+      "cmdUnsupported": "This shell does not support automatic directory hooks.",
+      "dismiss": "Dismiss"
+    },
+    "trust": {
+      "trusted": "Trusted",
+      "untrusted": "Not trusted",
+      "changed": "Trust changed",
+      "reviewTitle": "Review project trust",
+      "reviewDescription": "This project's cognia.toml declares commands or environment variables that run when you enter its directory. Review them before trusting.",
+      "reviewChangedDescription": "This project's cognia.toml security surface changed since you trusted it. Review the changes before trusting it again.",
+      "commands": "Hook commands",
+      "envKeys": "Environment variables",
+      "dotenvFiles": "Dotenv files",
+      "pathAdditions": "PATH additions",
+      "trustAction": "Trust project",
+      "revoke": "Revoke trust",
+      "revokeConfirmTitle": "Revoke trust?",
+      "revokeConfirmDescription": "Auto-activation will stop for this project until you trust it again."
+    },
+    "env": {
+      "title": "Environment variables ([env])",
+      "dotenvFiles": "Dotenv files",
+      "pathAdditions": "PATH additions",
+      "noVars": "No variables declared.",
+      "key": "KEY",
+      "value": "value",
+      "save": "Save [env]"
+    },
+    "doctor": {
+      "title": "Activation diagnostics",
+      "refresh": "Re-run diagnostics",
+      "empty": "Running diagnostics…"
+    }
   },
   "toolbox": {
     "title": "Toolbox",
@@ -123,7 +219,15 @@
       "developer": "Developer",
       "developerDesc": "Developer utility tools",
       "system": "System",
-      "systemDesc": "System information tools"
+      "systemDesc": "System information tools",
+      "data": "Data",
+      "dataDesc": "Data format and structure converters",
+      "crypto": "Crypto",
+      "cryptoDesc": "Cryptography, hashing, and key tools",
+      "math": "Math",
+      "mathDesc": "Math, units, and measurement tools",
+      "web": "Web",
+      "webDesc": "Web and HTTP utility tools"
     },
     "viewMode": {
       "grid": "Grid view",
@@ -444,6 +548,74 @@
           "weekdaysEight": "Weekdays at 8am"
         }
       },
+      "ipv4SubnetCalculator": {
+        "name": "IPv4 Subnet Calculator",
+        "desc": "Compute network, broadcast, mask, and host range from a CIDR",
+        "input": "IP / CIDR",
+        "results": "Subnet details",
+        "networkAddress": "Network address",
+        "broadcastAddress": "Broadcast address",
+        "netmask": "Subnet mask",
+        "wildcard": "Wildcard mask",
+        "firstHost": "First host",
+        "lastHost": "Last host",
+        "totalAddresses": "Total addresses",
+        "usableHosts": "Usable hosts",
+        "class": "Class",
+        "private": "Private",
+        "public": "Public",
+        "invalidIp": "Enter a valid IPv4 address (e.g. 192.168.1.0)",
+        "invalidCidr": "CIDR prefix must be between 0 and 32"
+      },
+      "chmodCalculator": {
+        "name": "Chmod Calculator",
+        "desc": "Convert Unix file permissions between octal and symbolic",
+        "permissions": "Permissions",
+        "results": "Result",
+        "fromOctal": "From octal",
+        "invalidOctal": "Enter a 3 or 4 digit octal value (e.g. 755)",
+        "perm_r": "Read",
+        "perm_w": "Write",
+        "perm_x": "Execute",
+        "who_owner": "Owner",
+        "who_group": "Group",
+        "who_other": "Other",
+        "setuid": "setuid",
+        "setgid": "setgid",
+        "sticky": "sticky"
+      },
+      "httpStatusLookup": {
+        "name": "HTTP Status Lookup",
+        "desc": "Search HTTP status codes and their reason phrases",
+        "search": "Search",
+        "searchPlaceholder": "Search by code or name (e.g. 404, timeout)",
+        "results": "Results",
+        "noResults": "No matching status codes",
+        "class_1": "1xx Informational",
+        "class_2": "2xx Success",
+        "class_3": "3xx Redirection",
+        "class_4": "4xx Client Error",
+        "class_5": "5xx Server Error"
+      },
+      "caseConverter": {
+        "name": "Case Converter",
+        "desc": "Convert text between camelCase, snake_case, kebab-case, and more",
+        "input": "Input",
+        "placeholder": "Enter text to convert...",
+        "results": "Conversions",
+        "case_camel": "camelCase",
+        "case_pascal": "PascalCase",
+        "case_snake": "snake_case",
+        "case_constant": "CONSTANT_CASE",
+        "case_kebab": "kebab-case",
+        "case_train": "Train-Case",
+        "case_dot": "dot.case",
+        "case_path": "path/case",
+        "case_title": "Title Case",
+        "case_sentence": "Sentence case",
+        "case_lower": "lower case",
+        "case_upper": "UPPER CASE"
+      },
       "loremGenerator": {
         "name": "Lorem Ipsum Generator",
         "desc": "Generate placeholder text in paragraphs, sentences, or words",
@@ -762,23 +934,16 @@
       "builtinSyncUnknown": "Unknown"
     },
     "assistance": {
-      "historyTitle": "Resume from recent tools",
-      "historyDesc": "Jump back into tools you already use frequently.",
-      "starterTitle": "Need a place to start?",
-      "starterDesc": "Try common entry points or browse curated tools from the marketplace.",
-      "browseMarketplace": "Browse Marketplace",
-      "tryFormatters": "Try formatters",
-      "tryGenerators": "Try generators",
-      "remediationTitle": "Some plugin tools need attention",
-      "remediationDesc": "{count} tool(s) are currently hidden because of compatibility, permissions, or health checks.",
-      "panelHistory": "Recent tools panel",
-      "panelFeatured": "Featured plugins panel",
-      "collapsePanel": "Collapse {panel}",
-      "expandPanel": "Expand {panel}",
-      "hidePanel": "Hide {panel}",
-      "restorePanel": "Restore {panel}",
-      "restoreAll": "Restore all panels",
-      "hiddenPanelsHint": "{count} assistance panel(s) are hidden."
+      "browseMarketplace": "Browse Marketplace"
+    },
+    "shell": {
+      "loadExample": "Load example",
+      "sendTo": "Send to",
+      "sendToHeading": "Send output to...",
+      "history": "History",
+      "historyHeading": "Recent results",
+      "historyEmpty": "No history yet",
+      "clearHistory": "Clear history"
     },
     "marketplace": {
       "title": "Marketplace",
@@ -950,8 +1115,7 @@
         "favorites": "Favorites",
         "recentTools": "Recent tools",
         "toolPreferences": "Tool preferences",
-        "viewMode": "View mode",
-        "assistancePanels": "Assistance panels"
+        "viewMode": "View mode"
       },
       "apply": "Apply import",
       "exportNotice": "Download selected data as a JSON file",
@@ -1457,6 +1621,7 @@
     "refresh": "Refresh",
     "detected": "Detected",
     "detectedVersion": "Detected: {version} ({source})",
+    "detectionAlsoDeclared": "Also declared by:",
     "versionMismatch": "Project requires {detected}, but current version is {current}",
     "provider": "Provider",
     "installNewVersion": "Install New Version",
@@ -4189,7 +4354,12 @@
     "envAutoInstallMissing": "Auto-install missing pinned versions",
     "envAutoInstallMissingDesc": "Silently install project-pinned versions that are not installed yet. When off, a one-click install prompt is shown instead.",
     "envAutoWritebackOnUpgrade": "Write upgrades back to pin files",
-    "envAutoWritebackOnUpgradeDesc": "After upgrading an environment, update the version in the pin source file (.nvmrc, package.json, pyproject.toml, …) preserving its format."
+    "envAutoWritebackOnUpgradeDesc": "After upgrading an environment, update the version in the pin source file (.nvmrc, package.json, pyproject.toml, …) preserving its format.",
+    "detectionStrategy": "Version detection strategy",
+    "detectionStrategyDesc": "How a version is chosen when several sources declare one (e.g. .nvmrc, pyproject.toml, .tool-versions, mise.toml, cognia.toml).",
+    "detectionFirstAvailable": "First available (tool-native first)",
+    "detectionPreferCognia": "Prefer cognia.toml",
+    "detectionOnlyCognia": "Only cognia.toml"
   },
   "validation": {
     "mustBeNumber": "Must be a number",
@@ -4537,11 +4707,15 @@
     "open": "Open command palette",
     "placeholder": "Search commands...",
     "noResults": "No results found.",
+    "detectFromClipboard": "Detect tool from clipboard",
+    "detectNoMatch": "No tool matched the clipboard content",
+    "detectEmpty": "Clipboard is empty",
     "groups": {
       "navigation": "Navigation",
       "actions": "Actions",
       "terminalProfiles": "Terminal Profiles",
       "tools": "Tools",
+      "smart": "Smart detection",
       "pluginManagement": "Plugin Management"
     },
     "actions": {
@@ -4790,7 +4964,7 @@
     "reasonLogDeleteFailed": "Log deletion failed.",
     "reasonStalePolicyContext": "Policy changed since preview. Refresh preview and retry.",
     "logLevel": "Log Level",
-    "logLevelDescription": "Backend log verbosity. Changes take effect after restarting the app.",
+    "logLevelDescription": "Backend log verbosity. Changes take effect immediately.",
     "searchFiles": "Search log files...",
     "sortBy": "Sort by",
     "sortNewest": "Date (newest)",

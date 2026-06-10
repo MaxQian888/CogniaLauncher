@@ -78,6 +78,7 @@
   "nav": {
     "dashboard": "仪表盘",
     "environments": "环境",
+    "projects": "项目",
     "packages": "包管理",
     "providers": "提供商",
     "cache": "缓存",
@@ -91,7 +92,102 @@
     "terminal": "终端",
     "toolbox": "工具箱",
     "docs": "文档",
-    "health": "健康报告"
+    "health": "健康报告",
+    "projects": "项目"
+  },
+  "projects": {
+    "title": "项目",
+    "description": "跟踪多语言项目工作区并管理 Shell 集成",
+    "desktopOnly": "项目功能需要桌面应用",
+    "desktopOnlyDescription": "项目跟踪与 Shell 集成仅在 CogniaLauncher 桌面应用中可用。",
+    "addProject": "添加项目",
+    "removeProject": "移除项目",
+    "refresh": "刷新",
+    "apply": "应用",
+    "syncLocalPins": "同步本地固定版本 → cognia.toml",
+    "empty": {
+      "title": "暂无跟踪的项目",
+      "description": "添加一个项目文件夹以检测其环境、清单与配置档。"
+    },
+    "card": {
+      "activeProject": "当前：{name}",
+      "moreActions": "更多操作",
+      "details": "清单",
+      "openInEnvironments": "在环境页中打开"
+    },
+    "confirmRemove": {
+      "title": "移除项目？",
+      "description": "不再跟踪「{name}」？检测到的版本与配置档仍保留在磁盘上，仅移除工作区条目。"
+    },
+    "drift": {
+      "inSync": "已同步",
+      "drift": "存在偏差",
+      "notApplied": "尚未应用",
+      "noManifest": "无清单",
+      "missing": "缺失 {count} 项",
+      "outdated": "过期 {count} 项",
+      "extraneous": "多余 {count} 项",
+      "lockMismatch": "清单自上次应用后已变更"
+    },
+    "manifest": {
+      "title": "清单环境",
+      "empty": "该项目的 cognia.toml 未声明任何环境。",
+      "envType": "环境",
+      "version": "版本",
+      "provider": "提供商"
+    },
+    "applyResult": {
+      "title": "应用完成",
+      "dryRunTitle": "试运行预览"
+    },
+    "profileSwitcher": {
+      "title": "配置档",
+      "none": "默认"
+    },
+    "shellIntegration": {
+      "title": "Shell 集成",
+      "description": "进入已跟踪目录时自动激活项目环境。",
+      "detectedShell": "检测到的 Shell",
+      "installed": "已安装",
+      "notInstalled": "未安装",
+      "install": "安装",
+      "uninstall": "卸载",
+      "copySnippet": "复制代码片段",
+      "snippetCopied": "代码片段已复制到剪贴板",
+      "instructions": "安装钩子以自动激活环境，或手动将代码片段复制到你的 Shell 配置文件中。",
+      "cmdUnsupported": "该 Shell 不支持自动目录钩子。",
+      "dismiss": "忽略"
+    },
+    "trust": {
+      "trusted": "已信任",
+      "untrusted": "未信任",
+      "changed": "信任已变更",
+      "reviewTitle": "审查项目信任",
+      "reviewDescription": "该项目的 cognia.toml 声明了在进入其目录时运行的命令或环境变量。请在信任前审查它们。",
+      "reviewChangedDescription": "自你上次信任以来，该项目 cognia.toml 的安全内容已变更。请审查变更后再次信任。",
+      "commands": "钩子命令",
+      "envKeys": "环境变量",
+      "dotenvFiles": "Dotenv 文件",
+      "pathAdditions": "PATH 追加",
+      "trustAction": "信任项目",
+      "revoke": "撤销信任",
+      "revokeConfirmTitle": "撤销信任？",
+      "revokeConfirmDescription": "在你再次信任之前，该项目将停止自动激活。"
+    },
+    "env": {
+      "title": "环境变量（[env]）",
+      "dotenvFiles": "Dotenv 文件",
+      "pathAdditions": "PATH 追加",
+      "noVars": "未声明变量。",
+      "key": "键",
+      "value": "值",
+      "save": "保存 [env]"
+    },
+    "doctor": {
+      "title": "激活诊断",
+      "refresh": "重新诊断",
+      "empty": "正在诊断…"
+    }
   },
   "toolbox": {
     "title": "工具箱",
@@ -123,7 +219,15 @@
       "developer": "开发者",
       "developerDesc": "开发者实用工具",
       "system": "系统",
-      "systemDesc": "系统信息工具"
+      "systemDesc": "系统信息工具",
+      "data": "数据",
+      "dataDesc": "数据格式与结构转换工具",
+      "crypto": "加密",
+      "cryptoDesc": "加密、哈希与密钥工具",
+      "math": "数学",
+      "mathDesc": "数学、单位与计量工具",
+      "web": "Web",
+      "webDesc": "Web 与 HTTP 实用工具"
     },
     "viewMode": {
       "grid": "网格视图",
@@ -444,6 +548,74 @@
           "weekdaysEight": "工作日 8 点"
         }
       },
+      "ipv4SubnetCalculator": {
+        "name": "IPv4 子网计算器",
+        "desc": "根据 CIDR 计算网络地址、广播地址、掩码与主机范围",
+        "input": "IP / CIDR",
+        "results": "子网详情",
+        "networkAddress": "网络地址",
+        "broadcastAddress": "广播地址",
+        "netmask": "子网掩码",
+        "wildcard": "通配符掩码",
+        "firstHost": "首个主机",
+        "lastHost": "末个主机",
+        "totalAddresses": "地址总数",
+        "usableHosts": "可用主机数",
+        "class": "类别",
+        "private": "私有",
+        "public": "公网",
+        "invalidIp": "请输入合法的 IPv4 地址（如 192.168.1.0）",
+        "invalidCidr": "CIDR 前缀必须在 0 到 32 之间"
+      },
+      "chmodCalculator": {
+        "name": "Chmod 计算器",
+        "desc": "在八进制与符号表示之间转换 Unix 文件权限",
+        "permissions": "权限",
+        "results": "结果",
+        "fromOctal": "从八进制解析",
+        "invalidOctal": "请输入 3 或 4 位八进制值（如 755）",
+        "perm_r": "读",
+        "perm_w": "写",
+        "perm_x": "执行",
+        "who_owner": "所有者",
+        "who_group": "组",
+        "who_other": "其他",
+        "setuid": "setuid",
+        "setgid": "setgid",
+        "sticky": "sticky"
+      },
+      "httpStatusLookup": {
+        "name": "HTTP 状态码查询",
+        "desc": "搜索 HTTP 状态码及其原因短语",
+        "search": "搜索",
+        "searchPlaceholder": "按状态码或名称搜索（如 404、timeout）",
+        "results": "结果",
+        "noResults": "没有匹配的状态码",
+        "class_1": "1xx 信息",
+        "class_2": "2xx 成功",
+        "class_3": "3xx 重定向",
+        "class_4": "4xx 客户端错误",
+        "class_5": "5xx 服务端错误"
+      },
+      "caseConverter": {
+        "name": "命名格式转换",
+        "desc": "在 camelCase、snake_case、kebab-case 等命名格式间转换",
+        "input": "输入",
+        "placeholder": "输入要转换的文本……",
+        "results": "转换结果",
+        "case_camel": "camelCase",
+        "case_pascal": "PascalCase",
+        "case_snake": "snake_case",
+        "case_constant": "CONSTANT_CASE",
+        "case_kebab": "kebab-case",
+        "case_train": "Train-Case",
+        "case_dot": "dot.case",
+        "case_path": "path/case",
+        "case_title": "Title Case",
+        "case_sentence": "Sentence case",
+        "case_lower": "lower case",
+        "case_upper": "UPPER CASE"
+      },
       "loremGenerator": {
         "name": "Lorem Ipsum 生成器",
         "desc": "生成段落、句子或单词形式的占位文本",
@@ -762,23 +934,16 @@
       "builtinSyncUnknown": "未知"
     },
     "assistance": {
-      "historyTitle": "继续使用最近工具",
-      "historyDesc": "快速回到你最近常用的工具与工作流。",
-      "starterTitle": "不知道从哪里开始？",
-      "starterDesc": "可以先试试常用入口，或者直接浏览工具箱市场里的精选插件。",
-      "browseMarketplace": "浏览市场",
-      "tryFormatters": "试试格式化工具",
-      "tryGenerators": "试试生成器工具",
-      "remediationTitle": "部分插件工具需要处理",
-      "remediationDesc": "当前有 {count} 个工具因兼容性、权限或健康检查而被隐藏。",
-      "panelHistory": "最近工具面板",
-      "panelFeatured": "精选插件面板",
-      "collapsePanel": "折叠{panel}",
-      "expandPanel": "展开{panel}",
-      "hidePanel": "隐藏{panel}",
-      "restorePanel": "恢复{panel}",
-      "restoreAll": "恢复全部面板",
-      "hiddenPanelsHint": "当前有 {count} 个辅助面板被隐藏。"
+      "browseMarketplace": "浏览市场"
+    },
+    "shell": {
+      "loadExample": "加载示例",
+      "sendTo": "发送到",
+      "sendToHeading": "把输出发送到……",
+      "history": "历史",
+      "historyHeading": "最近结果",
+      "historyEmpty": "暂无历史",
+      "clearHistory": "清空历史"
     },
     "marketplace": {
       "title": "工具箱市场",
@@ -950,8 +1115,7 @@
         "favorites": "收藏列表",
         "recentTools": "最近使用",
         "toolPreferences": "工具偏好",
-        "viewMode": "视图模式",
-        "assistancePanels": "辅助面板布局"
+        "viewMode": "视图模式"
       },
       "apply": "应用导入",
       "exportNotice": "将所选数据导出为 JSON 文件",
@@ -1457,6 +1621,7 @@
     "refresh": "刷新",
     "detected": "检测到",
     "detectedVersion": "检测到: {version} ({source})",
+    "detectionAlsoDeclared": "也被以下来源声明:",
     "versionMismatch": "项目需要 {detected}，但当前版本为 {current}",
     "provider": "提供商",
     "installNewVersion": "安装新版本",
@@ -4143,7 +4308,12 @@
     "envAutoInstallMissing": "自动安装缺失的锁定版本",
     "envAutoInstallMissingDesc": "项目锁定的版本未安装时静默自动安装；关闭时改为显示一键安装提示。",
     "envAutoWritebackOnUpgrade": "升级后回写版本文件",
-    "envAutoWritebackOnUpgradeDesc": "环境升级后，保持格式地更新版本来源文件（.nvmrc、package.json、pyproject.toml 等）中的版本号。"
+    "envAutoWritebackOnUpgradeDesc": "环境升级后，保持格式地更新版本来源文件（.nvmrc、package.json、pyproject.toml 等）中的版本号。",
+    "detectionStrategy": "版本检测策略",
+    "detectionStrategyDesc": "当多个来源同时声明版本时（如 .nvmrc、pyproject.toml、.tool-versions、mise.toml、cognia.toml）如何选择。",
+    "detectionFirstAvailable": "首个可用（工具原生优先）",
+    "detectionPreferCognia": "优先 cognia.toml",
+    "detectionOnlyCognia": "仅 cognia.toml"
   },
   "validation": {
     "mustBeNumber": "必须是数字",
@@ -4491,11 +4661,15 @@
     "open": "打开命令面板",
     "placeholder": "搜索命令...",
     "noResults": "未找到结果。",
+    "detectFromClipboard": "从剪贴板检测工具",
+    "detectNoMatch": "没有工具匹配剪贴板内容",
+    "detectEmpty": "剪贴板为空",
     "groups": {
       "navigation": "导航",
       "actions": "操作",
       "terminalProfiles": "终端配置文件",
       "tools": "工具",
+      "smart": "智能检测",
       "pluginManagement": "插件管理"
     },
     "actions": {
@@ -4744,7 +4918,7 @@
     "reasonLogDeleteFailed": "日志删除失败。",
     "reasonStalePolicyContext": "策略在预览后已变化，请刷新预览后重试。",
     "logLevel": "日志级别",
-    "logLevelDescription": "后端日志详细程度，更改将在重启应用后生效。",
+    "logLevelDescription": "后端日志详细程度，更改立即生效。",
     "searchFiles": "搜索日志文件...",
     "sortBy": "排序方式",
     "sortNewest": "日期（最新）",
