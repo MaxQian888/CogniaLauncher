@@ -1947,9 +1947,10 @@ export const projectRevokeTrust = (path: string) =>
 export const projectSetEnv = (
   path: string,
   vars: Record<string, string>,
+  unset: string[],
   files: string[],
   pathAdd: string[],
-) => invoke<void>("project_set_env", { path, vars, files, pathAdd });
+) => invoke<void>("project_set_env", { path, vars, unset, files, pathAdd });
 
 export const shellHookGenerate = (shell: string | null) =>
   invoke<import("@/types/projects").HookSnippet>("shell_hook_generate", {

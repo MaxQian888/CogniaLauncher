@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::HashMap;
+use indexmap::IndexMap;
 
 #[test]
 fn test_manifest_filename_constant() {
@@ -67,14 +67,14 @@ _path = ["./bin"]
 #[test]
 fn test_env_config_merge_layers() {
     let mut base = EnvConfig {
-        vars: HashMap::from([("A".to_string(), "1".to_string())]),
+        vars: IndexMap::from([("A".to_string(), EnvVar::Set("1".to_string()))]),
         files: vec![".env".to_string()],
         path_add: vec!["./bin".to_string()],
     };
     let overlay = EnvConfig {
-        vars: HashMap::from([
-            ("A".to_string(), "2".to_string()),
-            ("B".to_string(), "3".to_string()),
+        vars: IndexMap::from([
+            ("A".to_string(), EnvVar::Set("2".to_string())),
+            ("B".to_string(), EnvVar::Set("3".to_string())),
         ]),
         files: vec![".env.local".to_string()],
         path_add: vec!["./tools".to_string()],
@@ -84,6 +84,29 @@ fn test_env_config_merge_layers() {
     assert_eq!(base.vars.get("B").unwrap(), "3");
     assert_eq!(base.files, vec![".env", ".env.local"]); // concatenated
     assert_eq!(base.path_add, vec!["./bin", "./tools"]);
+}
+
+#[test]
+fn test_env_config_parses_and_roundtrips_unset() {
+    let toml_src = r#"
+[env]
+KEEP = "yes"
+LEGACY_FLAG = false
+QUOTED_FALSE = "false"
+"#;
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
+    assert_eq!(manifest.env.vars.get("KEEP").unwrap(), "yes");
+    // Bare `false` unsets; quoted `"false"` stays a literal string value.
+    assert_eq!(manifest.env.vars.get("LEGACY_FLAG").unwrap(), &EnvVar::Unset);
+    assert_eq!(manifest.env.vars.get("QUOTED_FALSE").unwrap(), "false");
+
+    // Round-trip preserves the unset directive and declaration order.
+    let serialized = toml::to_string_pretty(&manifest).unwrap();
+    let reparsed: Manifest = toml::from_str(&serialized).unwrap();
+    assert_eq!(reparsed.env, manifest.env);
+    assert_eq!(reparsed.env.vars.get("LEGACY_FLAG").unwrap(), &EnvVar::Unset);
+    let order: Vec<&String> = reparsed.env.vars.keys().collect();
+    assert_eq!(order, vec!["KEEP", "LEGACY_FLAG", "QUOTED_FALSE"]);
 }
 
 #[test]

@@ -10,10 +10,12 @@ import { EnvVarKvEditor } from "@/components/envvar/shared/env-var-kv-editor";
 
 interface ProjectEnvEditorProps {
   vars: Record<string, string>;
+  unset: string[];
   files: string[];
   pathAdd: string[];
   onSave: (
     vars: Record<string, string>,
+    unset: string[],
     files: string[],
     pathAdd: string[],
   ) => Promise<unknown>;
@@ -97,12 +99,14 @@ function StringListEditor({
  */
 export function ProjectEnvEditor({
   vars,
+  unset,
   files,
   pathAdd,
   onSave,
 }: ProjectEnvEditorProps) {
   const { t } = useLocale();
   const [draftVars, setDraftVars] = useState<Record<string, string>>(vars);
+  const [draftUnset, setDraftUnset] = useState<string[]>(unset);
   const [draftFiles, setDraftFiles] = useState<string[]>(files);
   const [draftPath, setDraftPath] = useState<string[]>(pathAdd);
   const [saving, setSaving] = useState(false);
@@ -116,11 +120,11 @@ export function ProjectEnvEditor({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      await onSave(draftVars, draftFiles, draftPath);
+      await onSave(draftVars, draftUnset, draftFiles, draftPath);
     } finally {
       setSaving(false);
     }
-  }, [draftVars, draftFiles, draftPath, onSave]);
+  }, [draftVars, draftUnset, draftFiles, draftPath, onSave]);
 
   return (
     <div className="space-y-3 rounded-md border p-3" data-testid="project-env-editor">
@@ -151,6 +155,12 @@ export function ProjectEnvEditor({
         }}
       />
 
+      <StringListEditor
+        label={t("projects.env.unsetVars")}
+        items={draftUnset}
+        placeholder="LEGACY_VAR"
+        onChange={setDraftUnset}
+      />
       <StringListEditor
         label={t("projects.env.dotenvFiles")}
         items={draftFiles}

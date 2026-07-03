@@ -49,10 +49,11 @@ export type ManifestPackageDep = string | ManifestDetailedPackageDep;
 
 /**
  * Serialized cognia.toml `[env]` block. Mirrors the backend's TOML-shaped
- * encoding: static `KEY = "value"` entries (string), plus reserved `_files`
- * (dotenv files) and `_path` (PATH additions) as string arrays.
+ * encoding: static `KEY = "value"` entries (string), an explicit unset as
+ * `KEY = false` (boolean), plus reserved `_files` (dotenv files) and `_path`
+ * (PATH additions) as string arrays.
  */
-export type ManifestEnvConfig = Record<string, string | string[]>;
+export type ManifestEnvConfig = Record<string, string | string[] | boolean>;
 
 /** Reserved `[env]` key for dotenv files. */
 export const MANIFEST_ENV_FILES_KEY = '_files';

@@ -230,9 +230,11 @@ pub async fn project_trust(path: String) -> Result<ProjectTrustInfo, String> {
 pub async fn project_set_env(
     path: String,
     vars: std::collections::HashMap<String, String>,
+    unset: Vec<String>,
     files: Vec<String>,
     path_add: Vec<String>,
 ) -> Result<(), String> {
+    use crate::config::manifest::EnvVar;
     let dir = Path::new(&path);
     // Write to the project-local manifest (never a parent's), preserving any
     // existing content there.
@@ -241,8 +243,20 @@ pub async fn project_set_env(
         .await
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
+    // Build the ordered var map: set entries first (sorted for a deterministic
+    // file when authored from the GUI), then explicit unsets.
+    let mut env_vars: indexmap::IndexMap<String, EnvVar> = indexmap::IndexMap::new();
+    let mut set_keys: Vec<String> = vars.keys().cloned().collect();
+    set_keys.sort();
+    for key in set_keys {
+        let value = vars.get(&key).cloned().unwrap_or_default();
+        env_vars.insert(key, EnvVar::Set(value));
+    }
+    for key in unset {
+        env_vars.insert(key, EnvVar::Unset);
+    }
     manifest.env = EnvConfig {
-        vars,
+        vars: env_vars,
         files,
         path_add,
     };

@@ -178,6 +178,7 @@
       "title": "Environment variables ([env])",
       "dotenvFiles": "Dotenv files",
       "pathAdditions": "PATH additions",
+      "unsetVars": "Unset variables",
       "noVars": "No variables declared.",
       "key": "KEY",
       "value": "value",

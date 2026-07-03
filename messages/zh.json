@@ -178,6 +178,7 @@
       "title": "环境变量（[env]）",
       "dotenvFiles": "Dotenv 文件",
       "pathAdditions": "PATH 追加",
+      "unsetVars": "取消设置的变量",
       "noVars": "未声明变量。",
       "key": "键",
       "value": "值",

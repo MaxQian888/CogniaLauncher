@@ -152,10 +152,20 @@ fn push_env_content(buffer: &mut String, manifest: &Manifest) {
         }
         buffer.push_str(label);
         buffer.push('\u{3}');
-        let mut keys: Vec<&String> = env.vars.keys().collect();
-        keys.sort();
-        for key in keys {
+        // Keys are sorted for a deterministic hash. An `Unset` directive is
+        // security-relevant (removing a var alters child-process behavior), so
+        // it carries an UNSET marker — adding/removing/toggling it re-prompts.
+        // Values are still excluded (they may hold secrets); see Phase-3
+        // templating for the templated-value exception.
+        let mut entries: Vec<(&String, &crate::config::manifest::EnvVar)> =
+            env.vars.iter().collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        for (key, value) in entries {
             buffer.push_str(key);
+            if matches!(value, crate::config::manifest::EnvVar::Unset) {
+                buffer.push('\u{6}');
+                buffer.push_str("UNSET");
+            }
             buffer.push('\u{1}');
         }
         buffer.push('\u{1}');
@@ -253,6 +263,9 @@ pub struct SecuritySummary {
     /// Variable names injected by `[env]` (values omitted to avoid leaking
     /// secrets), sorted and de-duplicated across base/platform/profile.
     pub env_keys: Vec<String>,
+    /// Variable names explicitly unset by `[env]` (`KEY = false`), sorted and
+    /// de-duplicated across base/platform/profile.
+    pub unset_keys: Vec<String>,
     /// Dotenv files loaded via `[env]._files`.
     pub dotenv_files: Vec<String>,
     /// Directories prepended to PATH via `[env]._path`.
@@ -263,6 +276,7 @@ impl SecuritySummary {
     pub fn is_empty(&self) -> bool {
         self.commands.is_empty()
             && self.env_keys.is_empty()
+            && self.unset_keys.is_empty()
             && self.dotenv_files.is_empty()
             && self.path_additions.is_empty()
     }
@@ -273,12 +287,20 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
     use std::collections::BTreeSet;
 
     let mut env_keys: BTreeSet<String> = BTreeSet::new();
+    let mut unset_keys: BTreeSet<String> = BTreeSet::new();
     let mut dotenv_files: Vec<String> = Vec::new();
     let mut path_additions: Vec<String> = Vec::new();
 
     let mut collect = |env: &crate::config::manifest::EnvConfig| {
-        for key in env.vars.keys() {
-            env_keys.insert(key.clone());
+        for (key, value) in &env.vars {
+            match value {
+                crate::config::manifest::EnvVar::Set(_) => {
+                    env_keys.insert(key.clone());
+                }
+                crate::config::manifest::EnvVar::Unset => {
+                    unset_keys.insert(key.clone());
+                }
+            }
         }
         for file in &env.files {
             if !dotenv_files.contains(file) {
@@ -302,6 +324,7 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
     SecuritySummary {
         commands: manifest_hook_commands(manifest),
         env_keys: env_keys.into_iter().collect(),
+        unset_keys: unset_keys.into_iter().collect(),
         dotenv_files,
         path_additions,
     }
@@ -314,6 +337,9 @@ pub fn manifest_security_lines(manifest: &Manifest) -> Vec<String> {
     let mut lines = summary.commands;
     for key in &summary.env_keys {
         lines.push(format!("env: {}", key));
+    }
+    for key in &summary.unset_keys {
+        lines.push(format!("env (unset): {}", key));
     }
     for file in &summary.dotenv_files {
         lines.push(format!("dotenv: {}", file));
@@ -551,12 +577,12 @@ mod tests {
 
     #[test]
     fn security_hash_tracks_env_keys_files_path_not_values() {
-        use crate::config::manifest::EnvConfig;
-        use std::collections::HashMap;
+        use crate::config::manifest::{EnvConfig, EnvVar};
+        use indexmap::IndexMap;
 
         let base = Manifest {
             env: EnvConfig {
-                vars: HashMap::from([("NODE_ENV".to_string(), "dev".to_string())]),
+                vars: IndexMap::from([("NODE_ENV".to_string(), EnvVar::Set("dev".to_string()))]),
                 files: vec![".env".to_string()],
                 path_add: vec!["./bin".to_string()],
             },
@@ -565,7 +591,10 @@ mod tests {
 
         // Changing a variable VALUE does not change the hash (secrets stay out).
         let mut value_changed = base.clone();
-        value_changed.env.vars.insert("NODE_ENV".to_string(), "prod".to_string());
+        value_changed
+            .env
+            .vars
+            .insert("NODE_ENV".to_string(), EnvVar::Set("prod".to_string()));
         assert_eq!(
             manifest_security_hash(&base),
             manifest_security_hash(&value_changed)
@@ -573,8 +602,20 @@ mod tests {
 
         // Adding a NEW key re-prompts.
         let mut key_added = base.clone();
-        key_added.env.vars.insert("SECRET".to_string(), "x".to_string());
+        key_added
+            .env
+            .vars
+            .insert("SECRET".to_string(), EnvVar::Set("x".to_string()));
         assert_ne!(manifest_security_hash(&base), manifest_security_hash(&key_added));
+
+        // Turning a set var into an UNSET directive re-prompts (it changes
+        // child-process behavior even though no value is exposed).
+        let mut var_unset = base.clone();
+        var_unset
+            .env
+            .vars
+            .insert("NODE_ENV".to_string(), EnvVar::Unset);
+        assert_ne!(manifest_security_hash(&base), manifest_security_hash(&var_unset));
 
         // Adding a dotenv file re-prompts.
         let mut file_added = base.clone();
@@ -589,12 +630,12 @@ mod tests {
 
     #[test]
     fn env_only_manifest_needs_trust() {
-        use crate::config::manifest::EnvConfig;
-        use std::collections::HashMap;
+        use crate::config::manifest::{EnvConfig, EnvVar};
+        use indexmap::IndexMap;
 
         let env_only = Manifest {
             env: EnvConfig {
-                vars: HashMap::from([("FOO".to_string(), "bar".to_string())]),
+                vars: IndexMap::from([("FOO".to_string(), EnvVar::Set("bar".to_string()))]),
                 ..Default::default()
             },
             ..Default::default()
@@ -617,14 +658,15 @@ mod tests {
 
     #[test]
     fn security_summary_lists_keys_files_path_without_values() {
-        use crate::config::manifest::EnvConfig;
-        use std::collections::HashMap;
+        use crate::config::manifest::{EnvConfig, EnvVar};
+        use indexmap::IndexMap;
 
         let manifest = Manifest {
             env: EnvConfig {
-                vars: HashMap::from([
-                    ("B_VAR".to_string(), "secret".to_string()),
-                    ("A_VAR".to_string(), "secret2".to_string()),
+                vars: IndexMap::from([
+                    ("B_VAR".to_string(), EnvVar::Set("secret".to_string())),
+                    ("A_VAR".to_string(), EnvVar::Set("secret2".to_string())),
+                    ("GONE".to_string(), EnvVar::Unset),
                 ]),
                 files: vec![".env".to_string()],
                 path_add: vec!["./bin".to_string()],
@@ -634,6 +676,7 @@ mod tests {
         let summary = manifest_security_summary(&manifest);
         assert_eq!(summary.commands, vec!["post_install: npm ci".to_string()]);
         assert_eq!(summary.env_keys, vec!["A_VAR".to_string(), "B_VAR".to_string()]);
+        assert_eq!(summary.unset_keys, vec!["GONE".to_string()]);
         assert_eq!(summary.dotenv_files, vec![".env".to_string()]);
         assert_eq!(summary.path_additions, vec!["./bin".to_string()]);
         // Values never appear in the summary.

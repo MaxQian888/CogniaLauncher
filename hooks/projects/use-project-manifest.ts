@@ -84,12 +84,13 @@ export function useProjectManifest(projectPath: string | null) {
   const setEnv = useCallback(
     async (
       vars: Record<string, string>,
+      unset: string[],
       files: string[],
       pathAdd: string[],
     ): Promise<ManifestDocument | null> => {
       if (!projectPath || !isTauri()) return null;
       try {
-        await tauri.projectSetEnv(projectPath, vars, files, pathAdd);
+        await tauri.projectSetEnv(projectPath, vars, unset, files, pathAdd);
         const doc = await dump();
         if (doc) setManifestDoc(projectPath, doc);
         return doc;

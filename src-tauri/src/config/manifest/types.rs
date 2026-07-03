@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -239,14 +240,45 @@ pub struct HookCommand {
 /// Static `vars` override values loaded from `_files`. Because `[env]` can
 /// inject arbitrary variables it is part of the manifest security surface
 /// (see `core::manifest_trust::manifest_security_hash`).
+///
+/// `vars` preserves declaration order (mise semantics): env values are
+/// resolved top-to-bottom on activation, so a later var may template-reference
+/// an earlier one. A value of `false` in the TOML unsets the variable
+/// ([`EnvVar::Unset`], mise/proto `KEY = false`); a quoted `"false"` sets the
+/// literal string.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EnvConfig {
-    /// Static `KEY = "value"` entries (everything except reserved keys).
-    pub vars: HashMap<String, String>,
+    /// Ordered `KEY = value` entries (everything except reserved keys).
+    pub vars: IndexMap<String, EnvVar>,
     /// Reserved `_files`: dotenv files to load, in declared order.
     pub files: Vec<String>,
     /// Reserved `_path`: directories to prepend to PATH (project-relative).
     pub path_add: Vec<String>,
+}
+
+/// A single `[env]` variable directive: set to a (possibly templated) string,
+/// or explicitly unset (`KEY = false`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum EnvVar {
+    Set(String),
+    Unset,
+}
+
+impl EnvVar {
+    /// The raw string value when set (before any template rendering), else None.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            EnvVar::Set(v) => Some(v.as_str()),
+            EnvVar::Unset => None,
+        }
+    }
+}
+
+/// Ergonomic comparison so `Set("x")` compares equal to `"x"` in tests/callers.
+impl PartialEq<str> for EnvVar {
+    fn eq(&self, other: &str) -> bool {
+        matches!(self, EnvVar::Set(v) if v == other)
+    }
 }
 
 impl EnvConfig {
@@ -254,8 +286,9 @@ impl EnvConfig {
         self.vars.is_empty() && self.files.is_empty() && self.path_add.is_empty()
     }
 
-    /// Layer `other` on top of `self` (later layer wins): static vars override
-    /// per-key, files and path additions concatenate (other appended last).
+    /// Layer `other` on top of `self` (later layer wins): vars override per-key
+    /// (an overlay `Unset` overrides a base `Set` and vice-versa, preserving
+    /// declaration order), files and path additions concatenate (other last).
     pub fn merge(&mut self, other: &EnvConfig) {
         for (key, value) in &other.vars {
             self.vars.insert(key.clone(), value.clone());
@@ -265,11 +298,13 @@ impl EnvConfig {
     }
 }
 
-/// A single `[env]` value: a string (static var / single file or path) or a
-/// list of strings (the usual form for `_files` / `_path`).
+/// A single `[env]` value: a string (static var / single file or path), a list
+/// of strings (the usual form for `_files` / `_path`), or a bool (`false`
+/// unsets a variable; `true` is ignored).
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EnvValue {
+    Bool(bool),
     Str(String),
     List(Vec<String>),
 }
@@ -279,7 +314,8 @@ impl<'de> Deserialize<'de> for EnvConfig {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw: HashMap<String, EnvValue> = HashMap::deserialize(deserializer)?;
+        // IndexMap preserves TOML document order for the static var entries.
+        let raw: IndexMap<String, EnvValue> = IndexMap::deserialize(deserializer)?;
         let mut config = EnvConfig::default();
         for (key, value) in raw {
             match key.as_str() {
@@ -287,21 +323,28 @@ impl<'de> Deserialize<'de> for EnvConfig {
                     config.files = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
+                        EnvValue::Bool(_) => Vec::new(),
                     };
                 }
                 ENV_PATH_KEY => {
                     config.path_add = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
+                        EnvValue::Bool(_) => Vec::new(),
                     };
                 }
-                // Static vars are strings; list-typed non-reserved keys are
-                // ignored (TOML has no env-var array semantics).
-                _ => {
-                    if let EnvValue::Str(single) = value {
-                        config.vars.insert(key, single);
+                // Static vars: a string sets the value, `false` unsets it;
+                // `true` and list-typed non-reserved keys are ignored (TOML has
+                // no env-var array semantics).
+                _ => match value {
+                    EnvValue::Str(single) => {
+                        config.vars.insert(key, EnvVar::Set(single));
                     }
-                }
+                    EnvValue::Bool(false) => {
+                        config.vars.insert(key, EnvVar::Unset);
+                    }
+                    EnvValue::Bool(true) | EnvValue::List(_) => {}
+                },
             }
         }
         Ok(config)
@@ -323,11 +366,13 @@ impl Serialize for EnvConfig {
             len += 1;
         }
         let mut map = serializer.serialize_map(Some(len))?;
-        // Deterministic key order for stable round-trips and hashing.
-        let mut keys: Vec<&String> = self.vars.keys().collect();
-        keys.sort();
-        for key in keys {
-            map.serialize_entry(key, &self.vars[key])?;
+        // Preserve declaration order for lossless round-trips (the security
+        // hash sorts keys independently, so determinism there is unaffected).
+        for (key, value) in &self.vars {
+            match value {
+                EnvVar::Set(v) => map.serialize_entry(key, v)?,
+                EnvVar::Unset => map.serialize_entry(key, &false)?,
+            }
         }
         if !self.files.is_empty() {
             map.serialize_entry(ENV_FILES_KEY, &self.files)?;

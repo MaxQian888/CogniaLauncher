@@ -32,6 +32,7 @@ interface ManifestPanelProps {
   /** Persist an edited `[env]` block. When omitted, `[env]` is read-only. */
   onSaveEnv?: (
     vars: Record<string, string>,
+    unset: string[],
     files: string[],
     pathAdd: string[],
   ) => Promise<unknown>;
@@ -93,6 +94,15 @@ export function ManifestPanel({
       key !== MANIFEST_ENV_PATH_KEY &&
       typeof value === "string",
   ) as [string, string][];
+  // Explicit unsets are encoded as `KEY = false` (boolean).
+  const unsetVars = Object.entries(envBlock)
+    .filter(
+      ([key, value]) =>
+        key !== MANIFEST_ENV_FILES_KEY &&
+        key !== MANIFEST_ENV_PATH_KEY &&
+        value === false,
+    )
+    .map(([key]) => key);
   const dotenvFiles = Array.isArray(envBlock[MANIFEST_ENV_FILES_KEY])
     ? (envBlock[MANIFEST_ENV_FILES_KEY] as string[])
     : [];
@@ -100,7 +110,10 @@ export function ManifestPanel({
     ? (envBlock[MANIFEST_ENV_PATH_KEY] as string[])
     : [];
   const hasEnvBlock =
-    staticVars.length > 0 || dotenvFiles.length > 0 || pathAdditions.length > 0;
+    staticVars.length > 0 ||
+    unsetVars.length > 0 ||
+    dotenvFiles.length > 0 ||
+    pathAdditions.length > 0;
 
   return (
     <Card data-testid="manifest-panel">
@@ -146,6 +159,7 @@ export function ManifestPanel({
         {onSaveEnv ? (
           <ProjectEnvEditor
             vars={Object.fromEntries(staticVars)}
+            unset={unsetVars}
             files={dotenvFiles}
             pathAdd={pathAdditions}
             onSave={onSaveEnv}
@@ -169,6 +183,12 @@ export function ManifestPanel({
                     </li>
                   ))}
                 </ul>
+              )}
+              {unsetVars.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t("projects.env.unsetVars")}:{" "}
+                  <span className="font-mono">{unsetVars.join(", ")}</span>
+                </p>
               )}
               {dotenvFiles.length > 0 && (
                 <p className="text-xs text-muted-foreground">

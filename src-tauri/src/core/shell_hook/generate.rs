@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::config::manifest::Manifest;
+use crate::config::manifest::{EnvVar, Manifest};
 use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_trust::{
     canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
@@ -453,9 +453,20 @@ async fn apply_manifest_env(
         }
     }
 
-    // Static vars override dotenv-loaded values.
+    // Vars apply in declaration order: `Set` overrides dotenv-loaded values,
+    // `Unset` removes the variable (winning over dotenv and static sets).
     for (key, value) in &env.vars {
-        mods.set_variables.insert(key.clone(), value.clone());
+        match value {
+            EnvVar::Set(v) => {
+                mods.set_variables.insert(key.clone(), v.clone());
+            }
+            EnvVar::Unset => {
+                mods.set_variables.remove(key);
+                if !mods.unset_variables.contains(key) {
+                    mods.unset_variables.push(key.clone());
+                }
+            }
+        }
     }
 
     // `_path` dirs prepend ahead of any runtime bin dirs (project-local wins).
