@@ -6,10 +6,18 @@ import type {
   VersionInfo,
   EnvironmentProviderInfo,
   EnvUpdateCheckResult,
-  EnvInstallProgressEvent,
   OutdatedReport,
   SessionPin,
 } from '../tauri';
+import type {
+  DetectionFileConfig,
+  EnvironmentSettings,
+  EnvironmentSortBy,
+  EnvironmentStatusFilter,
+  EnvironmentViewMode,
+  EnvVariable,
+  InstallationProgress,
+} from '@/types/environments';
 import { DEFAULT_DETECTION_FILES } from '../constants/environments';
 import {
   PROVIDER_ENV_TYPE_MAP,
@@ -26,6 +34,18 @@ import {
   type ProviderAlias,
 } from '../environment-workflow';
 
+// Domain types now live in types/environments.ts; re-exported here so existing
+// importers of "@/lib/stores/environment" keep working.
+export type {
+  DetectionFileConfig,
+  EnvironmentSettings,
+  EnvironmentSortBy,
+  EnvironmentStatusFilter,
+  EnvironmentViewMode,
+  EnvVariable,
+  InstallationProgress,
+} from '@/types/environments';
+
 export {
   PROVIDER_ENV_TYPE_MAP,
   getLogicalEnvType,
@@ -34,53 +54,6 @@ export {
   type EnvironmentWorkflowContext,
   type EnvironmentWorkflowOrigin,
 };
-
-export interface InstallationProgress {
-  envType: string;
-  version: string;
-  provider: string;
-  step: EnvInstallProgressEvent['step'];
-  phase?: EnvInstallProgressEvent['phase'];
-  terminalState?: EnvInstallProgressEvent['terminalState'];
-  failureClass?: EnvInstallProgressEvent['failureClass'];
-  artifact?: EnvInstallProgressEvent['artifact'];
-  stageMessage?: EnvInstallProgressEvent['stageMessage'];
-  selectionRationale?: EnvInstallProgressEvent['selectionRationale'];
-  retryable?: EnvInstallProgressEvent['retryable'];
-  retryAfterSeconds?: EnvInstallProgressEvent['retryAfterSeconds'];
-  attempt?: EnvInstallProgressEvent['attempt'];
-  maxAttempts?: EnvInstallProgressEvent['maxAttempts'];
-  progress: number;
-  speed?: string;
-  downloadedSize?: string;
-  totalSize?: string;
-  error?: string;
-}
-
-// Environment variable configuration
-export interface EnvVariable {
-  key: string;
-  value: string;
-  enabled: boolean;
-}
-
-// Detection file configuration
-export interface DetectionFileConfig {
-  fileName: string;
-  enabled: boolean;
-}
-
-// Persisted settings per environment type
-export interface EnvironmentSettings {
-  envVariables: EnvVariable[];
-  detectionFiles: DetectionFileConfig[];
-  autoSwitch: boolean;
-}
-
-// Filter types for environment list
-export type EnvironmentStatusFilter = 'all' | 'available' | 'unavailable';
-export type EnvironmentSortBy = 'name' | 'installed_count' | 'provider';
-export type EnvironmentViewMode = 'grid' | 'list';
 
 interface EnvironmentState {
   environments: EnvironmentInfo[];

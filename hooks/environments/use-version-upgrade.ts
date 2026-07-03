@@ -3,13 +3,9 @@
 import { useCallback, useState } from 'react';
 import type { OutdatedReport, PinDiff, PinWriteRequest } from '@/lib/tauri';
 import * as tauri from '@/lib/tauri';
-import type { UpgradeMode, UpgradePhase } from '@/types/environments';
+import type { UpgradeContext, UpgradeMode, UpgradePhase } from '@/types/environments';
 
-export interface UpgradeContext {
-  report: OutdatedReport;
-  mode: UpgradeMode;
-  toVersion: string;
-}
+export type { UpgradeContext };
 
 interface UseVersionUpgradeOptions {
   /** Install driver (from useEnvironments — drives the progress dialog). */

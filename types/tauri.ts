@@ -63,6 +63,14 @@ export interface EnvInstallProgressEvent {
   error?: string;
 }
 
+/** Payload of the `env-migrate-progress` event (global package migration). */
+export interface EnvMigrateProgressEvent {
+  envType: string;
+  current: number;
+  total: number;
+  package: string;
+}
+
 export interface EnvironmentInfo {
   env_type: string;
   provider_id: string;

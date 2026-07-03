@@ -3,10 +3,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { DesktopActionId } from "@/lib/desktop-actions";
 import { isTauri } from "@/lib/platform";
 import type { CacheInvalidatedEvent, ConflictInfo } from "@/types/tauri";
+import type { PluginUiEffectEvent } from "@/types/plugin";
 
 // Re-export all types from types/tauri.ts
 export type {
   EnvInstallProgressEvent,
+  EnvMigrateProgressEvent,
   EnvVerifyResult,
   EnvVersionMutationResult,
   EnvUpdateCheckResult,
@@ -313,6 +315,7 @@ export type {
 
 import type {
   EnvInstallProgressEvent,
+  EnvMigrateProgressEvent,
   EnvVerifyResult,
   EnvUpdateCheckResult,
   EnvCleanupResult,
@@ -925,19 +928,9 @@ export const envMigratePackages = (
   });
 
 export async function listenEnvMigrateProgress(
-  callback: (progress: {
-    envType: string;
-    current: number;
-    total: number;
-    package: string;
-  }) => void,
+  callback: (progress: EnvMigrateProgressEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<{
-    envType: string;
-    current: number;
-    total: number;
-    package: string;
-  }>("env-migrate-progress", (event) => {
+  return listen<EnvMigrateProgressEvent>("env-migrate-progress", (event) => {
     callback(event.payload);
   });
 }
@@ -2509,14 +2502,6 @@ export const trayGetAvailableMenuItems = () =>
   invoke<TrayMenuItemId[]>("tray_get_available_menu_items");
 
 export const trayResetMenuConfig = () => invoke<void>("tray_reset_menu_config");
-
-export interface PluginUiEffectEvent {
-  pluginId: string;
-  functionName: string;
-  effect: string;
-  correlationId?: string | null;
-  payload: Record<string, unknown>;
-}
 
 // Listen for navigation events from tray
 export async function listenNavigate(
@@ -5009,6 +4994,7 @@ export type {
   PluginToolInfo,
   PluginPermissionState,
   PluginPermissions,
+  PluginUiEffectEvent,
 } from "@/types/plugin";
 
 /** List all installed plugins */
@@ -5113,6 +5099,14 @@ export const toolboxWriteToolOutput = (filePath: string, content: string) =>
 /** Resolve a filesystem path by expanding home and environment variables. */
 export const toolboxResolvePath = (path: string) =>
   invoke<string>("toolbox_resolve_path", { path });
+
+/** Decode an X.509 certificate (PEM, base64, or hex) via the Rust toolbox backend. */
+export const toolboxDecodeCertificate = (content: string) =>
+  invoke<import("@/types/toolbox").CertificateInfo>("toolbox_decode_certificate", { content });
+
+/** Fetch the machine's public IP (explicit opt-in network call from the IP Info tool). */
+export const toolboxGetPublicIp = () =>
+  invoke<string>("toolbox_get_public_ip");
 
 /** Get permissions for a plugin */
 export const pluginGetPermissions = (pluginId: string) =>

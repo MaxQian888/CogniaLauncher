@@ -17,21 +17,9 @@ import type {
   SystemEnvironmentInfo,
 } from '@/lib/tauri';
 
-export type DetectionScope = 'system' | 'managed';
+import type { DetectionScope, OnboardingDetectedEnvironment } from '@/types/environments';
 
-export interface OnboardingDetectedEnvironment {
-  detectionKey: string;
-  envType: string;
-  name: string;
-  providerId?: string;
-  providerName?: string;
-  version: string;
-  available: boolean;
-  source?: string;
-  sourcePath?: string | null;
-  scope?: DetectionScope;
-  compilerLabel?: string;
-}
+export type { DetectionScope, OnboardingDetectedEnvironment };
 
 interface UseEnvironmentDetectionOptions {
   detectedVersions?: DetectedEnvironment[];

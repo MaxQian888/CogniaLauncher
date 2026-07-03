@@ -1,14 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import type { GlobalPackageInfo, EnvMigrateResult } from '@/lib/tauri';
+import type {
+  GlobalPackageInfo,
+  EnvMigrateResult,
+  EnvMigrateProgressEvent,
+} from '@/lib/tauri';
 import * as tauri from '@/lib/tauri';
-
-interface MigrateProgress {
-  current: number;
-  total: number;
-  package: string;
-}
 
 /**
  * Hook that encapsulates package migration logic between environment versions.
@@ -23,7 +21,7 @@ export function useMigratePackages(
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loadingPackages, setLoadingPackages] = useState(false);
   const [migrating, setMigrating] = useState(false);
-  const [progress, setProgress] = useState<MigrateProgress | null>(null);
+  const [progress, setProgress] = useState<EnvMigrateProgressEvent | null>(null);
   const [result, setResult] = useState<EnvMigrateResult | null>(null);
 
   useEffect(() => {

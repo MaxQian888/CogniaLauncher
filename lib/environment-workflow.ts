@@ -1,55 +1,19 @@
-export type EnvironmentWorkflowOrigin =
-  | "dashboard"
-  | "overview"
-  | "detail"
-  | "onboarding"
-  | "direct";
+import type {
+  EnvironmentWorkflowAction,
+  EnvironmentWorkflowActionKind,
+  ProviderAlias,
+} from "@/types/environments";
 
-export type EnvironmentWorkflowActionKind =
-  | "install"
-  | "uninstall"
-  | "setGlobal"
-  | "setLocal"
-  | "refresh"
-  | "saveSettings"
-  | "applyProfile"
-  | "createShim"
-  | "removeShim"
-  | "regenerateShims"
-  | "setupPath"
-  | "removePath";
-
-export type EnvironmentWorkflowActionStatus =
-  | "running"
-  | "success"
-  | "error"
-  | "blocked";
-
-export interface EnvironmentWorkflowContext {
-  envType: string;
-  origin: EnvironmentWorkflowOrigin;
-  returnHref?: string | null;
-  projectPath?: string | null;
-  providerId?: string | null;
-  updatedAt: number;
-}
-
-export interface EnvironmentWorkflowAction {
-  envType: string;
-  action: EnvironmentWorkflowActionKind;
-  status: EnvironmentWorkflowActionStatus;
-  version?: string | null;
-  providerId?: string | null;
-  projectPath?: string | null;
-  error?: string | null;
-  retryable?: boolean;
-  updatedAt: number;
-}
-
-export interface ProviderAlias {
-  id: string;
-  env_type: string;
-}
+// Data types live in types/environments.ts; re-exported here so existing
+// importers of "@/lib/environment-workflow" keep working. Helpers below.
+export type {
+  EnvironmentWorkflowAction,
+  EnvironmentWorkflowActionKind,
+  EnvironmentWorkflowActionStatus,
+  EnvironmentWorkflowContext,
+  EnvironmentWorkflowOrigin,
+  ProviderAlias,
+} from "@/types/environments";
 
 export const PROVIDER_ENV_TYPE_MAP: Record<string, string> = {
   fnm: "node",

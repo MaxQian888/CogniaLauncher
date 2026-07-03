@@ -6,13 +6,9 @@ import { Button } from "@/components/ui/button";
 import { FilterChip } from "@/components/ui/filter-chip";
 import { useLocale } from "@/components/providers/locale-provider";
 import { cn } from "@/lib/utils";
+import type { EnvironmentChipKey } from "@/types/environments";
 
-export type EnvironmentChipKey =
-  | "all"
-  | "installed"
-  | "notInstalled"
-  | "hasUpdates"
-  | "projectDetected";
+export type { EnvironmentChipKey };
 
 const CHIP_ORDER: EnvironmentChipKey[] = [
   "all",
