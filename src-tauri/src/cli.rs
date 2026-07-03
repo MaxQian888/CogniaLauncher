@@ -42,6 +42,7 @@ const EXIT_ERROR: i32 = 1;
 const EXIT_USAGE_ERROR: i32 = 2;
 
 const SUBCOMMANDS: &[&str] = &[
+    "hook",
     "search",
     "install",
     "uninstall",
@@ -6118,6 +6119,7 @@ mod tests {
     #[test]
     fn test_subcommands_contains_all_expected() {
         let expected = [
+            "hook",
             "search",
             "install",
             "uninstall",
@@ -6148,7 +6150,42 @@ mod tests {
 
     #[test]
     fn test_subcommands_count() {
-        assert_eq!(SUBCOMMANDS.len(), 22);
+        assert_eq!(SUBCOMMANDS.len(), 23);
+    }
+
+    /// Regression guard for the class of bug where a subcommand is wired into
+    /// `handle_cli`'s dispatch match and declared in `tauri.conf.json` but
+    /// absent from `SUBCOMMANDS`. `has_cli_subcommand()` (which gates the
+    /// single-instance bypass in `lib.rs`) reads `SUBCOMMANDS`, so a missing
+    /// entry means e.g. `cognia hook resolve` gets forwarded to the running
+    /// GUI instead of running independently — stealing window focus on every
+    /// shell `cd` and swallowing the activation script.
+    #[test]
+    fn every_declared_subcommand_is_in_subcommands() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let declared: Vec<String> = conf["plugins"]["cli"]["subcommands"]
+            .as_object()
+            .expect("cli.subcommands object")
+            .keys()
+            .cloned()
+            .collect();
+        for name in declared {
+            assert!(
+                SUBCOMMANDS.contains(&name.as_str()),
+                "declared subcommand `{name}` missing from SUBCOMMANDS \
+                 (single-instance bypass would break for it)"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_subcommand_triggers_single_instance_bypass() {
+        assert!(
+            SUBCOMMANDS.contains(&"hook"),
+            "`hook` missing from SUBCOMMANDS — `cognia hook resolve` would be \
+             forwarded to the running GUI instead of bypassing single-instance"
+        );
     }
 
     #[test]
