@@ -47,6 +47,13 @@ pub struct ProjectTrustPrompt {
     pub commands: Vec<String>,
     /// Variable names the `[env]` block would inject (values omitted).
     pub env_keys: Vec<String>,
+    /// Variable names the `[env]` block would explicitly unset (`KEY = false`).
+    pub unset_keys: Vec<String>,
+    /// Variable names whose value is a template evaluated on activation.
+    pub templated_keys: Vec<String>,
+    /// Variable names (or `_path` entries) that run a shell command via
+    /// `exec(...)` on activation — the highest-risk items to review.
+    pub exec_keys: Vec<String>,
     /// Dotenv files the `[env]` block would load.
     pub dotenv_files: Vec<String>,
     /// Directories the `[env]` block would prepend to PATH.

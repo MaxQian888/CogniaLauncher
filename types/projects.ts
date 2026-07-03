@@ -87,6 +87,13 @@ export interface ProjectTrustPrompt {
   commands: string[];
   /** Variable names the `[env]` block would inject (values omitted). */
   envKeys: string[];
+  /** Variable names the `[env]` block would explicitly unset (`KEY = false`). */
+  unsetKeys: string[];
+  /** Variable names whose value is a template evaluated on activation. */
+  templatedKeys: string[];
+  /** Variable names (or `_path` entries) that run a shell command via
+   * `exec(...)` on activation — the highest-risk items to review. */
+  execKeys: string[];
   /** Dotenv files the `[env]` block would load. */
   dotenvFiles: string[];
   /** Directories the `[env]` block would prepend to PATH. */

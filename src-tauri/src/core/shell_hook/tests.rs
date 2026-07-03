@@ -154,6 +154,53 @@ async fn trusted_cognia_toml_injects_env_block() {
 }
 
 #[tokio::test]
+async fn trusted_cognia_toml_renders_templated_env() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK.lock().unwrap();
+    let reg_dir = tempfile::tempdir().unwrap();
+    let reg_path = reg_dir.path().join("trusted_manifests.json");
+    crate::core::manifest_trust::set_test_registry_path(reg_path.clone());
+
+    let project = tempfile::tempdir().unwrap();
+    let manifest_path = project.path().join("cognia.toml");
+    // PROJECT_ROOT uses a builtin var; CHILD references PROJECT_ROOT resolved
+    // earlier in the same block (top-to-bottom sibling reference).
+    std::fs::write(
+        &manifest_path,
+        "[env]\nPROJECT_ROOT = \"{{ config_root }}\"\nCHILD = \"{{ env.PROJECT_ROOT }}/sub\"\n",
+    )
+    .unwrap();
+
+    let manifest = crate::config::manifest::Manifest::load(&manifest_path)
+        .await
+        .unwrap();
+    let canonical = crate::core::manifest_trust::canonical_manifest_path(&manifest_path);
+    let hash = crate::core::manifest_trust::manifest_security_hash(&manifest);
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    reg.grant(&canonical, &hash);
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let env_manager = EnvironmentManager::new(registry);
+    let output = resolve_hook_output(
+        crate::platform::env::ShellType::Bash,
+        project.path(),
+        &env_manager,
+    )
+    .await;
+
+    assert!(output.trust_required.is_none());
+    // The templates resolved — no raw `{{ }}` leaks into the script.
+    assert!(!output.script.contains("{{"));
+    assert!(output.script.contains("PROJECT_ROOT"));
+    // CHILD resolved PROJECT_ROOT (top-to-bottom) and appended `/sub`.
+    assert!(output.script.contains("/sub") || output.script.contains("\\sub"));
+
+    crate::core::manifest_trust::clear_test_registry_path();
+}
+
+#[tokio::test]
 async fn merged_modifications_fold_multiple_providers() {
     // Two fake providers' modifications must merge into one set.
     use crate::platform::env::EnvModifications;

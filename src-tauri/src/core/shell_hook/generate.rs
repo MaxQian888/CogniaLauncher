@@ -1,5 +1,6 @@
 use super::types::*;
 use crate::config::manifest::{EnvVar, Manifest};
+use indexmap::IndexMap;
 use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_trust::{
     canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
@@ -219,13 +220,20 @@ pub async fn resolve_hook_output(
     // PATH additions) into the modifications.
     let mut manifest_pin: Option<String> = None;
     let mut env_applied = false;
+    let mut env_warnings: Vec<String> = Vec::new();
     if let Some((manifest, manifest_path)) = &trusted_manifest {
         manifest_pin = Some(manifest_path.to_string_lossy().to_string());
         let project_dir = manifest_path.parent().unwrap_or(cwd);
-        env_applied = apply_manifest_env(&mut mods, manifest, project_dir).await;
+        let result = apply_manifest_env(&mut mods, manifest, project_dir, cwd).await;
+        env_applied = result.applied;
+        env_warnings = result.warnings;
     }
 
     let mut lines: Vec<String> = Vec::new();
+    // Surface any `[env]` template/exec failures as non-fatal stderr notices.
+    for warning in &env_warnings {
+        lines.push(render_notice(shell, &format!("cognia: {}", warning)));
+    }
 
     // 1. Undo the prior activation's variable changes (restore prev / unset).
     if let Some(diff) = &prior_diff {
@@ -374,6 +382,9 @@ fn untrusted_output(
         reason: reason.clone(),
         commands: summary.commands,
         env_keys: summary.env_keys,
+        unset_keys: summary.unset_keys,
+        templated_keys: summary.templated_keys,
+        exec_keys: summary.exec_keys,
         dotenv_files: summary.dotenv_files,
         path_additions: summary.path_additions,
     };
@@ -425,43 +436,79 @@ fn render_notice(shell: ShellType, message: &str) -> String {
     }
 }
 
-/// Fold a manifest's effective `[env]` block into `mods`. Returns whether any
-/// env side effect was applied. Order: dotenv files load first, static vars
-/// override them (mise semantics); `_path` entries prepend to PATH ahead of
-/// runtime bin dirs so project-local tools win.
+/// Outcome of folding a manifest's `[env]` block into `EnvModifications`.
+struct EnvApplyResult {
+    /// Whether any env side effect was applied.
+    applied: bool,
+    /// Human-readable warnings (template/exec failures) to surface to the user
+    /// as stderr notices — never fatal to the shell prompt.
+    warnings: Vec<String>,
+}
+
+/// Fold a manifest's effective `[env]` block into `mods`. Order: dotenv files
+/// load first, then vars in declaration order (mise semantics) — a `Set` value
+/// is rendered (templates + `exec()`, allowed because the trust gate already
+/// passed) and may reference an earlier var via `env.<NAME>`; an `Unset` removes
+/// the variable. `_path` entries are rendered then prepended ahead of runtime
+/// bin dirs so project-local tools win. A render/exec failure warns and skips
+/// that entry rather than aborting activation.
 async fn apply_manifest_env(
     mods: &mut EnvModifications,
     manifest: &Manifest,
     project_dir: &Path,
-) -> bool {
+    cwd: &Path,
+) -> EnvApplyResult {
+    use crate::core::env_template::{render_env_value, EnvTemplateContext};
+
     // Honor the project's active profile (registry) so profile-specific `[env]`
     // overrides apply on activation, matching `manifest apply` semantics.
     let active_profile =
         crate::core::project_registry::read_active_profile(project_dir).await;
     let env = manifest.get_effective_env(&current_platform_key(), active_profile.as_deref());
     if env.is_empty() {
-        return false;
+        return EnvApplyResult {
+            applied: false,
+            warnings: Vec::new(),
+        };
     }
 
-    // Dotenv files (in declared order), each resolved relative to project_dir.
+    let mut warnings: Vec<String> = Vec::new();
+    // Template env = process env plus every value resolved so far (declaration
+    // order), exposed to templates as `env.<NAME>`.
+    let mut template_env: IndexMap<String, String> = std::env::vars().collect();
+
+    // Dotenv files (in declared order); values feed both mods and template env.
     for file in &env.files {
         let path = resolve_project_relative(project_dir, file);
         if let Ok(content) = std::fs::read_to_string(&path) {
             for (key, value) in parse_env_file(&content) {
+                template_env.insert(key.clone(), value.clone());
                 mods.set_variables.insert(key, value);
             }
         }
     }
 
-    // Vars apply in declaration order: `Set` overrides dotenv-loaded values,
-    // `Unset` removes the variable (winning over dotenv and static sets).
+    // Vars apply in declaration order.
     for (key, value) in &env.vars {
         match value {
-            EnvVar::Set(v) => {
-                mods.set_variables.insert(key.clone(), v.clone());
+            EnvVar::Set(raw) => {
+                let ctx = EnvTemplateContext {
+                    config_root: project_dir,
+                    cwd,
+                    env: &template_env,
+                    allow_exec: true,
+                };
+                match render_env_value(raw, &ctx) {
+                    Ok(rendered) => {
+                        template_env.insert(key.clone(), rendered.clone());
+                        mods.set_variables.insert(key.clone(), rendered);
+                    }
+                    Err(e) => warnings.push(format!("[env] {}: {}", key, e)),
+                }
             }
             EnvVar::Unset => {
                 mods.set_variables.remove(key);
+                template_env.shift_remove(key);
                 if !mods.unset_variables.contains(key) {
                     mods.unset_variables.push(key.clone());
                 }
@@ -469,18 +516,30 @@ async fn apply_manifest_env(
         }
     }
 
-    // `_path` dirs prepend ahead of any runtime bin dirs (project-local wins).
+    // `_path` dirs: render (supports `{{config_root}}/bin`) then resolve; a
+    // failing entry is skipped with a warning. Prepend ahead of runtime bins.
     if !env.path_add.is_empty() {
-        let mut prepend: Vec<PathBuf> = env
-            .path_add
-            .iter()
-            .map(|p| resolve_project_relative(project_dir, p))
-            .collect();
+        let mut prepend: Vec<PathBuf> = Vec::new();
+        for raw in &env.path_add {
+            let ctx = EnvTemplateContext {
+                config_root: project_dir,
+                cwd,
+                env: &template_env,
+                allow_exec: true,
+            };
+            match render_env_value(raw, &ctx) {
+                Ok(value) => prepend.push(resolve_project_relative(project_dir, &value)),
+                Err(e) => warnings.push(format!("[env] _path {}: {}", raw, e)),
+            }
+        }
         prepend.append(&mut mods.path_prepend);
         mods.path_prepend = prepend;
     }
 
-    true
+    EnvApplyResult {
+        applied: true,
+        warnings,
+    }
 }
 
 /// Resolve a possibly-relative `[env]` path against the project directory.

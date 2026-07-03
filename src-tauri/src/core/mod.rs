@@ -3,6 +3,7 @@ pub mod batch;
 pub mod crash_resilience;
 pub mod custom_detection;
 pub mod custom_package_installer;
+pub mod env_template;
 pub mod environment;
 pub mod eol;
 pub mod health_check;

@@ -46,6 +46,7 @@ serde_yaml = "0.9"
 toml = "0.8"
 toml_edit = "0.22"
 indexmap = { version = "2", features = ["serde"] }
+minijinja = { version = "2", default-features = false, features = ["builtins", "serde"] }
 
 # Async runtime
 tokio = { version = "1.45", features = ["full"] }

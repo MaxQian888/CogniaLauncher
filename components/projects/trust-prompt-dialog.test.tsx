@@ -13,6 +13,9 @@ function prompt(overrides: Partial<ProjectTrustPrompt> = {}): ProjectTrustPrompt
     reason: "needs_confirm",
     commands: ["post_install: npm ci"],
     envKeys: ["NODE_ENV"],
+    unsetKeys: [],
+    templatedKeys: [],
+    execKeys: [],
     dotenvFiles: [".env"],
     pathAdditions: ["./bin"],
     ...overrides,
@@ -48,6 +51,25 @@ describe("TrustPromptDialog", () => {
     );
     fireEvent.click(screen.getByText("projects.trust.trustAction"));
     expect(onTrust).toHaveBeenCalled();
+  });
+
+  it("highlights exec/templated/unset variables when present", () => {
+    render(
+      <TrustPromptDialog
+        open
+        onOpenChange={jest.fn()}
+        prompt={prompt({
+          execKeys: ["GIT_SHA"],
+          templatedKeys: ["ROOT"],
+          unsetKeys: ["LEGACY"],
+        })}
+        onTrust={jest.fn()}
+      />,
+    );
+    expect(screen.getByText("projects.trust.execWarning")).toBeInTheDocument();
+    expect(screen.getByText("GIT_SHA")).toBeInTheDocument();
+    expect(screen.getByText("ROOT")).toBeInTheDocument();
+    expect(screen.getByText("LEGACY")).toBeInTheDocument();
   });
 
   it("uses the changed description when the reason is changed", () => {

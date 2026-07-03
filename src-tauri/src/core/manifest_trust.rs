@@ -162,9 +162,26 @@ fn push_env_content(buffer: &mut String, manifest: &Manifest) {
         entries.sort_by(|a, b| a.0.cmp(b.0));
         for (key, value) in entries {
             buffer.push_str(key);
-            if matches!(value, crate::config::manifest::EnvVar::Unset) {
-                buffer.push('\u{6}');
-                buffer.push_str("UNSET");
+            match value {
+                crate::config::manifest::EnvVar::Unset => {
+                    buffer.push('\u{6}');
+                    buffer.push_str("UNSET");
+                }
+                crate::config::manifest::EnvVar::Set(v) => {
+                    // Plain values stay excluded (they may hold secrets).
+                    // Templated values ARE hashed verbatim — the secret is the
+                    // resolved runtime output, not the template text — so
+                    // editing a template (or adding an `exec()`) re-prompts.
+                    if crate::core::env_template::is_templated(v) {
+                        buffer.push('\u{6}');
+                        buffer.push_str("TPL:");
+                        buffer.push_str(v);
+                        if crate::core::env_template::uses_exec(v) {
+                            buffer.push('\u{6}');
+                            buffer.push_str("EXEC");
+                        }
+                    }
+                }
             }
             buffer.push('\u{1}');
         }
@@ -266,6 +283,12 @@ pub struct SecuritySummary {
     /// Variable names explicitly unset by `[env]` (`KEY = false`), sorted and
     /// de-duplicated across base/platform/profile.
     pub unset_keys: Vec<String>,
+    /// Variable names whose value is a template (`{{ … }}`) — these are
+    /// evaluated on activation and so are part of the executable surface.
+    pub templated_keys: Vec<String>,
+    /// Variable names (or PATH entries) whose value invokes `exec(...)`, i.e.
+    /// runs a shell command on activation. A subset of `templated_keys`.
+    pub exec_keys: Vec<String>,
     /// Dotenv files loaded via `[env]._files`.
     pub dotenv_files: Vec<String>,
     /// Directories prepended to PATH via `[env]._path`.
@@ -277,6 +300,8 @@ impl SecuritySummary {
         self.commands.is_empty()
             && self.env_keys.is_empty()
             && self.unset_keys.is_empty()
+            && self.templated_keys.is_empty()
+            && self.exec_keys.is_empty()
             && self.dotenv_files.is_empty()
             && self.path_additions.is_empty()
     }
@@ -286,20 +311,36 @@ impl SecuritySummary {
 pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
     use std::collections::BTreeSet;
 
+    use crate::core::env_template::{is_templated, uses_exec};
+
     let mut env_keys: BTreeSet<String> = BTreeSet::new();
     let mut unset_keys: BTreeSet<String> = BTreeSet::new();
+    let mut templated_keys: BTreeSet<String> = BTreeSet::new();
+    let mut exec_keys: BTreeSet<String> = BTreeSet::new();
     let mut dotenv_files: Vec<String> = Vec::new();
     let mut path_additions: Vec<String> = Vec::new();
 
     let mut collect = |env: &crate::config::manifest::EnvConfig| {
         for (key, value) in &env.vars {
             match value {
-                crate::config::manifest::EnvVar::Set(_) => {
+                crate::config::manifest::EnvVar::Set(v) => {
                     env_keys.insert(key.clone());
+                    if is_templated(v) {
+                        templated_keys.insert(key.clone());
+                    }
+                    if uses_exec(v) {
+                        exec_keys.insert(key.clone());
+                    }
                 }
                 crate::config::manifest::EnvVar::Unset => {
                     unset_keys.insert(key.clone());
                 }
+            }
+        }
+        // A `_path` entry can also run a command via a template.
+        for path in &env.path_add {
+            if uses_exec(path) {
+                exec_keys.insert(format!("_path:{}", path));
             }
         }
         for file in &env.files {
@@ -325,6 +366,8 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
         commands: manifest_hook_commands(manifest),
         env_keys: env_keys.into_iter().collect(),
         unset_keys: unset_keys.into_iter().collect(),
+        templated_keys: templated_keys.into_iter().collect(),
+        exec_keys: exec_keys.into_iter().collect(),
         dotenv_files,
         path_additions,
     }
@@ -626,6 +669,57 @@ mod tests {
         let mut path_added = base.clone();
         path_added.env.path_add.push("./tools".to_string());
         assert_ne!(manifest_security_hash(&base), manifest_security_hash(&path_added));
+    }
+
+    #[test]
+    fn security_hash_and_summary_track_templated_and_exec_values() {
+        use crate::config::manifest::{EnvConfig, EnvVar};
+        use indexmap::IndexMap;
+
+        let base = Manifest {
+            env: EnvConfig {
+                vars: IndexMap::from([("PLAIN".to_string(), EnvVar::Set("x".to_string()))]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        // Adding a templated var re-prompts (it is evaluated on activation).
+        let mut with_tpl = base.clone();
+        with_tpl
+            .env
+            .vars
+            .insert("ROOT".to_string(), EnvVar::Set("{{ config_root }}".to_string()));
+        assert_ne!(manifest_security_hash(&base), manifest_security_hash(&with_tpl));
+
+        // Editing a templated value re-prompts (unlike a plain value, whose
+        // edits stay out of the hash).
+        let mut tpl_edited = with_tpl.clone();
+        tpl_edited
+            .env
+            .vars
+            .insert("ROOT".to_string(), EnvVar::Set("{{ config_root }}/bin".to_string()));
+        assert_ne!(
+            manifest_security_hash(&with_tpl),
+            manifest_security_hash(&tpl_edited)
+        );
+
+        // Adding an exec() re-prompts distinctly.
+        let mut with_exec = with_tpl.clone();
+        with_exec.env.vars.insert(
+            "SHA".to_string(),
+            EnvVar::Set("{{ exec(command='git rev-parse HEAD') }}".to_string()),
+        );
+        assert_ne!(
+            manifest_security_hash(&with_tpl),
+            manifest_security_hash(&with_exec)
+        );
+
+        let summary = manifest_security_summary(&with_exec);
+        assert!(summary.templated_keys.contains(&"ROOT".to_string()));
+        assert!(summary.templated_keys.contains(&"SHA".to_string()));
+        assert!(summary.exec_keys.contains(&"SHA".to_string()));
+        assert!(!summary.exec_keys.contains(&"ROOT".to_string()));
     }
 
     #[test]
