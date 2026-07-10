@@ -69,17 +69,29 @@ describe('useSpecResolver', () => {
       expect(result.current.resolved?.version).toBe('20.12.2');
     });
     expect(result.current.resolving).toBe(false);
-    expect(mockEnvResolveVersion).toHaveBeenCalledWith('node', '20', undefined);
+    expect(mockEnvResolveVersion).toHaveBeenCalledWith(
+      'node',
+      '20',
+      undefined,
+      undefined,
+      undefined,
+    );
   });
 
-  it('passes the providerId through', async () => {
+  it('passes the providerId and project path through', async () => {
     mockEnvResolveVersion.mockResolvedValue(resolved('20', '20.12.2'));
-    renderHook(() => useSpecResolver('node', '20', 'fnm'));
+    renderHook(() => useSpecResolver('node', '20', 'fnm', 'D:/proj'));
     act(() => {
       jest.advanceTimersByTime(300);
     });
     await waitFor(() => {
-      expect(mockEnvResolveVersion).toHaveBeenCalledWith('node', '20', 'fnm');
+      expect(mockEnvResolveVersion).toHaveBeenCalledWith(
+        'node',
+        '20',
+        'fnm',
+        undefined,
+        'D:/proj',
+      );
     });
   });
 

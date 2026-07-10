@@ -1717,6 +1717,48 @@ pub struct EnvironmentProviderInfo {
     pub description: String,
 }
 
+/// Merge alias tables (`env_type -> alias -> spec`), `overlay` winning per key.
+fn merge_alias_tables(
+    base: &mut std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    overlay: &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+) {
+    for (env, table) in overlay {
+        let entry = base.entry(env.clone()).or_default();
+        for (name, spec) in table {
+            entry.insert(name.clone(), spec.clone());
+        }
+    }
+}
+
+/// Load the merged version-alias table for spec resolution: the global
+/// `cognia.global.toml` `[alias]` table overlaid by the nearest project
+/// `cognia.toml` `[alias]` table (project wins). Missing manifests contribute
+/// nothing.
+pub(crate) async fn load_merged_aliases(
+    project_path: Option<&str>,
+    config: &crate::commands::config::SharedSettings,
+) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
+    use crate::config::manifest::{Manifest, GLOBAL_MANIFEST_FILENAME};
+    let mut merged = std::collections::HashMap::new();
+
+    let state_dir = config.read().await.get_state_dir();
+    let global_path = state_dir.join(GLOBAL_MANIFEST_FILENAME);
+    if global_path.exists() {
+        if let Ok(global) = Manifest::load(&global_path).await {
+            merge_alias_tables(&mut merged, &global.get_effective_aliases());
+        }
+    }
+
+    if let Some(path) = project_path {
+        if let Some(manifest_path) = Manifest::find_manifest(std::path::Path::new(path)) {
+            if let Ok(project) = Manifest::load(&manifest_path).await {
+                merge_alias_tables(&mut merged, &project.get_effective_aliases());
+            }
+        }
+    }
+    merged
+}
+
 /// Resolve a version spec (alias, named LTS, fuzzy prefix, semver constraint,
 /// exact) against the available-version list. Supersedes `env_resolve_alias`.
 #[tauri::command]
@@ -1725,6 +1767,7 @@ pub async fn env_resolve_version(
     spec: String,
     provider_id: Option<String>,
     allow_prerelease: Option<bool>,
+    path: Option<String>,
     registry: State<'_, SharedRegistry>,
     version_cache: State<'_, SharedVersionCache>,
     config: State<'_, crate::commands::config::SharedSettings>,
@@ -1739,9 +1782,13 @@ pub async fn env_resolve_version(
         config.inner(),
     )
     .await?;
+    // Translate a user-defined alias (project over global) before resolving.
+    let aliases = load_merged_aliases(path.as_deref(), config.inner()).await;
+    let resolved_spec =
+        crate::core::version_resolve::apply_alias(&logical_env_type, &spec, &aliases);
     Ok(crate::core::version_resolve::resolve_spec(
         &logical_env_type,
-        &spec,
+        &resolved_spec,
         &versions,
         allow_prerelease.unwrap_or(false),
     ))
@@ -1799,12 +1846,17 @@ async fn compute_outdated_for_env(
     .await
     .unwrap_or_default();
 
+    // A pin may itself be a user-defined alias — resolve it via the project +
+    // global alias tables before computing the outdated report.
+    let aliases = load_merged_aliases(Some(start_path), config).await;
+
     Ok(Some(crate::core::outdated::compute_outdated(
         &logical_env_type,
         &resolved_provider_id,
         detected.as_ref(),
         &installed,
         &available,
+        &aliases,
     )))
 }
 

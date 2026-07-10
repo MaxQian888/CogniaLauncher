@@ -110,6 +110,37 @@ QUOTED_FALSE = "false"
 }
 
 #[test]
+fn test_alias_parses_and_affects_config_hash() {
+    let toml_src = r#"
+[alias.node]
+my-lts = "20"
+prod = "^18"
+"#;
+    let manifest: Manifest = toml::from_str(toml_src).unwrap();
+    assert_eq!(
+        manifest.alias.get("node").unwrap().get("my-lts").unwrap(),
+        "20"
+    );
+    assert_eq!(
+        manifest
+            .get_effective_aliases()
+            .get("node")
+            .unwrap()
+            .get("prod")
+            .unwrap(),
+        "^18"
+    );
+
+    // Aliases participate in the config hash (an alias edit is lockfile drift).
+    assert_ne!(Manifest::default().config_hash(), manifest.config_hash());
+
+    // Round-trips losslessly.
+    let serialized = toml::to_string_pretty(&manifest).unwrap();
+    let reparsed: Manifest = toml::from_str(&serialized).unwrap();
+    assert_eq!(reparsed.alias, manifest.alias);
+}
+
+#[test]
 fn test_get_effective_env_platform_and_profile_layering() {
     let toml_src = r#"
 [env]

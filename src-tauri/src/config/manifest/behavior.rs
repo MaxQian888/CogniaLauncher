@@ -112,6 +112,13 @@ impl Manifest {
         env
     }
 
+    /// User-defined version aliases (`env_type -> alias -> spec`). v1 returns the
+    /// base `[alias]` table verbatim; global-over-project merging is applied at
+    /// the command boundary where both manifests are loaded.
+    pub fn get_effective_aliases(&self) -> HashMap<String, HashMap<String, String>> {
+        self.alias.clone()
+    }
+
     /// Stable hash over the manifest's semantically relevant content:
     /// packages, environments, custom_packages, platform overlays and
     /// profiles — explicitly excluding `[project]`, `meta` and any TOML
@@ -222,12 +229,27 @@ impl Manifest {
             })
             .collect();
 
+        // Aliases change what versions resolve to, so they participate in the
+        // config hash (an alias edit is lockfile drift). Normalize to nested
+        // BTreeMaps for determinism.
+        let aliases: BTreeMap<String, BTreeMap<String, String>> = self
+            .alias
+            .iter()
+            .map(|(env, table)| {
+                (
+                    env.clone(),
+                    table.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+                )
+            })
+            .collect();
+
         let hash_input = serde_json::json!({
             "packages": norm_deps(&self.packages),
             "environments": norm_envs(&self.environments),
             "custom_packages": customs,
             "platforms": platforms,
             "profiles": profiles,
+            "alias": aliases,
         });
 
         let serialized =

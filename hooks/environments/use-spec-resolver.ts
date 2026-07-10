@@ -19,8 +19,13 @@ interface ResolutionEntry {
   resolved: ResolvedVersion | null;
 }
 
-function entryKey(envType: string, spec: string, providerId?: string): string {
-  return `${envType}::${spec}::${providerId ?? ''}`;
+function entryKey(
+  envType: string,
+  spec: string,
+  providerId?: string,
+  projectPath?: string,
+): string {
+  return `${envType}::${spec}::${providerId ?? ''}::${projectPath ?? ''}`;
 }
 
 /**
@@ -35,13 +40,14 @@ export function useSpecResolver(
   envType: string,
   spec: string,
   providerId?: string,
+  projectPath?: string,
 ): SpecResolverState {
   const [entry, setEntry] = useState<ResolutionEntry | null>(null);
   const requestIdRef = useRef(0);
 
   const trimmed = spec.trim();
   const active = trimmed.length > 0 && tauri.isTauri();
-  const key = entryKey(envType, trimmed, providerId);
+  const key = entryKey(envType, trimmed, providerId, projectPath);
 
   useEffect(() => {
     if (!active) return;
@@ -50,8 +56,9 @@ export function useSpecResolver(
     requestIdRef.current = requestId;
 
     const timer = setTimeout(() => {
+      // Pass the project dir so project-scoped `[alias]` entries resolve.
       tauri
-        .envResolveVersion(envType, trimmed, providerId)
+        .envResolveVersion(envType, trimmed, providerId, undefined, projectPath)
         .then((result) => {
           if (requestIdRef.current !== requestId) return;
           setEntry({ key, resolved: result });
@@ -63,7 +70,7 @@ export function useSpecResolver(
     }, RESOLVE_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [active, envType, trimmed, providerId, key]);
+  }, [active, envType, trimmed, providerId, projectPath, key]);
 
   const isCurrent = active && entry?.key === key;
   return {

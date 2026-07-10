@@ -254,6 +254,25 @@ fn is_node_lts_major(version: &str) -> bool {
 /// `versions` is the provider-native available list (any order); results are
 /// chosen by version ordering, not list position. `logical_env_type` only
 /// affects language-specific aliases (node LTS semantics).
+/// Translate a bare user-defined alias to its underlying version spec (one
+/// level). `aliases` is the merged `env_type -> (alias -> spec)` table (project
+/// entries already layered over global). Returns `spec` unchanged when it is not
+/// a known alias for `logical_env_type`, so callers can always `apply_alias`
+/// then `resolve_spec`. Built-in aliases (`latest`, `lts`, …) are handled by
+/// `resolve_spec` itself and are not overridden here.
+pub fn apply_alias(
+    logical_env_type: &str,
+    spec: &str,
+    aliases: &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+) -> String {
+    let trimmed = spec.trim();
+    aliases
+        .get(logical_env_type)
+        .and_then(|table| table.get(trimmed))
+        .cloned()
+        .unwrap_or_else(|| spec.to_string())
+}
+
 pub fn resolve_spec(
     logical_env_type: &str,
     spec: &str,
@@ -495,6 +514,42 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn apply_alias_translates_known_and_passes_through_unknown() {
+        let mut aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
+        aliases.insert(
+            "node".to_string(),
+            HashMap::from([
+                ("my-lts".to_string(), "20".to_string()),
+                ("prod".to_string(), "^18".to_string()),
+            ]),
+        );
+
+        // Known alias -> its spec.
+        assert_eq!(apply_alias("node", "my-lts", &aliases), "20");
+        assert_eq!(apply_alias("node", "prod", &aliases), "^18");
+        // Whitespace around the name is tolerated.
+        assert_eq!(apply_alias("node", "  my-lts  ", &aliases), "20");
+        // Unknown name / unknown env-type / builtin alias pass through unchanged.
+        assert_eq!(apply_alias("node", "18.19.0", &aliases), "18.19.0");
+        assert_eq!(apply_alias("node", "lts", &aliases), "lts");
+        assert_eq!(apply_alias("python", "my-lts", &aliases), "my-lts");
+    }
+
+    #[test]
+    fn apply_alias_then_resolve_spec_yields_concrete_version() {
+        let mut aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
+        aliases.insert(
+            "node".to_string(),
+            HashMap::from([("my-lts".to_string(), "20".to_string())]),
+        );
+        let spec = apply_alias("node", "my-lts", &aliases);
+        let resolved = resolve_spec("node", &spec, &node_versions(), false);
+        // `20` fuzzy-resolves to newest 20.x.
+        assert_eq!(resolved.version.as_deref(), Some("20.12.2"));
+    }
 
     fn version(v: &str) -> VersionInfo {
         VersionInfo {

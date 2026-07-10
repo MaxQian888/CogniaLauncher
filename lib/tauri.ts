@@ -663,12 +663,14 @@ export const envResolveVersion = (
   spec: string,
   providerId?: string,
   allowPrerelease?: boolean,
+  path?: string,
 ) =>
   invoke<ResolvedVersion>("env_resolve_version", {
     envType,
     spec,
     providerId,
     allowPrerelease,
+    path,
   });
 
 // Pin-aware outdated report (mise `outdated` semantics)

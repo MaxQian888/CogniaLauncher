@@ -13,10 +13,11 @@
 //! their own (cached) paths and pass them in.
 
 use super::environment::DetectedEnvironment;
-use super::version_resolve::{cmp_version_strings, resolve_spec};
+use super::version_resolve::{apply_alias, cmp_version_strings, resolve_spec};
 use crate::provider::VersionInfo;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +52,7 @@ pub fn compute_outdated(
     pinned: Option<&DetectedEnvironment>,
     installed_versions: &[String],
     available_versions: &[VersionInfo],
+    aliases: &HashMap<String, HashMap<String, String>>,
 ) -> OutdatedReport {
     let pinned_spec = pinned.map(|d| d.version.clone());
 
@@ -66,13 +68,16 @@ pub fn compute_outdated(
         .collect();
 
     let current_resolved = pinned_spec.as_deref().and_then(|spec| {
-        let resolved = resolve_spec(logical_env_type, spec, &installed_infos, true);
+        // A pin may itself be a user-defined alias (e.g. `.nvmrc` = `my-lts`).
+        let spec = apply_alias(logical_env_type, spec, aliases);
+        let resolved = resolve_spec(logical_env_type, &spec, &installed_infos, true);
         resolved.version
     });
 
     // Resolve the same pin against the available list -> upgrade target.
     let newest_matching = pinned_spec.as_deref().and_then(|spec| {
-        let resolved = resolve_spec(logical_env_type, spec, available_versions, false);
+        let spec = apply_alias(logical_env_type, spec, aliases);
+        let resolved = resolve_spec(logical_env_type, &spec, available_versions, false);
         resolved.version
     });
 
@@ -148,6 +153,10 @@ mod tests {
         ]
     }
 
+    fn no_aliases() -> HashMap<String, HashMap<String, String>> {
+        HashMap::new()
+    }
+
     #[test]
     fn fuzzy_pin_respects_precision_for_upgrade() {
         // Pin "20", installed 20.11.1 -> upgrade target stays in 20.x (20.12.2),
@@ -159,6 +168,7 @@ mod tests {
             Some(&pin),
             &["20.11.1".to_string()],
             &available(),
+            &no_aliases(),
         );
         assert_eq!(report.pinned_spec.as_deref(), Some("20"));
         assert_eq!(report.current_resolved.as_deref(), Some("20.11.1"));
@@ -177,6 +187,7 @@ mod tests {
             Some(&pin),
             &["20.12.2".to_string()],
             &available(),
+            &no_aliases(),
         );
         assert_eq!(report.current_resolved.as_deref(), Some("20.12.2"));
         // Exact spec resolves to itself among available -> not outdated within precision.
@@ -196,6 +207,7 @@ mod tests {
             Some(&pin),
             &["18.19.0".to_string()],
             &available(),
+            &no_aliases(),
         );
         assert_eq!(report.current_resolved.as_deref(), Some("18.19.0"));
         assert_eq!(report.newest_matching.as_deref(), Some("18.19.0"));
@@ -207,7 +219,7 @@ mod tests {
     fn missing_install_counts_as_outdated() {
         // Pin "20" but nothing installed -> upgrade needed.
         let pin = detected("20", ".nvmrc", "local");
-        let report = compute_outdated("node", "fnm", Some(&pin), &[], &available());
+        let report = compute_outdated("node", "fnm", Some(&pin), &[], &available(), &no_aliases());
         assert_eq!(report.current_resolved, None);
         assert_eq!(report.newest_matching.as_deref(), Some("20.12.2"));
         assert!(report.is_outdated_matching);
@@ -216,7 +228,8 @@ mod tests {
 
     #[test]
     fn no_pin_reports_only_absolute_latest() {
-        let report = compute_outdated("node", "fnm", None, &["20.11.1".to_string()], &available());
+        let report =
+            compute_outdated("node", "fnm", None, &["20.11.1".to_string()], &available(), &no_aliases());
         assert_eq!(report.pinned_spec, None);
         assert_eq!(report.pin_source, None);
         assert_eq!(report.current_resolved, None);
@@ -238,6 +251,7 @@ mod tests {
             Some(&pin),
             &["20.11.1".to_string()],
             &available(),
+            &no_aliases(),
         );
         assert_eq!(report.pin_source_type.as_deref(), Some("global"));
         assert_eq!(report.pin_source_path, None);
@@ -253,6 +267,7 @@ mod tests {
             Some(&pin),
             &["20.12.2".to_string()],
             &available(),
+            &no_aliases(),
         );
         // lts among available -> newest even major = 22.2.0
         assert_eq!(report.newest_matching.as_deref(), Some("22.2.0"));
@@ -270,9 +285,32 @@ mod tests {
             Some(&pin),
             &["stable".to_string()],
             &avail,
+            &no_aliases(),
         );
         // "stable" alias resolves among non-semver lists without panicking.
         assert!(report.current_resolved.is_some());
         assert!(!report.is_outdated_matching);
+    }
+
+    #[test]
+    fn user_alias_pin_resolves_via_alias_table() {
+        // A pin of a user-defined alias (`my-lts`) resolves through the table
+        // to `20`, then within the 20.x line.
+        let pin = detected("my-lts", ".nvmrc", "local");
+        let mut aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
+        aliases.insert(
+            "node".to_string(),
+            HashMap::from([("my-lts".to_string(), "20".to_string())]),
+        );
+        let report = compute_outdated(
+            "node",
+            "fnm",
+            Some(&pin),
+            &["20.11.1".to_string()],
+            &available(),
+            &aliases,
+        );
+        assert_eq!(report.current_resolved.as_deref(), Some("20.11.1"));
+        assert_eq!(report.newest_matching.as_deref(), Some("20.12.2"));
     }
 }

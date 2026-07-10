@@ -33,6 +33,13 @@ pub struct Manifest {
     pub platforms: HashMap<String, PlatformOverride>,
     #[serde(default)]
     pub profiles: HashMap<String, ProfileConfig>,
+    /// User-defined version aliases: `env_type -> (alias name -> spec)`, e.g.
+    /// `[alias.node] my-lts = "20"`. Aliases only NAME a version spec — they are
+    /// NOT a code-execution surface, so they are deliberately excluded from the
+    /// manifest security hash. v1 supports base + global scope only (no
+    /// per-platform / per-profile alias tables).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub alias: HashMap<String, HashMap<String, String>>,
     #[serde(default)]
     pub hooks: HooksConfig,
     /// Project environment block: static vars + dotenv files + PATH additions,
