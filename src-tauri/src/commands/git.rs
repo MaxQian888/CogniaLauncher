@@ -354,6 +354,7 @@ pub async fn git_get_log(
     since: Option<String>,
     until: Option<String>,
     file: Option<String>,
+    branch: Option<String>,
 ) -> Result<Vec<GitCommitEntry>, String> {
     get_provider()
         .get_log(
@@ -364,6 +365,7 @@ pub async fn git_get_log(
             since.as_deref(),
             until.as_deref(),
             file.as_deref(),
+            branch.as_deref(),
         )
         .await
         .map_err(map_git_err)

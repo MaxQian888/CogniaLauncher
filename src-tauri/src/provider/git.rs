@@ -2045,6 +2045,7 @@ impl GitProvider {
         since: Option<&str>,
         until: Option<&str>,
         file: Option<&str>,
+        branch: Option<&str>,
     ) -> CogniaResult<Vec<GitCommitEntry>> {
         let format_str = format!(
             "%H{}%P{}%an{}%ae{}%aI{}%s",
@@ -2073,6 +2074,12 @@ impl GitProvider {
         if let Some(u) = until {
             until_arg = format!("--until={}", u);
             args.push(&until_arg);
+        }
+        // Restrict the log to a branch/revision (positional rev, before any `--`).
+        let branch_arg;
+        if let Some(b) = branch.filter(|b| !b.trim().is_empty()) {
+            branch_arg = b.to_string();
+            args.push(&branch_arg);
         }
         let normalized_file;
         if let Some(f) = file {
