@@ -1,5 +1,8 @@
 use crate::config::Settings;
+use crate::core::profiles::ProfileManager;
 use crate::download::{DownloadManager, DownloadState, DownloadTask};
+use crate::plugin::signature::{self, SignatureDescriptor, SignatureEnforcementMode};
+use crate::plugin::trust::{PublisherTrustRegistry, SignatureStatus};
 use crate::error::{CogniaError, CogniaResult};
 use crate::plugin::contract::evaluate_manifest_compatibility;
 use crate::plugin::extension_points::get_tool_plugin_point;
@@ -197,6 +200,11 @@ struct PluginUpdateResponse {
     pub version: String,
     pub download_url: String,
     pub changelog: Option<String>,
+    /// Optional SHA-256 checksum of the update artifact. When present, the
+    /// self-update install path verifies the downloaded artifact against it
+    /// (parity with marketplace installs).
+    #[serde(default)]
+    pub checksum_sha256: Option<String>,
 }
 
 /// Information about an available plugin update
@@ -208,6 +216,10 @@ pub struct PluginUpdateInfo {
     pub latest_version: String,
     pub download_url: String,
     pub changelog: Option<String>,
+    /// Expected SHA-256 of the update artifact, propagated from the update
+    /// server response when provided. Internal-only (not surfaced to the UI).
+    #[serde(skip)]
+    pub checksum_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -223,6 +235,7 @@ pub struct PluginDeps {
     pub registry: Arc<RwLock<ProviderRegistry>>,
     pub settings: Arc<RwLock<Settings>>,
     pub download_manager: Option<Arc<RwLock<DownloadManager>>>,
+    pub profile_manager: Option<Arc<RwLock<ProfileManager>>>,
     pub app_handle: Option<tauri::AppHandle>,
 }
 
@@ -321,6 +334,11 @@ pub struct PluginManager {
     builtin_catalog_ids: HashSet<String>,
     builtin_source_override: Option<PathBuf>,
     download_manager: Option<Arc<RwLock<DownloadManager>>>,
+    publisher_trust: PublisherTrustRegistry,
+    signature_mode: SignatureEnforcementMode,
+    signature_status: HashMap<String, SignatureStatus>,
+    /// Plugins already activated this session (idempotency for activation events).
+    activated: HashSet<String>,
 }
 
 impl PluginManager {
@@ -341,6 +359,7 @@ impl PluginManager {
             deps.app_handle,
         );
         host_context.download_manager = deps.download_manager.clone();
+        host_context.profile_manager = deps.profile_manager;
 
         let loader = PluginLoader::new(host_context);
 
@@ -357,6 +376,10 @@ impl PluginManager {
             builtin_catalog_ids: HashSet::new(),
             builtin_source_override: None,
             download_manager: deps.download_manager,
+            publisher_trust: PublisherTrustRegistry::default(),
+            signature_mode: SignatureEnforcementMode::Warn,
+            signature_status: HashMap::new(),
+            activated: HashSet::new(),
         }
     }
 
@@ -365,16 +388,23 @@ impl PluginManager {
         if self.initialized {
             return Ok(());
         }
-        let mode = {
+        let (mode, signature_mode) = {
             let settings = self.settings.read().await;
-            PermissionEnforcementMode::from_config_value(
-                &settings.plugin.permission_enforcement_mode,
+            (
+                PermissionEnforcementMode::from_config_value(
+                    &settings.plugin.permission_enforcement_mode,
+                ),
+                SignatureEnforcementMode::from_config_value(&settings.plugin.signature_enforcement),
             )
         };
         {
             let mut perms = self.permissions.write().await;
             perms.set_mode(mode);
         }
+        // Load the publisher trust registry before built-in sync (which verifies
+        // built-in signatures against the embedded first-party key).
+        self.signature_mode = signature_mode;
+        self.publisher_trust = PublisherTrustRegistry::load().await.unwrap_or_default();
 
         // Ensure plugins directory exists
         if !self.plugins_dir.exists() {
@@ -1044,6 +1074,117 @@ impl PluginManager {
         Ok(())
     }
 
+    /// Evaluate and enforce a plugin's Ed25519 signature at `source_path`. Records
+    /// the resolved status for later display. In `Strict` a non-trusted status
+    /// aborts the install; in `Warn` it logs; in `Off` it is skipped entirely.
+    async fn enforce_plugin_signature(
+        &mut self,
+        source_path: &Path,
+        plugin_id: &str,
+        version: &str,
+    ) -> CogniaResult<()> {
+        if self.signature_mode == SignatureEnforcementMode::Off {
+            return Ok(());
+        }
+        let status = self
+            .evaluate_plugin_signature(source_path, plugin_id, version)
+            .await?;
+        self.signature_status.insert(plugin_id.to_string(), status);
+        if self.signature_mode == SignatureEnforcementMode::Strict && !status.is_trusted() {
+            return Err(CogniaError::Plugin(format!(
+                "signature validation failed for plugin '{}': {} (strict signature enforcement)",
+                plugin_id,
+                serde_json::to_string(&status)
+                    .unwrap_or_default()
+                    .trim_matches('"'),
+            )));
+        }
+        if !status.is_trusted() {
+            log::warn!(
+                "Plugin '{}' installed with signature status {:?} (enforcement: {:?})",
+                plugin_id,
+                status,
+                self.signature_mode
+            );
+        }
+        Ok(())
+    }
+
+    /// Compute the artifact descriptor + read the sidecar signature, then evaluate
+    /// against the publisher trust registry.
+    async fn evaluate_plugin_signature(
+        &self,
+        source_path: &Path,
+        plugin_id: &str,
+        version: &str,
+    ) -> CogniaResult<SignatureStatus> {
+        let wasm_sha256 = Self::sha256_file(&source_path.join("plugin.wasm")).await?;
+        let manifest_bytes = tokio::fs::read(source_path.join("plugin.toml"))
+            .await
+            .map_err(|e| CogniaError::Plugin(format!("Failed to read plugin.toml: {}", e)))?;
+        let manifest_sha256 = signature::sha256_hex(&manifest_bytes);
+        let descriptor = SignatureDescriptor {
+            plugin_id: plugin_id.to_string(),
+            version: version.to_string(),
+            wasm_sha256,
+            manifest_sha256,
+        };
+        let (sig_hex, key_id) = read_plugin_signature_sidecar(source_path).await;
+        Ok(self
+            .publisher_trust
+            .evaluate(&descriptor, sig_hex.as_deref(), key_id.as_deref()))
+    }
+
+    /// Current signature enforcement mode (from settings).
+    pub fn signature_enforcement_mode(&self) -> SignatureEnforcementMode {
+        self.signature_mode
+    }
+
+    /// Signature status for an installed plugin. Uses the in-memory result from
+    /// the last install when available, otherwise re-evaluates the installed
+    /// `plugin.sig.json` sidecar (e.g. after an app restart).
+    pub async fn installed_signature_status(
+        &self,
+        plugin_id: &str,
+    ) -> CogniaResult<SignatureStatus> {
+        if let Some(status) = self.signature_status.get(plugin_id) {
+            return Ok(*status);
+        }
+        let dir = self.plugins_dir.join(plugin_id);
+        let manifest_path = dir.join("plugin.toml");
+        if !manifest_path.exists() {
+            return Ok(SignatureStatus::Unsigned);
+        }
+        let manifest = PluginManifest::from_file(&manifest_path)?;
+        self.evaluate_plugin_signature(&dir, plugin_id, &manifest.plugin.version)
+            .await
+    }
+
+    /// List trusted publishers (always includes the embedded first-party key).
+    pub fn list_trusted_publishers(&self) -> Vec<crate::plugin::trust::TrustedPublisher> {
+        self.publisher_trust.list()
+    }
+
+    /// Trust a publisher key and persist the registry.
+    pub async fn trust_publisher(
+        &mut self,
+        key_id: &str,
+        public_key_hex: &str,
+        label: &str,
+    ) -> CogniaResult<()> {
+        self.publisher_trust.trust(key_id, public_key_hex, label);
+        self.publisher_trust.save().await
+    }
+
+    /// Revoke a publisher key and persist. Returns true if a key was revoked.
+    pub async fn revoke_publisher(&mut self, key_id: &str) -> CogniaResult<bool> {
+        let changed = self.publisher_trust.revoke(key_id);
+        if changed {
+            self.publisher_trust.save().await?;
+        }
+        Ok(changed)
+    }
+
     async fn install_from_dir(
         &mut self,
         source_path: &Path,
@@ -1123,6 +1264,13 @@ impl PluginManager {
                     plugin_id, expected_checksum_sha256, source_checksum
                 )));
             }
+        }
+
+        // Verify the Ed25519 signature (third-party installs only; built-ins are
+        // bundled + checksum-verified). Layered on top of the SHA-256 checksum.
+        if !matches!(source, PluginSource::BuiltIn) {
+            self.enforce_plugin_signature(source_path, &plugin_id, &manifest.plugin.version)
+                .await?;
         }
 
         // Copy plugin to plugins directory
@@ -1895,6 +2043,10 @@ impl PluginManager {
     pub async fn dispatch_event(&mut self, event_name: &str, payload: &serde_json::Value) {
         self.dispatch_event_with_meta(event_name, payload, None, None)
             .await;
+        // Wake up plugins that declared `onEvent:<name>` as an activation event
+        // (distinct from `listen_events`, which is the callback subscription).
+        self.activate_for_trigger(&format!("onEvent:{}", event_name))
+            .await;
     }
 
     fn matches_log_listener_filter(filter: &str, source_type: &str) -> bool {
@@ -1956,6 +2108,51 @@ impl PluginManager {
                 listeners.len()
             );
         }
+    }
+
+    /// Eagerly activate every enabled plugin whose `activation_events` contains
+    /// `trigger` exactly or `*`. Loads the WASM and calls the optional
+    /// `cognia_on_activate` export. Idempotent per plugin (tracked in `activated`).
+    /// Returns the number of plugins newly activated.
+    pub async fn activate_for_trigger(&mut self, trigger: &str) -> usize {
+        let candidates: Vec<(String, PathBuf)> = {
+            let reg = self.registry.read().await;
+            reg.iter()
+                .filter(|(id, p)| {
+                    p.enabled
+                        && !self.activated.contains(id.as_str())
+                        && p.manifest
+                            .plugin
+                            .activation_events
+                            .iter()
+                            .any(|e| e == trigger || e == "*")
+                })
+                .map(|(id, p)| (id.clone(), p.wasm_path.clone()))
+                .collect()
+        };
+
+        let mut count = 0usize;
+        for (plugin_id, wasm_path) in &candidates {
+            if !self.loader.is_loaded(plugin_id) {
+                if let Err(e) = self.loader.load(plugin_id, wasm_path) {
+                    log::warn!(
+                        "[plugin-runtime][plugin:{}][operation:activate][stage:load] failed to load for trigger '{}': {}",
+                        plugin_id,
+                        trigger,
+                        e
+                    );
+                    continue;
+                }
+            }
+            // `cognia_on_activate` is an optional lifecycle export; absence is fine.
+            let _ = self
+                .loader
+                .call_if_exists(plugin_id, "cognia_on_activate", "{}")
+                .await;
+            self.activated.insert(plugin_id.clone());
+            count += 1;
+        }
+        count
     }
 
     async fn dispatch_event_with_meta(
@@ -2356,6 +2553,14 @@ impl PluginManager {
         reg.list_all_tools()
     }
 
+    /// Resolve all command-palette contributions across enabled plugins.
+    pub async fn list_all_contributions(
+        &self,
+    ) -> Vec<crate::plugin::registry::PluginCommandContributionInfo> {
+        let reg = self.registry.read().await;
+        reg.list_all_contributions()
+    }
+
     /// Get plugin manifest by ID
     pub async fn get_plugin_manifest(&self, plugin_id: &str) -> Option<PluginManifest> {
         let reg = self.registry.read().await;
@@ -2479,9 +2684,21 @@ impl PluginManager {
             .await
             .map_err(|e| CogniaError::Plugin(format!("Invalid update response: {}", e)))?;
 
-        // Compare versions using proper semver parsing
-        let current: Version = current_version.parse().unwrap_or(Version::new(0, 0, 0));
-        let latest: Version = info.version.parse().unwrap_or(Version::new(0, 0, 0));
+        // Compare versions using proper semver parsing. Reject malformed versions
+        // instead of silently treating them as 0.0.0 — that hides update-check bugs
+        // and can flip a malformed server response into a spurious "update available".
+        let current: Version = current_version.parse().map_err(|e| {
+            CogniaError::Plugin(format!(
+                "Invalid installed version '{}' for plugin {}: {}",
+                current_version, plugin_id, e
+            ))
+        })?;
+        let latest: Version = info.version.parse().map_err(|e| {
+            CogniaError::Plugin(format!(
+                "Invalid version '{}' from update server for plugin {}: {}",
+                info.version, plugin_id, e
+            ))
+        })?;
         if latest > current {
             Ok(Some(PluginUpdateInfo {
                 plugin_id: plugin_id.to_string(),
@@ -2489,6 +2706,7 @@ impl PluginManager {
                 latest_version: info.version,
                 download_url: info.download_url,
                 changelog: info.changelog,
+                checksum_sha256: info.checksum_sha256,
             }))
         } else {
             Ok(None)
@@ -2522,7 +2740,13 @@ impl PluginManager {
                     store_id: update_info.plugin_id.clone(),
                     plugin_dir: String::new(),
                     artifact: "plugin.wasm".to_string(),
-                    checksum_sha256: String::new(),
+                    // Verify the downloaded artifact against the checksum the update
+                    // server advertised (when any); empty string keeps the prior
+                    // best-effort behavior for servers that omit it.
+                    checksum_sha256: update_info
+                        .checksum_sha256
+                        .clone()
+                        .unwrap_or_default(),
                     download_url: Some(update_info.download_url.clone()),
                     mirror_urls: Vec::new(),
                     size_bytes: None,
@@ -2717,9 +2941,31 @@ mod tests {
             registry: Arc::new(RwLock::new(ProviderRegistry::new())),
             settings: Arc::new(RwLock::new(Settings::default())),
             download_manager: None,
+            profile_manager: None,
             app_handle: None,
         };
         PluginManager::new(temp_root, deps)
+    }
+
+    #[test]
+    fn test_profile_manager_wired_into_host_context() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile_manager = crate::core::profiles::create_shared_profile_manager(
+            temp.path().to_path_buf(),
+            Arc::new(RwLock::new(ProviderRegistry::new())),
+        );
+        let deps = PluginDeps {
+            registry: Arc::new(RwLock::new(ProviderRegistry::new())),
+            settings: Arc::new(RwLock::new(Settings::default())),
+            download_manager: None,
+            profile_manager: Some(profile_manager),
+            app_handle: None,
+        };
+        let manager = PluginManager::new(temp.path(), deps);
+        assert!(
+            manager.loader.host_context_has_profile_manager(),
+            "profile manager must reach the host context so cognia_profile_* host fns can serve"
+        );
     }
 
     fn make_listener_manifest(plugin_id: &str, events: Vec<&str>) -> PluginManifest {
@@ -2740,10 +2986,13 @@ mod tests {
                 update_url: None,
                 listen_events: events.into_iter().map(|e| e.to_string()).collect(),
                 listen_logs: vec![],
+                activation_events: vec![],
+                enabled_api_proposals: vec![],
             },
             tools: vec![],
             permissions: PluginPermissions::default(),
             locales: HashMap::new(),
+            contributes: Default::default(),
             ui: None,
             dependencies: PluginDependencies::default(),
             settings: vec![],
@@ -3367,6 +3616,29 @@ fn ensure_dir_exists(path: &Path, label: &str) -> CogniaResult<()> {
     Ok(())
 }
 
+/// Read `plugin.sig.json` from a plugin directory. Returns
+/// `(signatureHex, publisherKeyId)`; both `None` when the sidecar is absent or
+/// malformed (treated as an unsigned plugin).
+async fn read_plugin_signature_sidecar(dir: &Path) -> (Option<String>, Option<String>) {
+    let path = dir.join("plugin.sig.json");
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return (None, None);
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        log::warn!("Malformed plugin.sig.json at {:?}; treating as unsigned", path);
+        return (None, None);
+    };
+    let signature_hex = value
+        .get("signatureHex")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let publisher_key_id = value
+        .get("publisherKeyId")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    (signature_hex, publisher_key_id)
+}
+
 async fn copy_plugin_runtime_files(
     source_root: &Path,
     dest_root: &Path,
@@ -3374,6 +3646,12 @@ async fn copy_plugin_runtime_files(
 ) -> CogniaResult<()> {
     copy_required_relative_file(source_root, dest_root, Path::new("plugin.toml")).await?;
     copy_required_relative_file(source_root, dest_root, Path::new("plugin.wasm")).await?;
+
+    // Optional Ed25519 signature sidecar — preserved so signature status can be
+    // re-evaluated/displayed after install.
+    if source_root.join("plugin.sig.json").is_file() {
+        copy_required_relative_file(source_root, dest_root, Path::new("plugin.sig.json")).await?;
+    }
 
     let locales_src = source_root.join("locales");
     if locales_src.is_dir() {

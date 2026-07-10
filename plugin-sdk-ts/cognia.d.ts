@@ -170,5 +170,8 @@ declare module "extism:host" {
     cognia_launch_get_env_info(ptr: I64): I64;
     cognia_launch_which_program(ptr: I64): I64;
     cognia_launch_activate(ptr: I64): I64;
+
+    // --- Proposed (experimental) ---
+    cognia_experimental_ping(ptr: I64): I64;
   }
 }

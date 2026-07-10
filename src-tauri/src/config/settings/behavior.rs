@@ -870,6 +870,9 @@ impl Settings {
             ["plugin", "permission_enforcement_mode"] => {
                 Some(self.plugin.permission_enforcement_mode.clone())
             }
+            ["plugin", "signature_enforcement"] => {
+                Some(self.plugin.signature_enforcement.clone())
+            }
             ["startup", "scan_environments"] => Some(self.startup.scan_environments.to_string()),
             ["startup", "scan_packages"] => Some(self.startup.scan_packages.to_string()),
             ["startup", "max_concurrent_scans"] => {
@@ -1413,6 +1416,15 @@ impl Settings {
                     ));
                 }
                 self.plugin.permission_enforcement_mode = mode;
+            }
+            ["plugin", "signature_enforcement"] => {
+                let mode = value.trim().to_ascii_lowercase();
+                if mode != "off" && mode != "warn" && mode != "strict" {
+                    return Err(CogniaError::Config(
+                        "Invalid value for signature_enforcement (expected off|warn|strict)".into(),
+                    ));
+                }
+                self.plugin.signature_enforcement = mode;
             }
             ["startup", "scan_environments"] => {
                 self.startup.scan_environments = value

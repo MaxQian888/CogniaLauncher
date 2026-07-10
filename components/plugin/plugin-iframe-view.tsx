@@ -13,6 +13,17 @@ import { writeClipboard, readClipboard } from '@/lib/clipboard';
 import { AlertCircle, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import type { PluginUiEntry } from '@/types/plugin';
+import type {
+  CogniaRpcRequest,
+  CogniaUiResult,
+  CogniaUiResultStatus,
+} from '@/types/plugin-bridge';
+import {
+  bytesToDataUrl,
+  guessMimeType,
+  inlinePluginAssets,
+  normalizeAssetPath,
+} from '@/lib/plugin/iframe-assets';
 
 // ============================================================================
 // Bridge script injected into the iframe srcdoc
@@ -136,109 +147,6 @@ const BRIDGE_SCRIPT = `
 
 const CSP_META = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' data: blob:; style-src \'unsafe-inline\' data: blob:; img-src data: blob:; font-src data: blob:;">';
 
-export function isRelativeAssetPath(value: string): boolean {
-  return !(
-    value.startsWith('http://') ||
-    value.startsWith('https://') ||
-    value.startsWith('data:') ||
-    value.startsWith('blob:') ||
-    value.startsWith('mailto:') ||
-    value.startsWith('javascript:') ||
-    value.startsWith('#') ||
-    value.startsWith('/')
-  );
-}
-
-export function normalizeAssetPath(value: string): string {
-  let clean = value.split('#')[0]?.split('?')[0]?.trim() ?? '';
-  if (clean.startsWith('./')) {
-    clean = clean.slice(2);
-  }
-  return clean;
-}
-
-export function guessMimeType(path: string): string {
-  const ext = path.split('.').pop()?.toLowerCase() ?? '';
-  switch (ext) {
-    case 'js': return 'text/javascript';
-    case 'css': return 'text/css';
-    case 'json': return 'application/json';
-    case 'svg': return 'image/svg+xml';
-    case 'png': return 'image/png';
-    case 'jpg':
-    case 'jpeg': return 'image/jpeg';
-    case 'gif': return 'image/gif';
-    case 'webp': return 'image/webp';
-    case 'woff': return 'font/woff';
-    case 'woff2': return 'font/woff2';
-    case 'ttf': return 'font/ttf';
-    case 'ico': return 'image/x-icon';
-    case 'html': return 'text/html';
-    default: return 'application/octet-stream';
-  }
-}
-
-export function bytesToDataUrl(bytes: number[], mimeType: string): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.slice(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return `data:${mimeType};base64,${btoa(binary)}`;
-}
-
-export async function inlinePluginAssets(
-  html: string,
-  pluginId: string,
-  getUiAsset: (pluginId: string, assetPath: string) => Promise<number[] | null>,
-): Promise<string> {
-  if (typeof DOMParser === 'undefined') {
-    return html;
-  }
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-  const selectors: Array<{ selector: string; attribute: 'src' | 'href' }> = [
-    { selector: 'script[src]', attribute: 'src' },
-    { selector: 'link[href]', attribute: 'href' },
-    { selector: 'img[src]', attribute: 'src' },
-    { selector: 'source[src]', attribute: 'src' },
-    { selector: 'video[src]', attribute: 'src' },
-    { selector: 'audio[src]', attribute: 'src' },
-  ];
-  const cache = new Map<string, string>();
-
-  for (const { selector, attribute } of selectors) {
-    const nodes = Array.from(doc.querySelectorAll(selector));
-    for (const node of nodes) {
-      const raw = node.getAttribute(attribute);
-      if (!raw || !isRelativeAssetPath(raw)) {
-        continue;
-      }
-      const normalizedPath = normalizeAssetPath(raw);
-      if (!normalizedPath) {
-        continue;
-      }
-
-      if (!cache.has(raw)) {
-        const bytes = await getUiAsset(pluginId, normalizedPath);
-        if (!bytes || bytes.length === 0) {
-          continue;
-        }
-        cache.set(raw, bytesToDataUrl(bytes, guessMimeType(normalizedPath)));
-      }
-
-      const dataUrl = cache.get(raw);
-      if (dataUrl) {
-        node.setAttribute(attribute, dataUrl);
-      }
-    }
-  }
-
-  return doc.documentElement ? `<!DOCTYPE html>\n${doc.documentElement.outerHTML}` : html;
-}
-
 // ============================================================================
 // Component
 // ============================================================================
@@ -248,6 +156,10 @@ interface PluginIframeViewProps {
   toolEntry: string;
   className?: string;
   onStateChange?: (state: 'loading' | 'success' | 'error', message?: string) => void;
+  /** Invoked when the plugin calls `window.cognia.ui.close()`. */
+  onClose?: () => void;
+  /** Invoked when the plugin calls `window.cognia.ui.setTitle(title)`. */
+  onTitleChange?: (title: string) => void;
 }
 
 export function PluginIframeView({
@@ -255,6 +167,8 @@ export function PluginIframeView({
   toolEntry,
   className,
   onStateChange,
+  onClose,
+  onTitleChange,
 }: PluginIframeViewProps) {
   const { t } = useLocale();
   const router = useRouter();
@@ -263,6 +177,7 @@ export function PluginIframeView({
   const [entry, setEntry] = useState<PluginUiEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [title, setTitle] = useState<string | null>(null);
 
   // Load the iframe entry HTML
   useEffect(() => {
@@ -289,7 +204,7 @@ export function PluginIframeView({
   // Handle postMessage from iframe
   const handleMessage = useCallback(
     async (event: MessageEvent) => {
-      const msg = event.data;
+      const msg = event.data as CogniaRpcRequest | undefined;
       if (!msg || msg.type !== 'cognia-rpc' || !msg.id || !msg.method) return;
 
       const iframe = iframeRef.current;
@@ -302,27 +217,33 @@ export function PluginIframeView({
         );
       };
 
+      const params: Record<string, unknown> = msg.params ?? {};
+      const strParam = (key: string, fallback = ''): string => {
+        const value = params[key];
+        return typeof value === 'string' ? value : fallback;
+      };
+
       const permissions = entry?.permissions ?? [];
       const hasPermission = (permission: string) => permissions.includes(permission);
       const makeUiResult = (
         effect: string,
-        status: 'ok' | 'cancelled' | 'denied' | 'unavailable' | 'error',
+        status: CogniaUiResultStatus,
         data?: Record<string, unknown>,
         message?: string,
-      ) => ({ effect, status, ...(message ? { message } : {}), ...(data ? { data } : {}) });
+      ): CogniaUiResult => ({ effect, status, ...(message ? { message } : {}), ...(data ? { data } : {}) });
 
       try {
         switch (msg.method) {
-          // Logging 鈥?always allowed
+          // Logging — always allowed
           case 'log.info':
           case 'log.warn':
           case 'log.error':
           case 'log.debug':
-            console.log(`[plugin:${pluginId}] ${msg.method}:`, msg.params?.message);
+            console.log(`[plugin:${pluginId}] ${msg.method}:`, params.message);
             respond({ ok: true });
             break;
 
-          // i18n 鈥?always allowed
+          // i18n — always allowed
           case 'i18n.getLocale': {
             respond({ locale: document.documentElement.lang || 'en' });
             break;
@@ -330,20 +251,29 @@ export function PluginIframeView({
           case 'i18n.translate': {
             const locales = await getLocales(pluginId);
             const locale = document.documentElement.lang || 'en';
-            const text = translatePluginKey(locales, locale, msg.params?.key, msg.params?.params);
+            const translateParams =
+              params.params && typeof params.params === 'object'
+                ? (params.params as Record<string, string>)
+                : undefined;
+            const text = translatePluginKey(locales, locale, strParam('key'), translateParams);
             respond({ text });
             break;
           }
 
-          // UI controls 鈥?always allowed
+          // UI controls — always allowed
           case 'ui.close':
-            respond({ ok: true });
+            onClose?.();
+            respond(makeUiResult('close', 'ok'));
             break;
-          case 'ui.setTitle':
-            respond({ ok: true });
+          case 'ui.setTitle': {
+            const nextTitle = strParam('title');
+            setTitle(nextTitle || null);
+            onTitleChange?.(nextTitle);
+            respond(makeUiResult('set-title', 'ok'));
             break;
+          }
           case 'ui.showToast':
-            toast(msg.params?.message ?? '');
+            toast(strParam('message'));
             respond({ ok: true });
             break;
           case 'ui.getContext': {
@@ -362,8 +292,8 @@ export function PluginIframeView({
               respond(makeUiResult('toast', 'denied', undefined, 'ui_feedback permission not granted'));
               break;
             }
-            const level = typeof msg.params?.level === 'string' ? msg.params.level : 'info';
-            const message = msg.params?.message ?? '';
+            const level = strParam('level', 'info');
+            const message = strParam('message');
             if (level === 'success') {
               toast.success(message);
             } else if (level === 'warning') {
@@ -381,7 +311,7 @@ export function PluginIframeView({
               respond(makeUiResult('navigate', 'denied', undefined, 'ui_navigation permission not granted'));
               break;
             }
-            const path = typeof msg.params?.path === 'string' ? msg.params.path : '';
+            const path = strParam('path');
             if (!isInternalNavigationPath(path)) {
               respond(makeUiResult('navigate', 'error', undefined, "internal navigation paths must start with '/'."));
               break;
@@ -400,7 +330,7 @@ export function PluginIframeView({
               respond(makeUiResult('confirm', 'unavailable', undefined, 'dialog host is unavailable'));
               break;
             }
-            const confirmed = await dialogModule.confirm(msg.params?.message ?? '', msg.params?.title);
+            const confirmed = await dialogModule.confirm(strParam('message'), strParam('title') || undefined);
             respond(makeUiResult('confirm', confirmed ? 'ok' : 'cancelled', { confirmed }));
             break;
           }
@@ -415,10 +345,10 @@ export function PluginIframeView({
               break;
             }
             const selected = await dialogModule.open({
-              title: msg.params?.title,
-              defaultPath: msg.params?.defaultPath,
-              multiple: Boolean(msg.params?.multiple),
-              filters: Array.isArray(msg.params?.filters) ? msg.params.filters : undefined,
+              title: strParam('title') || undefined,
+              defaultPath: strParam('defaultPath') || undefined,
+              multiple: Boolean(params.multiple),
+              filters: Array.isArray(params.filters) ? params.filters : undefined,
             });
             if (!selected || (Array.isArray(selected) && selected.length === 0)) {
               respond(makeUiResult('pick-file', 'cancelled'));
@@ -439,8 +369,8 @@ export function PluginIframeView({
               break;
             }
             const selected = await dialogModule.open({
-              title: msg.params?.title,
-              defaultPath: msg.params?.defaultPath,
+              title: strParam('title') || undefined,
+              defaultPath: strParam('defaultPath') || undefined,
               directory: true,
               multiple: false,
             });
@@ -462,9 +392,9 @@ export function PluginIframeView({
               break;
             }
             const selected = await dialogModule.save({
-              title: msg.params?.title,
-              defaultPath: msg.params?.defaultPath,
-              filters: Array.isArray(msg.params?.filters) ? msg.params.filters : undefined,
+              title: strParam('title') || undefined,
+              defaultPath: strParam('defaultPath') || undefined,
+              filters: Array.isArray(params.filters) ? params.filters : undefined,
             });
             if (!selected) {
               respond(makeUiResult('save-file', 'cancelled'));
@@ -479,7 +409,7 @@ export function PluginIframeView({
               break;
             }
             const openerModule = await import('@tauri-apps/plugin-opener').catch(() => null);
-            const url = typeof msg.params?.url === 'string' ? msg.params.url : '';
+            const url = strParam('url');
             if (!openerModule?.openUrl || !url) {
               respond(makeUiResult('open-external', 'unavailable', undefined, 'external opener is unavailable'));
               break;
@@ -494,7 +424,7 @@ export function PluginIframeView({
               break;
             }
             const openerModule = await import('@tauri-apps/plugin-opener').catch(() => null);
-            const path = typeof msg.params?.path === 'string' ? msg.params.path : '';
+            const path = strParam('path');
             if (!openerModule?.revealItemInDir || !path) {
               respond(makeUiResult('reveal-path', 'unavailable', undefined, 'path reveal is unavailable'));
               break;
@@ -504,7 +434,7 @@ export function PluginIframeView({
             break;
           }
 
-          // Clipboard 鈥?permission-gated
+          // Clipboard — permission-gated
           case 'clipboard.read':
             if (!permissions.includes('clipboard')) {
               respond(undefined, 'clipboard permission not granted');
@@ -517,13 +447,13 @@ export function PluginIframeView({
             if (!permissions.includes('clipboard')) {
               respond(undefined, 'clipboard permission not granted');
             } else {
-              await writeClipboard(msg.params?.text ?? '');
+              await writeClipboard(strParam('text'));
               respond({ ok: true });
             }
             break;
 
           case 'asset.read': {
-            const path = normalizeAssetPath(msg.params?.path ?? '');
+            const path = normalizeAssetPath(strParam('path'));
             if (!path) {
               respond(undefined, 'asset path is required');
               break;
@@ -543,12 +473,12 @@ export function PluginIframeView({
 
           // Call back into WASM
           case 'callTool': {
-            const result = await callTool(pluginId, msg.params?.entry ?? toolEntry, msg.params?.input ?? '');
+            const result = await callTool(pluginId, strParam('entry') || toolEntry, strParam('input'));
             respond({ result });
             break;
           }
 
-          // Theme info 鈥?always allowed
+          // Theme info — always allowed
           case 'theme.current': {
             const isDark = document.documentElement.classList.contains('dark');
             respond({ mode: isDark ? 'dark' : 'light' });
@@ -562,7 +492,7 @@ export function PluginIframeView({
         respond(undefined, (e as Error).message ?? String(e));
       }
     },
-    [pluginId, toolEntry, entry, callTool, getLocales, translatePluginKey, getUiAsset, router],
+    [pluginId, toolEntry, entry, callTool, getLocales, translatePluginKey, getUiAsset, router, onClose, onTitleChange],
   );
 
   useEffect(() => {
@@ -615,14 +545,24 @@ export function PluginIframeView({
           <Shield className="h-2.5 w-2.5" />
           {t('toolbox.plugin.iframeSandboxed')}
         </Badge>
+        {title ? (
+          <span className="truncate text-sm font-medium text-foreground">{title}</span>
+        ) : null}
       </div>
       <iframe
         ref={iframeRef}
         srcDoc={srcdoc}
         sandbox="allow-scripts"
-        className="w-full rounded-md border bg-background"
-        style={{ minHeight: 400, height: '60vh' }}
-        title={`Plugin: ${pluginId}`}
+        className="rounded-md border bg-background"
+        style={{
+          width: '100%',
+          maxWidth: entry.width > 0 ? `${entry.width}px` : undefined,
+          height: entry.height > 0 ? `${entry.height}px` : '60vh',
+          minHeight: 400,
+          resize: entry.resizable ? 'vertical' : 'none',
+          overflow: 'hidden',
+        }}
+        title={title ?? `Plugin: ${pluginId}`}
       />
     </div>
   );

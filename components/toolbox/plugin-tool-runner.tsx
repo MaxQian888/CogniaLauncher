@@ -15,7 +15,7 @@ import { useToolProgress } from '@/hooks/toolbox/use-tool-progress';
 import { useToolboxStore } from '@/lib/stores/toolbox';
 import { ToolRuntimeState } from '@/components/toolbox/tool-runtime-state';
 import { Play, AlertCircle, Loader2 } from 'lucide-react';
-import { isTauri } from '@/lib/tauri';
+import { isTauri, pluginActivateForEvent } from '@/lib/tauri';
 import type { PluginToolInfo } from '@/types/plugin';
 import type { ToolExecutionError } from '@/types/toolbox';
 import type { UiBlock, PluginUiResponse, PluginUiAction } from '@/types/plugin-ui';
@@ -31,6 +31,13 @@ function toPluginUnifiedToolId(tool: PluginToolInfo): string {
 
 export function PluginToolRunner({ tool, className }: PluginToolRunnerProps) {
   const { t } = useLocale();
+
+  // Fire the plugin's `onCommand:<toolId>` activation trigger when its tool opens.
+  useEffect(() => {
+    if (isTauri()) {
+      void pluginActivateForEvent(`onCommand:${tool.toolId}`);
+    }
+  }, [tool.toolId]);
 
   if (!isTauri()) {
     return (
@@ -556,6 +563,8 @@ function IframeToolRunner({ tool, className }: PluginToolRunnerProps) {
   const setToolLifecycle = useToolboxStore((state) => state.setToolLifecycle);
   const clearToolLifecycle = useToolboxStore((state) => state.clearToolLifecycle);
   const unifiedToolId = toPluginUnifiedToolId(tool);
+  const [closed, setClosed] = useState(false);
+  const [instanceKey, setInstanceKey] = useState(0);
 
   useEffect(() => {
     setToolLifecycle(unifiedToolId, 'prepare');
@@ -580,6 +589,18 @@ function IframeToolRunner({ tool, className }: PluginToolRunnerProps) {
     [setToolLifecycle, unifiedToolId],
   );
 
+  // Plugin called window.cognia.ui.close() — dismiss the embedded view and
+  // offer a reopen affordance (remounts a fresh iframe instance).
+  const handleClose = useCallback(() => {
+    setClosed(true);
+    setToolLifecycle(unifiedToolId, 'idle');
+  }, [setToolLifecycle, unifiedToolId]);
+
+  const handleReopen = useCallback(() => {
+    setClosed(false);
+    setInstanceKey((key) => key + 1);
+  }, []);
+
   return (
     <div className={className}>
       <div className="space-y-4">
@@ -597,11 +618,25 @@ function IframeToolRunner({ tool, className }: PluginToolRunnerProps) {
           </Badge>
         </div>
 
-        <PluginIframeView
-          pluginId={tool.pluginId}
-          toolEntry={tool.entry}
-          onStateChange={handleIframeStateChange}
-        />
+        {closed ? (
+          <ToolRuntimeState
+            title={t('toolbox.plugin.iframeClosedTitle')}
+            description={t('toolbox.plugin.iframeClosedDescription')}
+            actions={
+              <Button type="button" size="sm" onClick={handleReopen}>
+                {t('toolbox.plugin.iframeReopen')}
+              </Button>
+            }
+          />
+        ) : (
+          <PluginIframeView
+            key={instanceKey}
+            pluginId={tool.pluginId}
+            toolEntry={tool.entry}
+            onStateChange={handleIframeStateChange}
+            onClose={handleClose}
+          />
+        )}
       </div>
     </div>
   );

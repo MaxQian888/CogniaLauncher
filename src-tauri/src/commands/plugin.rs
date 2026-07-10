@@ -254,6 +254,16 @@ pub async fn plugin_list_all_tools(
     Ok(mgr.list_all_tools().await)
 }
 
+/// List all command-palette contributions across enabled plugins
+#[tauri::command]
+pub async fn plugin_list_contributions(
+    manager: State<'_, SharedPluginManager>,
+) -> Result<Vec<crate::plugin::registry::PluginCommandContributionInfo>, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mgr = manager.read().await;
+    Ok(mgr.list_all_contributions().await)
+}
+
 /// Get tools for a specific plugin
 #[tauri::command]
 pub async fn plugin_get_tools(
@@ -543,6 +553,68 @@ pub async fn plugin_revoke_permission(
         .map_err(|e| e.to_string())
 }
 
+/// Get the plugin signature enforcement mode ("off" | "warn" | "strict")
+#[tauri::command]
+pub async fn plugin_get_signature_enforcement_mode(
+    manager: State<'_, SharedPluginManager>,
+) -> Result<String, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mgr = manager.read().await;
+    Ok(mgr
+        .signature_enforcement_mode()
+        .as_config_value()
+        .to_string())
+}
+
+/// Get the signature status for an installed plugin
+#[tauri::command]
+pub async fn plugin_get_signature_status(
+    plugin_id: String,
+    manager: State<'_, SharedPluginManager>,
+) -> Result<crate::plugin::trust::SignatureStatus, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mgr = manager.read().await;
+    mgr.installed_signature_status(&plugin_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// List trusted plugin publishers (always includes the first-party key)
+#[tauri::command]
+pub async fn plugin_list_trusted_publishers(
+    manager: State<'_, SharedPluginManager>,
+) -> Result<Vec<crate::plugin::trust::TrustedPublisher>, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mgr = manager.read().await;
+    Ok(mgr.list_trusted_publishers())
+}
+
+/// Trust a plugin publisher key
+#[tauri::command]
+pub async fn plugin_trust_publisher(
+    key_id: String,
+    public_key_hex: String,
+    label: String,
+    manager: State<'_, SharedPluginManager>,
+) -> Result<(), String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mut mgr = manager.write().await;
+    mgr.trust_publisher(&key_id, &public_key_hex, &label)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Revoke a plugin publisher key. Returns true if a key was revoked.
+#[tauri::command]
+pub async fn plugin_revoke_publisher(
+    key_id: String,
+    manager: State<'_, SharedPluginManager>,
+) -> Result<bool, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mut mgr = manager.write().await;
+    mgr.revoke_publisher(&key_id).await.map_err(|e| e.to_string())
+}
+
 /// Get plugin data directory path
 #[tauri::command]
 pub async fn plugin_get_data_dir(
@@ -640,6 +712,12 @@ pub struct PluginUiEntry {
     pub html: String,
     pub plugin_id: String,
     pub permissions: Vec<String>,
+    /// Preferred width in pixels (from the plugin manifest `[ui]` config).
+    pub width: u32,
+    /// Preferred height in pixels.
+    pub height: u32,
+    /// Whether the embedded view may be resized by the user.
+    pub resizable: bool,
 }
 
 /// Result of opening scaffold output paths/folders
@@ -694,6 +772,9 @@ pub async fn plugin_get_ui_entry(
         html,
         plugin_id: plugin_id.clone(),
         permissions,
+        width: ui_config.width,
+        height: ui_config.height,
+        resizable: ui_config.resizable,
     })
 }
 
@@ -910,6 +991,19 @@ pub async fn plugin_dispatch_event(
     let mut mgr = manager.write().await;
     mgr.dispatch_event(&event_name, &payload).await;
     Ok(())
+}
+
+/// Activate plugins that declared the given activation event trigger (e.g.
+/// "onStartupFinished", "onView:/toolbox", "onCommand:my-tool"). Returns the
+/// number of plugins newly activated.
+#[tauri::command]
+pub async fn plugin_activate_for_event(
+    trigger: String,
+    manager: State<'_, SharedPluginManager>,
+) -> Result<usize, String> {
+    ensure_plugin_manager_initialized(&manager).await?;
+    let mut mgr = manager.write().await;
+    Ok(mgr.activate_for_trigger(&trigger).await)
 }
 
 fn validate_scaffold_open_path(path: &str) -> Result<PathBuf, String> {

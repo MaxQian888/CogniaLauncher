@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -21,7 +22,7 @@ function printTextReport(result, contractPath) {
   console.log("Cognia plugin SDK host contract check");
   console.log(`Contract: ${contractPath}`);
   console.log(
-    `Counts: contract=${result.stats.contractCount}, runtime=${result.stats.runtimeCount}, declaration=${result.stats.declarationCount}, wrappers=${result.stats.wrapperCount}`,
+    `Counts: contract=${result.stats.contractCount}, runtime=${result.stats.runtimeCount}, declaration=${result.stats.declarationCount}, wrappers=${result.stats.wrapperCount}, schemas=${result.stats.schemaCount}`,
   );
 
   if (result.warnings.length > 0) {
@@ -72,6 +73,15 @@ function main() {
     rustDeclarationFunctions: parseRustDeclarationFunctions(rustDeclarationPath),
     rustWrapperFunctions: parseRustWrapperFunctions(rustSrcDirPath),
   });
+
+  // E4: the contract must track the SDK package version.
+  const pkg = JSON.parse(fs.readFileSync(asAbs(sdkDir, "package.json"), "utf8"));
+  if (contract.sdkVersion && contract.sdkVersion !== pkg.version) {
+    result.errors.push(
+      `Contract sdkVersion '${contract.sdkVersion}' does not match package.json version '${pkg.version}'`,
+    );
+    result.ok = false;
+  }
 
   if (jsonMode) {
     console.log(

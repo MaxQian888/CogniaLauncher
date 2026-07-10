@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { validateSchemaShape } from "./schema-lib.mjs";
 
 const RUNTIME_FN_RE = /Function::new\(\s*"(?<name>cognia_[a-z0-9_]+)"/g;
 const DTS_FN_RE = /^\s*(?<name>cognia_[a-z0-9_]+)\(ptr: I64\): I64;/gm;
@@ -122,6 +123,61 @@ function withPluginPoint(names) {
   return names.map((name) => `${name} [${inferPluginPointId(name)}]`);
 }
 
+/**
+ * Validate the optional per-function `schema.input` / `schema.output` descriptors.
+ * Schemas are incremental: a function without a `schema` is skipped. When present,
+ * the schema must use only the supported draft-07 subset (see schema-lib.mjs).
+ */
+export function validateFunctionSchemas(contractFunctions) {
+  const errors = [];
+  let schemaCount = 0;
+  for (const item of contractFunctions) {
+    if (!item.schema) continue;
+    schemaCount += 1;
+    if (typeof item.schema !== "object" || Array.isArray(item.schema)) {
+      errors.push(`Function '${item.name}' has a non-object schema`);
+      continue;
+    }
+    for (const key of Object.keys(item.schema)) {
+      if (key !== "input" && key !== "output") {
+        errors.push(`Function '${item.name}' schema has unsupported key '${key}' (only input/output allowed)`);
+      }
+    }
+    if (item.schema.input !== undefined) {
+      errors.push(...validateSchemaShape(item.schema.input, `${item.name}.schema.input`));
+    }
+    if (item.schema.output !== undefined) {
+      errors.push(...validateSchemaShape(item.schema.output, `${item.name}.schema.output`));
+    }
+  }
+  return { errors, schemaCount };
+}
+
+const VALID_STABILITY_TIERS = new Set(["stable", "compat", "proposed"]);
+
+/**
+ * Validate the stable/compat/proposed stability tier of each function. A
+ * `proposed` function must name a non-empty `proposal` (VS Code
+ * `enabledApiProposals` style); a plugin opts into that proposal via
+ * `plugin.enabled_api_proposals` before the host lets it call the function.
+ */
+export function validateStabilityTiers(contractFunctions) {
+  const errors = [];
+  for (const item of contractFunctions) {
+    if (item.stability !== undefined && !VALID_STABILITY_TIERS.has(item.stability)) {
+      errors.push(
+        `Function '${item.name}' has invalid stability '${item.stability}' (expected stable|compat|proposed)`,
+      );
+    }
+    if (item.stability === "proposed") {
+      if (!item.proposal || typeof item.proposal !== "string" || !item.proposal.trim()) {
+        errors.push(`Proposed function '${item.name}' must declare a non-empty 'proposal'`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function validateContractParity({
   contractFunctions,
   runtimeFunctions,
@@ -144,7 +200,17 @@ export function validateContractParity({
     dupCheckSet.add(name);
   }
 
+  errors.push(...validateStabilityTiers(contractFunctions));
   for (const item of contractFunctions) {
+    if (item.since !== undefined && (typeof item.since !== "string" || item.since.length === 0)) {
+      errors.push(`Function '${item.name}' has invalid 'since' (must be a non-empty version string)`);
+    }
+    if (item.deprecated !== undefined && typeof item.deprecated !== "boolean") {
+      errors.push(`Function '${item.name}' has non-boolean 'deprecated'`);
+    }
+    if (item.deprecated === true && !item.preferred) {
+      errors.push(`Deprecated function '${item.name}' must declare a 'preferred' replacement`);
+    }
     if (item.stability === "compat") {
       if (!item.preferred) {
         errors.push(`Compatibility function '${item.name}' missing 'preferred' field`);
@@ -162,6 +228,9 @@ export function validateContractParity({
       }
     }
   }
+
+  const schemaResult = validateFunctionSchemas(contractFunctions);
+  errors.push(...schemaResult.errors);
 
   const runtimeDiff = diff(contractNames, runtimeFunctions);
   const declarationDiff = diff(contractNames, declarationFunctions);
@@ -246,6 +315,7 @@ export function validateContractParity({
       rustDeclarationCount: rustDeclarationFunctions.length,
       rustWrapperCount: rustWrapperFunctions.length,
       compatibilityAliasCount: compatNames.length,
+      schemaCount: schemaResult.schemaCount,
     },
     details: {
       runtimeDiff,

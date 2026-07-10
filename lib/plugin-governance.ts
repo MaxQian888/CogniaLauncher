@@ -3,12 +3,13 @@ import { DEFAULT_TOOL_CONTRACT_VERSION } from '@/types/tool-contract';
 import type {
   PluginDeprecationNotice,
   PluginHealth,
+  PluginHealthStatus,
   PluginInfo,
   PluginPermissionMode,
   PluginToolInfo,
 } from '@/types/plugin';
 
-export type PluginHealthStatus = 'good' | 'warning' | 'critical';
+export type { PluginHealthStatus };
 
 const LEGACY_CAPABILITY_REPLACEMENTS: Record<string, string> = {
   config_read: 'settings.read',

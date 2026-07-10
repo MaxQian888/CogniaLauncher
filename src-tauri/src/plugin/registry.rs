@@ -87,6 +87,30 @@ pub struct PluginToolInfo {
     pub exclusion_reason: Option<String>,
 }
 
+/// A resolved command-palette contribution (a `[[contributes.commands]]` entry
+/// with its referenced tool's entry resolved).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCommandContributionInfo {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub id: String,
+    pub title_en: String,
+    pub title_zh: Option<String>,
+    pub description_en: Option<String>,
+    pub description_zh: Option<String>,
+    pub icon: String,
+    pub tool: String,
+    /// WASM entry of the referenced tool (empty when the tool is missing).
+    pub tool_entry: String,
+    pub args: Option<serde_json::Value>,
+    pub when: Option<String>,
+    pub context: Option<String>,
+    /// False when the referenced tool is missing or not discoverable.
+    pub discoverable: bool,
+    pub exclusion_reason: Option<String>,
+}
+
 /// Registry that tracks all discovered and loaded plugins
 pub struct PluginRegistry {
     plugins: HashMap<String, LoadedPlugin>,
@@ -326,6 +350,50 @@ impl PluginRegistry {
         tools
     }
 
+    /// Resolve all command-palette contributions across enabled plugins.
+    pub fn list_all_contributions(&self) -> Vec<PluginCommandContributionInfo> {
+        let mut out = Vec::new();
+        for plugin in self.plugins.values() {
+            if !plugin.enabled {
+                continue;
+            }
+            for command in &plugin.manifest.contributes.commands {
+                let tool = plugin.manifest.tools.iter().find(|t| t.id == command.tool);
+                let (tool_entry, discoverable, exclusion_reason) = match tool {
+                    Some(t) => {
+                        let point = get_tool_plugin_point(&plugin.manifest, &t.entry).unwrap_or(None);
+                        let discoverable = point.as_ref().map(|e| e.discoverable).unwrap_or(true);
+                        let reason = point.as_ref().and_then(|e| e.blocking_reason.clone());
+                        (t.entry.clone(), discoverable, reason)
+                    }
+                    None => (
+                        String::new(),
+                        false,
+                        Some(format!("references unknown tool '{}'", command.tool)),
+                    ),
+                };
+                out.push(PluginCommandContributionInfo {
+                    plugin_id: plugin.manifest.plugin.id.clone(),
+                    plugin_name: plugin.manifest.plugin.name.clone(),
+                    id: command.id.clone(),
+                    title_en: command.title_en.clone(),
+                    title_zh: command.title_zh.clone(),
+                    description_en: command.description_en.clone(),
+                    description_zh: command.description_zh.clone(),
+                    icon: command.icon.clone(),
+                    tool: command.tool.clone(),
+                    tool_entry,
+                    args: command.args.clone(),
+                    when: command.when.clone(),
+                    context: command.context.clone(),
+                    discoverable,
+                    exclusion_reason,
+                });
+            }
+        }
+        out
+    }
+
     /// Get plugins directory path
     pub fn plugins_dir(&self) -> &Path {
         &self.plugins_dir
@@ -366,10 +434,13 @@ mod tests {
                 update_url: None,
                 listen_events: vec![],
                 listen_logs: vec![],
+                activation_events: vec![],
+                enabled_api_proposals: vec![],
             },
             tools,
             permissions: PluginPermissions::default(),
             locales: std::collections::HashMap::new(),
+            contributes: Default::default(),
             ui: None,
             dependencies: Default::default(),
             settings: vec![],

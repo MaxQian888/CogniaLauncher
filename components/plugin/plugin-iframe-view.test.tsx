@@ -4,7 +4,7 @@ import {
   inlinePluginAssets,
   isRelativeAssetPath,
   normalizeAssetPath,
-} from './plugin-iframe-view';
+} from '@/lib/plugin/iframe-assets';
 
 describe('plugin-iframe-view asset helpers', () => {
   it('identifies relative asset paths', () => {

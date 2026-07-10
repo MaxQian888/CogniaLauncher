@@ -248,6 +248,8 @@ pub struct PluginSettings {
     pub sandbox_fs: bool,
     /// Permission enforcement mode for plugins: "compat" or "strict".
     pub permission_enforcement_mode: String,
+    /// Signature enforcement mode for plugins: "off", "warn", or "strict".
+    pub signature_enforcement: String,
 }
 
 impl Default for PluginSettings {
@@ -257,6 +259,7 @@ impl Default for PluginSettings {
             max_execution_timeout_secs: 30,
             sandbox_fs: true,
             permission_enforcement_mode: "compat".to_string(),
+            signature_enforcement: "warn".to_string(),
         }
     }
 }

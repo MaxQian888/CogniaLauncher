@@ -11,6 +11,21 @@ pub fn is_supported_log_listen_filter(filter: &str) -> bool {
     SUPPORTED_LOG_LISTEN_FILTERS.contains(&filter)
 }
 
+/// Prefixes for parameterized activation events (`on<Kind>:<suffix>`).
+pub const SUPPORTED_ACTIVATION_EVENT_PREFIXES: &[&str] =
+    &["onCommand:", "onView:", "onEvent:"];
+
+/// Whether an activation event string is well-formed: `*`, `onStartupFinished`,
+/// or one of the `on<Kind>:<suffix>` forms with a non-empty suffix.
+pub fn is_supported_activation_event(event: &str) -> bool {
+    if event == "*" || event == "onStartupFinished" {
+        return true;
+    }
+    SUPPORTED_ACTIVATION_EVENT_PREFIXES
+        .iter()
+        .any(|prefix| event.starts_with(prefix) && event.len() > prefix.len())
+}
+
 /// Plugin manifest parsed from plugin.toml
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
@@ -32,6 +47,50 @@ pub struct PluginManifest {
     /// Per-plugin settings schema (rendered as a form in the UI)
     #[serde(default)]
     pub settings: Vec<SettingDeclaration>,
+    /// Declarative contributions to launcher surfaces (command palette, etc.)
+    #[serde(default)]
+    pub contributes: PluginContributions,
+}
+
+/// Declarative contributions a plugin adds to launcher surfaces.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContributions {
+    /// Command-palette entries that invoke the plugin's tools.
+    #[serde(default)]
+    pub commands: Vec<CommandContribution>,
+}
+
+/// A command-palette entry that invokes one of the plugin's declared tools.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandContribution {
+    pub id: String,
+    #[serde(alias = "title_en")]
+    pub title_en: String,
+    #[serde(default, alias = "title_zh")]
+    pub title_zh: Option<String>,
+    #[serde(default)]
+    pub description_en: Option<String>,
+    #[serde(default)]
+    pub description_zh: Option<String>,
+    #[serde(default = "default_command_icon")]
+    pub icon: String,
+    /// Tool id this command runs (must match a declared `[[tools]].id`).
+    pub tool: String,
+    /// Optional JSON args seeded as the tool's pending input.
+    #[serde(default)]
+    pub args: Option<serde_json::Value>,
+    /// Optional gating expression (currently only evaluated client-side).
+    #[serde(default)]
+    pub when: Option<String>,
+    /// Target surface: "palette" (default), "menu", or "context" (forward-compat).
+    #[serde(default)]
+    pub context: Option<String>,
+}
+
+fn default_command_icon() -> String {
+    "Terminal".to_string()
 }
 
 /// A setting declared by a plugin in plugin.toml
@@ -117,6 +176,17 @@ pub struct PluginMeta {
     /// Log sources this plugin wants to observe (currently "plugin" or "*")
     #[serde(default, alias = "listen_logs")]
     pub listen_logs: Vec<String>,
+    /// Declarative activation events. When present, the plugin is eagerly
+    /// activated (WASM loaded + optional `cognia_on_activate` called) when a
+    /// matching trigger fires. Forms: `*`, `onStartupFinished`,
+    /// `onCommand:<toolId>`, `onView:<route>`, `onEvent:<name>`. Empty = keep the
+    /// default lazy-load-on-first-call behavior.
+    #[serde(default, alias = "activation_events")]
+    pub activation_events: Vec<String>,
+    /// Proposed (experimental) API proposals this plugin opts into. Calling a
+    /// `stability: "proposed"` host function requires listing its proposal here.
+    #[serde(default, alias = "enabled_api_proposals")]
+    pub enabled_api_proposals: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -340,6 +410,78 @@ impl PluginManifest {
                 return Err(CogniaError::Plugin(format!(
                     "plugin.listen_logs contains duplicate filter '{}'",
                     trimmed
+                )));
+            }
+        }
+        let mut seen_activation = HashSet::new();
+        for event in &self.plugin.activation_events {
+            let trimmed = event.trim();
+            if trimmed.is_empty() {
+                return Err(CogniaError::Plugin(
+                    "plugin.activation_events must not contain empty values".into(),
+                ));
+            }
+            if !is_supported_activation_event(trimmed) {
+                return Err(CogniaError::Plugin(format!(
+                    "plugin.activation_events contains unsupported event '{}'",
+                    trimmed
+                )));
+            }
+            if !seen_activation.insert(trimmed.to_string()) {
+                return Err(CogniaError::Plugin(format!(
+                    "plugin.activation_events contains duplicate event '{}'",
+                    trimmed
+                )));
+            }
+            // onCommand referencing a missing tool is a warning, not an error
+            // (matches the "warn but don't block" dependency philosophy).
+            if let Some(tool_id) = trimmed.strip_prefix("onCommand:") {
+                if !self.tools.iter().any(|t| t.id == tool_id) {
+                    log::warn!(
+                        "plugin.activation_events references onCommand:'{}' but no such tool is declared",
+                        tool_id
+                    );
+                }
+            }
+        }
+        let mut seen_proposals = HashSet::new();
+        for proposal in &self.plugin.enabled_api_proposals {
+            let trimmed = proposal.trim();
+            if trimmed.is_empty() {
+                return Err(CogniaError::Plugin(
+                    "plugin.enabled_api_proposals must not contain empty values".into(),
+                ));
+            }
+            if !seen_proposals.insert(trimmed.to_string()) {
+                return Err(CogniaError::Plugin(format!(
+                    "plugin.enabled_api_proposals contains duplicate proposal '{}'",
+                    trimmed
+                )));
+            }
+        }
+        let mut seen_command_ids = HashSet::new();
+        for command in &self.contributes.commands {
+            if command.id.trim().is_empty() {
+                return Err(CogniaError::Plugin(
+                    "contributes.commands[].id must not be empty".into(),
+                ));
+            }
+            if !seen_command_ids.insert(command.id.clone()) {
+                return Err(CogniaError::Plugin(format!(
+                    "contributes.commands contains duplicate id '{}'",
+                    command.id
+                )));
+            }
+            if command.title_en.trim().is_empty() {
+                return Err(CogniaError::Plugin(format!(
+                    "contributes.commands[{}].title_en must not be empty",
+                    command.id
+                )));
+            }
+            if !self.tools.iter().any(|t| t.id == command.tool) {
+                return Err(CogniaError::Plugin(format!(
+                    "contributes.commands[{}] references unknown tool '{}'",
+                    command.id, command.tool
                 )));
             }
         }
@@ -815,6 +957,107 @@ listen_logs = [""]
 
         let err = PluginManifest::from_str(toml).unwrap_err().to_string();
         assert!(err.contains("plugin.listen_logs must not contain empty values"));
+    }
+
+    #[test]
+    fn test_activation_events_accepts_supported_forms() {
+        let toml = r#"
+[plugin]
+id = "com.example.act"
+name = "Act"
+version = "1.0.0"
+activation_events = ["*", "onStartupFinished", "onView:/toolbox", "onEvent:pkg_installed"]
+"#;
+        let manifest = PluginManifest::from_str(toml).unwrap();
+        assert_eq!(manifest.plugin.activation_events.len(), 4);
+    }
+
+    #[test]
+    fn test_activation_events_rejects_unsupported_and_duplicate() {
+        let bad_prefix = r#"
+[plugin]
+id = "com.example.act"
+name = "Act"
+version = "1.0.0"
+activation_events = ["onWhatever:x"]
+"#;
+        assert!(PluginManifest::from_str(bad_prefix)
+            .unwrap_err()
+            .to_string()
+            .contains("unsupported event"));
+
+        let empty_suffix = r#"
+[plugin]
+id = "com.example.act"
+name = "Act"
+version = "1.0.0"
+activation_events = ["onCommand:"]
+"#;
+        assert!(PluginManifest::from_str(empty_suffix).is_err());
+
+        let dup = r#"
+[plugin]
+id = "com.example.act"
+name = "Act"
+version = "1.0.0"
+activation_events = ["onStartupFinished", "onStartupFinished"]
+"#;
+        assert!(PluginManifest::from_str(dup)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate event"));
+    }
+
+    #[test]
+    fn test_is_supported_activation_event() {
+        assert!(is_supported_activation_event("*"));
+        assert!(is_supported_activation_event("onStartupFinished"));
+        assert!(is_supported_activation_event("onCommand:tool-1"));
+        assert!(!is_supported_activation_event("onCommand:"));
+        assert!(!is_supported_activation_event("onBogus:x"));
+        assert!(!is_supported_activation_event("random"));
+    }
+
+    #[test]
+    fn test_contributes_commands_parse_and_validate() {
+        let ok = r#"
+[plugin]
+id = "com.example.contrib"
+name = "Contrib"
+version = "1.0.0"
+
+[[tools]]
+id = "fmt"
+name_en = "Format"
+description_en = "Format text"
+category = "text"
+entry = "fmt"
+
+[[contributes.commands]]
+id = "fmt.clipboard"
+title_en = "Format from clipboard"
+tool = "fmt"
+args = { source = "clipboard" }
+"#;
+        let manifest = PluginManifest::from_str(ok).unwrap();
+        assert_eq!(manifest.contributes.commands.len(), 1);
+        assert_eq!(manifest.contributes.commands[0].tool, "fmt");
+
+        let unknown_tool = r#"
+[plugin]
+id = "com.example.contrib"
+name = "Contrib"
+version = "1.0.0"
+
+[[contributes.commands]]
+id = "x"
+title_en = "X"
+tool = "does-not-exist"
+"#;
+        assert!(PluginManifest::from_str(unknown_tool)
+            .unwrap_err()
+            .to_string()
+            .contains("references unknown tool"));
     }
 
     #[test]

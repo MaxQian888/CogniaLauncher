@@ -528,6 +528,11 @@ pub fn run() {
                 registry: registry.clone(),
                 settings: settings.clone(),
                 download_manager: Some(download_mgr.clone()),
+                profile_manager: Some(
+                    app.state::<core::profiles::SharedProfileManager>()
+                        .inner()
+                        .clone(),
+                ),
                 app_handle: Some(app.handle().clone()),
             };
             let plugin_mgr: SharedPluginManager = Arc::new(RwLock::new(
@@ -1762,6 +1767,7 @@ pub fn run() {
             commands::plugin::plugin_list,
             commands::plugin::plugin_get_info,
             commands::plugin::plugin_list_all_tools,
+            commands::plugin::plugin_list_contributions,
             commands::plugin::plugin_get_tools,
             commands::plugin::plugin_import_local,
             commands::plugin::plugin_install,
@@ -1776,6 +1782,11 @@ pub fn run() {
             commands::plugin::plugin_get_permission_mode,
             commands::plugin::plugin_grant_permission,
             commands::plugin::plugin_revoke_permission,
+            commands::plugin::plugin_get_signature_enforcement_mode,
+            commands::plugin::plugin_get_signature_status,
+            commands::plugin::plugin_list_trusted_publishers,
+            commands::plugin::plugin_trust_publisher,
+            commands::plugin::plugin_revoke_publisher,
             commands::plugin::plugin_get_data_dir,
             commands::plugin::plugin_get_locales,
             commands::plugin::plugin_scaffold,
@@ -1792,6 +1803,7 @@ pub fn run() {
             commands::plugin::plugin_get_capability_audit,
             commands::plugin::plugin_reset_health,
             commands::plugin::plugin_dispatch_event,
+            commands::plugin::plugin_activate_for_event,
             commands::plugin::plugin_export_data,
             commands::plugin::plugin_get_settings_schema,
             commands::plugin::plugin_get_settings_values,

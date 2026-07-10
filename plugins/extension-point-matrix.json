@@ -112,6 +112,23 @@
         "plugins/rust/file-config-assistant",
         "plugin-sdk-ts/examples/hello-world"
       ]
+    },
+    {
+      "id": "contributes-command",
+      "kind": "contribution",
+      "description": "Declarative command-palette entries that invoke a plugin tool with optional seeded input.",
+      "manifestPrerequisites": ["contributes.commands[].id", "contributes.commands[].tool"],
+      "sdkSupport": {
+        "rust": true,
+        "typescript": true
+      },
+      "scaffoldSupport": {
+        "builtin": true,
+        "external": true
+      },
+      "referenceExamples": [
+        "plugin-sdk-ts/examples/hello-world"
+      ]
     }
   ]
 }

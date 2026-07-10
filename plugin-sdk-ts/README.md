@@ -381,12 +381,12 @@ All process helpers require the plugin manifest permission `process_exec`, which
 
 | Function | Description |
 |----------|-------------|
-| `text`, `heading`, `markdown`, `divider`, `alert`, `badge`, `progress`, `code`, `table`, `keyValue` | Display blocks |
+| `text`, `heading`, `markdown`, `divider`, `alert`, `badge`, `progress`, `image`, `code`, `table`, `keyValue` | Display blocks |
 | `actions`, `button`, `form`, `group` | Interactive/layout blocks |
-| `numberField`, `passwordField`, `radioGroupField`, `switchField`, `dateTimeField`, `multiSelectField` | Extended form field builders |
+| `inputField`, `numberField`, `passwordField`, `textareaField`, `selectField`, `radioGroupField`, `switchField`, `checkboxField`, `dateTimeField`, `multiSelectField`, `sliderField`, `arrayField` | Form field builders (one per `FormField` type) |
 | `jsonView`, `descriptionList`, `statCards`, `result` | Structured output blocks |
-| `tabs`, `accordion`, `copyButton`, `fileInput` | Extended interactive blocks |
-| `renderWithState`, `parseAction` | Stateful rendering and action parsing |
+| `tabs`, `accordion`, `copyButton`, `fileInput`, `conditionalGroup`, `stepper`, `logStream`, `artifactActions` | Extended interactive/output blocks |
+| `render`, `renderWithState`, `renderWithChannels`, `parseAction` | Rendering and action parsing |
 
 #### Action payload contract
 
@@ -432,6 +432,52 @@ const blocks = [
 
 Host.outputString(cognia.ui.render(blocks));
 ```
+
+#### Output channels (`renderWithChannels`)
+
+Beyond `render(blocks)` and `renderWithState(blocks, state)`, `renderWithChannels(blocks, outputChannels, state?)` lets a tool emit its primary UI plus named side-channels in one payload. The host merges them into the rendered block list:
+
+| Channel | Type | Rendered as |
+|---------|------|-------------|
+| `structured` | `UiBlock[]` | appended after the primary `blocks` |
+| `summary` | `string` or `{ title?, message, details?, status? }` | a `result` block |
+| `stream` | `UiLogStreamEntry[]` | a `log-stream` block |
+| `artifacts` | `UiArtifactAction[]` | an `artifact-actions` block |
+
+```typescript
+Host.outputString(
+  cognia.ui.renderWithChannels(
+    [cognia.ui.heading('Scan complete', 2)],
+    {
+      summary: { title: 'Result', message: 'No issues found', status: 'success' },
+      stream: [{ level: 'info', message: 'scanned 42 files' }],
+      artifacts: [{ id: 'report', label: 'Open report', href: '/tmp/report.html', action: 'open' }],
+    },
+    { lastScan: Date.now() }, // optional state
+  ),
+);
+```
+
+### Iframe UI (`window.cognia`)
+
+Tools with `ui_mode = "iframe"` ship raw HTML rendered in a sandboxed iframe. That HTML talks to the launcher through an injected **`window.cognia`** bridge — a **different surface** from the WASM `cognia` namespace exported by this package:
+
+- **WASM tool code** (`src/index.ts`, compiled to `plugin.wasm`): `import { cognia } from '@cognia/plugin-sdk'`.
+- **Iframe UI code** (`ui/index.html` and its scripts): the global `window.cognia`.
+
+Add typings for the iframe surface with a triple-slash reference or a tsconfig `include`:
+
+```typescript
+/// <reference types="@cognia/plugin-sdk/cognia-iframe" />
+
+await window.cognia.ui.toast('Hello from the iframe', { level: 'success' });
+const { text } = await window.cognia.clipboard.read();
+const { result } = await window.cognia.callTool('run', JSON.stringify({ input: text }));
+window.cognia.ui.setTitle('My Panel'); // updates the tool panel title
+window.cognia.ui.close();              // asks the host to dismiss the view
+```
+
+`window.cognia` exposes `log`, `i18n`, `ui` (`close`, `setTitle`, `showToast`, `getContext`, `toast`, `navigate`, `confirm`, `pickFile`, `pickDirectory`, `saveFile`, `openExternal`, `revealPath`), `clipboard`, `asset.read`, `callTool`, and `theme.current`. Permission-gated calls resolve to `{ status: 'ok' | 'cancelled' | 'denied' | 'unavailable' | 'error' }`. Assets are inlined (no network) — reference plugin files by relative path and the host rewrites them to `data:` URLs.
 
 ## Plugin-Point Mapping
 

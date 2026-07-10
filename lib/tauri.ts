@@ -5012,6 +5012,12 @@ export const pluginGetInfo = (pluginId: string) =>
 export const pluginListAllTools = () =>
   invoke<import("@/types/plugin").PluginToolInfo[]>("plugin_list_all_tools");
 
+/** List all command-palette contributions across enabled plugins */
+export const pluginListContributions = () =>
+  invoke<import("@/types/plugin").PluginCommandContribution[]>(
+    "plugin_list_contributions",
+  );
+
 /** Get tools for a specific plugin */
 export const pluginGetTools = (pluginId: string) =>
   invoke<import("@/types/plugin").PluginToolInfo[]>("plugin_get_tools", {
@@ -5121,6 +5127,36 @@ export const pluginGetPermissionMode = () =>
   invoke<import("@/types/plugin").PluginPermissionMode>(
     "plugin_get_permission_mode",
   );
+
+/** Get the plugin signature enforcement mode ("off" | "warn" | "strict") */
+export const pluginGetSignatureEnforcementMode = () =>
+  invoke<import("@/types/plugin").PluginSignatureEnforcementMode>(
+    "plugin_get_signature_enforcement_mode",
+  );
+
+/** Get the signature status for an installed plugin */
+export const pluginGetSignatureStatus = (pluginId: string) =>
+  invoke<import("@/types/plugin").PluginSignatureStatus>(
+    "plugin_get_signature_status",
+    { pluginId },
+  );
+
+/** List trusted plugin publishers (always includes the first-party key) */
+export const pluginListTrustedPublishers = () =>
+  invoke<import("@/types/plugin").TrustedPublisher[]>(
+    "plugin_list_trusted_publishers",
+  );
+
+/** Trust a plugin publisher key */
+export const pluginTrustPublisher = (
+  keyId: string,
+  publicKeyHex: string,
+  label: string,
+) => invoke<void>("plugin_trust_publisher", { keyId, publicKeyHex, label });
+
+/** Revoke a plugin publisher key. Returns true if a key was revoked. */
+export const pluginRevokePublisher = (keyId: string) =>
+  invoke<boolean>("plugin_revoke_publisher", { keyId });
 
 /** Grant a permission to a plugin */
 export const pluginGrantPermission = (pluginId: string, permission: string) =>
@@ -5256,6 +5292,14 @@ export const pluginUpdateAll = () =>
 /** Dispatch a system event to all listening plugins */
 export const pluginDispatchEvent = (eventName: string, payload: unknown = {}) =>
   invoke<void>("plugin_dispatch_event", { eventName, payload });
+
+/**
+ * Activate plugins that declared the given activation event trigger
+ * (e.g. "onStartupFinished", "onView:/toolbox", "onCommand:my-tool").
+ * Returns the number of plugins newly activated.
+ */
+export const pluginActivateForEvent = (trigger: string) =>
+  invoke<number>("plugin_activate_for_event", { trigger });
 
 // ============================================================================
 // Winget-specific commands

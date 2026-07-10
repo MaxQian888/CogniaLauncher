@@ -38,6 +38,41 @@ export interface PluginPointInventoryEntry {
   blockingReason: string | null;
 }
 
+/**
+ * A single entry in `plugins/extension-point-matrix.json`. The matrix is embedded
+ * both on the frontend (plugin scaffolding UI) and in the Rust host (compile-time
+ * `include_str!`). Kept structural so the JSON can be cast without a `typeof`
+ * dependency on the raw import.
+ */
+export interface ExtensionPointDefinition {
+  id: string;
+  kind: string;
+  description: string;
+  uiMode?: string;
+  manifestPrerequisites: string[];
+  sdkSupport: PluginPointSdkSupport;
+  scaffoldSupport: PluginPointScaffoldSupport;
+  referenceExamples: string[];
+}
+
+export interface ExtensionPointMatrix {
+  schemaVersion: number;
+  generatedAt?: string;
+  pluginPoints: ExtensionPointDefinition[];
+}
+
+/** Extension-point ids that produce a runnable tool. */
+export type ToolExtensionPointId =
+  | 'tool-text'
+  | 'tool-declarative-ui'
+  | 'tool-iframe-ui';
+
+/** Optional (non-tool) extension-point ids a plugin may additionally declare. */
+export type OptionalExtensionPointId =
+  | 'event-listener'
+  | 'log-listener'
+  | 'settings-schema';
+
 export interface PluginMeta {
   id: string;
   name: string;
@@ -51,6 +86,53 @@ export interface PluginMeta {
   toolContractVersion?: string | null;
   compatibleCogniaVersions?: string | null;
   icon: { path: string } | null;
+  /** Declarative activation events (see {@link PluginActivationEvent}). */
+  activationEvents?: string[];
+  /** Proposed (experimental) API proposals the plugin opts into. */
+  enabledApiProposals?: string[];
+}
+
+/**
+ * Declarative activation event. When a plugin declares these, it is eagerly
+ * activated when a matching trigger fires (rather than lazily on first tool call).
+ */
+export type PluginActivationEvent =
+  | '*'
+  | 'onStartupFinished'
+  | `onCommand:${string}`
+  | `onView:${string}`
+  | `onEvent:${string}`;
+
+/**
+ * A resolved command-palette contribution declared by a plugin
+ * (`[[contributes.commands]]`), with its referenced tool entry resolved.
+ */
+export interface PluginCommandContribution {
+  pluginId: string;
+  pluginName: string;
+  id: string;
+  titleEn: string;
+  titleZh: string | null;
+  descriptionEn: string | null;
+  descriptionZh: string | null;
+  icon: string;
+  tool: string;
+  /** WASM entry of the referenced tool (empty when the tool is missing). */
+  toolEntry: string;
+  args: unknown | null;
+  when: string | null;
+  context: string | null;
+  discoverable: boolean;
+  exclusionReason: string | null;
+}
+
+/** Host-function stability tier (from the host contract). */
+export type ApiStability = 'stable' | 'compat' | 'proposed';
+
+/** A named group of proposed (experimental) host functions. */
+export interface ApiProposal {
+  name: string;
+  functions: string[];
 }
 
 export interface PluginToolDeclaration {
@@ -108,6 +190,30 @@ export interface PluginPermissionState {
 }
 
 export type PluginPermissionMode = 'compat' | 'strict';
+
+// ============================================================================
+// Plugin Signature / Publisher Trust
+// ============================================================================
+
+/** Ed25519 signature enforcement policy (from `plugin.signature_enforcement`). */
+export type PluginSignatureEnforcementMode = 'off' | 'warn' | 'strict';
+
+/** Result of evaluating a plugin artifact's Ed25519 signature. */
+export type PluginSignatureStatus =
+  | 'firstParty'
+  | 'trustedPublisher'
+  | 'unsigned'
+  | 'untrustedPublisher'
+  | 'signatureInvalid';
+
+/** A publisher key the user trusts to sign third-party plugins. */
+export interface TrustedPublisher {
+  keyId: string;
+  publicKeyHex: string;
+  label: string;
+  addedAt: string;
+  revoked: boolean;
+}
 
 // ============================================================================
 // Plugin Info (from registry)
@@ -209,6 +315,9 @@ export interface PluginHealth {
   lastError: string | null;
   autoDisabled: boolean;
 }
+
+/** Derived, display-oriented health rollup for a plugin. */
+export type PluginHealthStatus = 'good' | 'warning' | 'critical';
 
 export interface PluginDeprecationNotice {
   code: string;
@@ -350,6 +459,31 @@ export interface PluginUiEntry {
   html: string;
   pluginId: string;
   permissions: string[];
+  /** Preferred width in pixels (from the plugin manifest `[ui]` config). */
+  width: number;
+  /** Preferred height in pixels. */
+  height: number;
+  /** Whether the embedded view may be resized by the user. */
+  resizable: boolean;
+}
+
+// ============================================================================
+// Plugin UI Effects (host -> frontend, via the `plugin-ui-effect` Tauri event)
+// ============================================================================
+
+/**
+ * UI effect kinds the host pushes through the `plugin-ui-effect` event channel.
+ * Only `toast` and `navigate` are emitted this way; other `ui.*` requests resolve
+ * synchronously through the WASM host-function return value.
+ */
+export type PluginUiEffectKind = 'toast' | 'navigate';
+
+export interface PluginUiEffectEvent {
+  pluginId: string;
+  functionName: string;
+  effect: PluginUiEffectKind;
+  correlationId?: string | null;
+  payload: Record<string, unknown>;
 }
 
 // ============================================================================

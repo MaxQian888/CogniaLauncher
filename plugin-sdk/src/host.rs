@@ -165,4 +165,7 @@ extern "ExtismHost" {
     pub fn cognia_launch_get_env_info(input: String) -> String;
     pub fn cognia_launch_which_program(input: String) -> String;
     pub fn cognia_launch_activate(input: String) -> String;
+
+    // Proposed (experimental) tier
+    pub fn cognia_experimental_ping(input: String) -> String;
 }

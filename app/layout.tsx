@@ -8,6 +8,7 @@ import {
   LocaleProvider,
   LogProvider,
   PluginUiEffectsProvider,
+  PluginActivationProvider,
   TrayProvider,
   DeferredProviders,
   DownloadRuntimeProvider,
@@ -51,9 +52,11 @@ export default function RootLayout({
               <DeferredProviders>
                 <TrayProvider>
                   <PluginUiEffectsProvider>
-                    <DownloadRuntimeProvider>
-                      <LogProvider>{null}</LogProvider>
-                    </DownloadRuntimeProvider>
+                    <PluginActivationProvider>
+                      <DownloadRuntimeProvider>
+                        <LogProvider>{null}</LogProvider>
+                      </DownloadRuntimeProvider>
+                    </PluginActivationProvider>
                   </PluginUiEffectsProvider>
                 </TrayProvider>
               </DeferredProviders>

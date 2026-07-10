@@ -140,4 +140,59 @@ describe('PluginIframeView UI bridge', () => {
     await waitFor(() => expect(postMessage).toHaveBeenCalled());
     expect(postMessage.mock.calls[0][0].result.status).toBe('unavailable');
   });
+
+  it('invokes onClose and returns ok when the plugin calls ui.close', async () => {
+    const onClose = jest.fn();
+    mockPluginGetUiEntry.mockResolvedValue({
+      html: '<html><head></head><body></body></html>',
+      pluginId: 'plugin.demo',
+      permissions: [],
+      width: 800,
+      height: 600,
+      resizable: true,
+    });
+
+    render(<PluginIframeView pluginId="plugin.demo" toolEntry="run" onClose={onClose} />);
+    const iframe = await waitFor(() => screen.getByTitle('Plugin: plugin.demo'));
+    const postMessage = jest.fn();
+    Object.defineProperty(iframe, 'contentWindow', {
+      value: { postMessage },
+      configurable: true,
+    });
+
+    dispatchRpc(iframe, 'ui.close');
+
+    await waitFor(() => expect(postMessage).toHaveBeenCalled());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(postMessage.mock.calls[0][0].result.status).toBe('ok');
+  });
+
+  it('updates the panel title and notifies onTitleChange for ui.setTitle', async () => {
+    const onTitleChange = jest.fn();
+    mockPluginGetUiEntry.mockResolvedValue({
+      html: '<html><head></head><body></body></html>',
+      pluginId: 'plugin.demo',
+      permissions: [],
+      width: 800,
+      height: 600,
+      resizable: true,
+    });
+
+    render(
+      <PluginIframeView pluginId="plugin.demo" toolEntry="run" onTitleChange={onTitleChange} />,
+    );
+    const iframe = await waitFor(() => screen.getByTitle('Plugin: plugin.demo'));
+    const postMessage = jest.fn();
+    Object.defineProperty(iframe, 'contentWindow', {
+      value: { postMessage },
+      configurable: true,
+    });
+
+    dispatchRpc(iframe, 'ui.setTitle', { title: 'My Tool' });
+
+    await waitFor(() => expect(postMessage).toHaveBeenCalled());
+    expect(postMessage.mock.calls[0][0].result.status).toBe('ok');
+    expect(onTitleChange).toHaveBeenCalledWith('My Tool');
+    expect(await screen.findByText('My Tool')).toBeInTheDocument();
+  });
 });

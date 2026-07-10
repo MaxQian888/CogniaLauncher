@@ -229,6 +229,13 @@ impl PluginLoader {
     pub fn loaded_plugins(&self) -> Vec<String> {
         self.instances.keys().cloned().collect()
     }
+
+    /// Test-only: whether the host context received a profile manager. Guards the
+    /// wiring that lets `cognia_profile_*` host functions serve requests.
+    #[cfg(test)]
+    pub(crate) fn host_context_has_profile_manager(&self) -> bool {
+        self.host_context.profile_manager.is_some()
+    }
 }
 
 #[cfg(test)]

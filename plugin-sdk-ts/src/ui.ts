@@ -338,6 +338,13 @@ export function progress(value: number, max?: number, label?: string): UiProgres
   return block;
 }
 
+export function image(
+  src: string,
+  options?: { alt?: string; width?: number; height?: number },
+): UiImageBlock {
+  return { type: 'image', src, ...(options ?? {}) };
+}
+
 export function code(codeStr: string, language?: string): UiCodeBlock {
   const block: UiCodeBlock = { type: 'code', code: codeStr };
   if (language) block.language = language;
@@ -577,6 +584,60 @@ export function arrayField(
   },
 ): FormField {
   return { type: 'array', id, label, ...(options ?? {}) };
+}
+
+export function inputField(
+  id: string,
+  label: string,
+  options?: { placeholder?: string; defaultValue?: string; required?: boolean },
+): FormField {
+  return { type: 'input', id, label, ...(options ?? {}) };
+}
+
+export function textareaField(
+  id: string,
+  label: string,
+  options?: { placeholder?: string; rows?: number },
+): FormField {
+  return { type: 'textarea', id, label, ...(options ?? {}) };
+}
+
+export function selectField(
+  id: string,
+  label: string,
+  options: { label: string; value: string }[],
+  defaultValue?: string,
+): FormField {
+  return {
+    type: 'select',
+    id,
+    label,
+    options,
+    ...(defaultValue !== undefined ? { defaultValue } : {}),
+  };
+}
+
+export function checkboxField(
+  id: string,
+  label: string,
+  defaultChecked?: boolean,
+): FormField {
+  return {
+    type: 'checkbox',
+    id,
+    label,
+    ...(defaultChecked !== undefined ? { defaultChecked } : {}),
+  };
+}
+
+export function sliderField(
+  id: string,
+  label: string,
+  min: number,
+  max: number,
+  options?: { step?: number; defaultValue?: number },
+): FormField {
+  return { type: 'slider', id, label, min, max, ...(options ?? {}) };
 }
 
 // ============================================================================

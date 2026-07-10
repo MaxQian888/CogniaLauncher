@@ -30,6 +30,7 @@ const mockIsTauri = jest.fn(() => true);
 jest.mock('@/lib/tauri', () => ({
   isTauri: () => mockIsTauri(),
   pluginGetUiEntry: jest.fn().mockRejectedValue(new Error('Not desktop')),
+  pluginActivateForEvent: jest.fn().mockResolvedValue(0),
 }));
 
 jest.mock('@/lib/clipboard', () => ({

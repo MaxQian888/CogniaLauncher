@@ -6,6 +6,7 @@ import { useLocale } from "@/components/providers/locale-provider";
 import { useDesktopActionExecutor } from "@/hooks/desktop/use-desktop-action-executor";
 import { useKeyboardShortcuts } from "@/hooks/shared/use-keyboard-shortcuts";
 import { useToolbox } from "@/hooks/toolbox/use-toolbox";
+import { usePluginContributions } from "@/hooks/plugins/use-plugin-contributions";
 import { useWsl } from "@/hooks/wsl/use-wsl";
 import { useTerminalStore } from "@/lib/stores/terminal";
 import {
@@ -37,8 +38,9 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { allTools } = useToolbox();
+  const { commands: pluginCommands } = usePluginContributions();
   const setPendingToolInput = useToolboxStore((state) => state.setPendingToolInput);
   const { paste } = useCopyToClipboard();
   const { available, checkAvailability, refreshStatus, refreshDistros, status, distros } = useWsl();
@@ -256,6 +258,38 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 </CommandItem>
               ))}
             </CommandGroup>
+            {pluginCommands.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading={t("commandPalette.groups.pluginCommands")}>
+                  {pluginCommands.map((command) => {
+                    const title =
+                      locale === "zh" && command.titleZh
+                        ? command.titleZh
+                        : command.titleEn;
+                    return (
+                      <CommandItem
+                        key={`${command.pluginId}:${command.id}`}
+                        value={`${title} ${command.pluginName}`}
+                        onSelect={() => {
+                          setPendingToolInput({
+                            targetToolId: command.tool,
+                            payload:
+                              command.args != null ? JSON.stringify(command.args) : "",
+                            sourceToolId: null,
+                            ts: Date.now(),
+                          });
+                          router.push(getToolboxDetailPath(command.tool));
+                          closePalette();
+                        }}
+                      >
+                        {title}
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              </>
+            )}
           </>
         )}
       </CommandList>

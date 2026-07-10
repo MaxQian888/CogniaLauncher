@@ -1787,6 +1787,22 @@ fn test_get_set_plugin_permission_enforcement_mode() {
 }
 
 #[test]
+fn test_get_set_plugin_signature_enforcement() {
+    let mut s = Settings::default();
+    // Defaults to "warn".
+    assert_eq!(
+        s.get_value("plugin.signature_enforcement"),
+        Some("warn".into())
+    );
+    s.set_value("plugin.signature_enforcement", "strict").unwrap();
+    assert_eq!(s.plugin.signature_enforcement, "strict");
+    s.set_value("plugin.signature_enforcement", "off").unwrap();
+    assert_eq!(s.plugin.signature_enforcement, "off");
+    // Invalid values are rejected (no silent fallback).
+    assert!(s.set_value("plugin.signature_enforcement", "bogus").is_err());
+}
+
+#[test]
 fn test_plugin_settings_serialize_roundtrip() {
     let mut s = Settings::default();
     s.set_value("plugin.auto_load_on_startup", "false").unwrap();

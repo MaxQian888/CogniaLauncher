@@ -766,12 +766,22 @@ async fn ensure_process_exec_permission(ctx: &HostContext) -> Result<(), ExtismE
 // Read a config value. Requires: config_read permission.
 // Input: JSON { "key": "some.config.key" }
 // Output: JSON { "value": "..." } or { "value": null }
-host_fn!(pub cognia_config_get(user_data: HostContext; key: String) -> String {
+host_fn!(pub cognia_config_get(user_data: HostContext; input: String) -> String {
     let ctx = user_data.get()?;
     let ctx = ctx
         .lock()
         .map_err(|_| log_boundary_error(None, "context", "failed to acquire host context lock"))?
         .clone();
+
+    // Input is a JSON object `{ "key": "..." }` (matches cognia_config_set and the
+    // TS/Rust wrappers). Previously this bound the raw input string as the key,
+    // so `config.get()` always looked up the literal `{"key":"..."}` and returned null.
+    let parsed: serde_json::Value = serde_json::from_str(&input)
+        .map_err(|e| ExtismError::msg(format!("Invalid input: {}", e)))?;
+    let key = parsed
+        .get("key")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ExtismError::msg("Missing 'key'"))?;
 
     let rt = HostRuntimeBridge::capture()?;
 
@@ -782,7 +792,7 @@ host_fn!(pub cognia_config_get(user_data: HostContext; key: String) -> String {
         drop(perms);
 
         let settings = ctx.settings.read().await;
-        let value = settings.get_value(&key);
+        let value = settings.get_value(key);
         Ok::<_, ExtismError>(serde_json::json!({ "value": value }).to_string())
     })?;
 
@@ -3033,8 +3043,10 @@ host_fn!(pub cognia_download_verify(user_data: HostContext; input: String) -> St
         drop(perms);
         let path = parsed.get("path").and_then(|v| v.as_str())
             .ok_or_else(|| ExtismError::msg("Missing 'path'"))?;
-        let expected = parsed.get("hash").and_then(|v| v.as_str())
-            .ok_or_else(|| ExtismError::msg("Missing 'hash'"))?;
+        // Field is `expectedHash` (camelCase, matches the TS/Rust wrappers). Reading
+        // `hash` made download.verifyFile() always fail with "Missing 'hash'".
+        let expected = parsed.get("expectedHash").and_then(|v| v.as_str())
+            .ok_or_else(|| ExtismError::msg("Missing 'expectedHash'"))?;
         let algorithm = parsed.get("algorithm").and_then(|v| v.as_str()).unwrap_or("sha256");
         // Use std file hash verification
         use sha2::{Sha256, Digest};
@@ -3230,6 +3242,10 @@ host_fn!(pub cognia_git_get_log(user_data: HostContext; input: String) -> String
             .get("file")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
+        let branch = parsed
+            .get("branch")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
         let provider = crate::provider::git::GitProvider::new();
         let log = provider
             .get_log(
@@ -3240,6 +3256,7 @@ host_fn!(pub cognia_git_get_log(user_data: HostContext; input: String) -> String
                 since.as_deref(),
                 until.as_deref(),
                 file.as_deref(),
+                branch.as_deref(),
             )
             .await
             .map_err(|e| ExtismError::msg(e.to_string()))?;
@@ -3543,9 +3560,17 @@ host_fn!(pub cognia_health_check_all(user_data: HostContext; _input: String) -> 
     })
 });
 
-host_fn!(pub cognia_health_check_environment(user_data: HostContext; env_type: String) -> String {
+host_fn!(pub cognia_health_check_environment(user_data: HostContext; input: String) -> String {
     let ctx = user_data.get()?;
     let ctx = ctx.lock().map_err(|_| log_boundary_error(None, "context", "lock failed"))?.clone();
+    // Input is `{ "envType": "..." }`. Previously bound the raw input string as the
+    // env type, so the JSON object text was used as the lookup key.
+    let parsed: serde_json::Value = serde_json::from_str(&input)
+        .map_err(|e| ExtismError::msg(format!("Invalid input: {}", e)))?;
+    let env_type = parsed
+        .get("envType")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ExtismError::msg("Missing 'envType'"))?;
     let rt = HostRuntimeBridge::capture()?;
     rt.block_on(async {
         let plugin_id = require_current_plugin_id(&ctx).await?;
@@ -3553,7 +3578,7 @@ host_fn!(pub cognia_health_check_environment(user_data: HostContext; env_type: S
         check_permission(&perms, &plugin_id, "health_read")?;
         drop(perms);
         let manager = HealthCheckManager::new(ctx.registry.clone());
-        let result = manager.check_environment(&env_type).await
+        let result = manager.check_environment(env_type).await
             .map_err(|e| ExtismError::msg(e.to_string()))?;
         serde_json::to_string(&result).map_err(|e| ExtismError::msg(e.to_string()))
     })
@@ -3575,9 +3600,17 @@ host_fn!(pub cognia_health_check_package_managers(user_data: HostContext; _input
     })
 });
 
-host_fn!(pub cognia_health_check_package_manager(user_data: HostContext; provider_id: String) -> String {
+host_fn!(pub cognia_health_check_package_manager(user_data: HostContext; input: String) -> String {
     let ctx = user_data.get()?;
     let ctx = ctx.lock().map_err(|_| log_boundary_error(None, "context", "lock failed"))?.clone();
+    // Input is `{ "provider": "..." }`. Previously bound the raw input string as the
+    // provider id, so the JSON object text was used as the lookup key.
+    let parsed: serde_json::Value = serde_json::from_str(&input)
+        .map_err(|e| ExtismError::msg(format!("Invalid input: {}", e)))?;
+    let provider_id = parsed
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ExtismError::msg("Missing 'provider'"))?;
     let rt = HostRuntimeBridge::capture()?;
     rt.block_on(async {
         let plugin_id = require_current_plugin_id(&ctx).await?;
@@ -3585,7 +3618,7 @@ host_fn!(pub cognia_health_check_package_manager(user_data: HostContext; provide
         check_permission(&perms, &plugin_id, "health_read")?;
         drop(perms);
         let manager = HealthCheckManager::new(ctx.registry.clone());
-        let result = manager.check_package_manager(&provider_id).await
+        let result = manager.check_package_manager(provider_id).await
             .map_err(|e| ExtismError::msg(e.to_string()))?;
         serde_json::to_string(&result).map_err(|e| ExtismError::msg(e.to_string()))
     })
@@ -5518,6 +5551,41 @@ host_fn!(pub cognia_launch_activate(user_data: HostContext; input: String) -> St
 });
 
 // ============================================================================
+// Proposed (experimental) API tier
+// ============================================================================
+
+/// Enforce the proposed-API opt-in for a host function: allows the call when the
+/// function is stable/compat, or when the current plugin listed the function's
+/// proposal in `plugin.enabled_api_proposals`; otherwise rejects it.
+async fn enforce_api_proposal(ctx: &HostContext, fn_name: &str) -> Result<(), ExtismError> {
+    if crate::plugin::proposals::proposal_for(fn_name).is_none() {
+        return Ok(());
+    }
+    let plugin_id = require_current_plugin_id(ctx).await?;
+    let enabled = {
+        let reg = ctx.plugin_registry.read().await;
+        reg.get(&plugin_id)
+            .map(|p| p.manifest.plugin.enabled_api_proposals.clone())
+            .unwrap_or_default()
+    };
+    crate::plugin::proposals::enforce(&enabled, fn_name).map_err(ExtismError::msg)
+}
+
+// Experimental proposed-tier host function. Requires opting into the
+// `experimental-ping` proposal; returns `{ "pong": true }`. Exists to exercise
+// the proposed-API enforcement + contract parity end-to-end.
+host_fn!(pub cognia_experimental_ping(user_data: HostContext; input: String) -> String {
+    let ctx = user_data.get()?;
+    let ctx = ctx.lock().map_err(|_| log_boundary_error(None, "context", "lock failed"))?.clone();
+    let rt = HostRuntimeBridge::capture()?;
+    rt.block_on(async {
+        enforce_api_proposal(&ctx, "cognia_experimental_ping").await?;
+        let _ = &input;
+        Ok::<_, ExtismError>(serde_json::json!({ "pong": true }).to_string())
+    })
+});
+
+// ============================================================================
 // Build all host functions into a Vec for Extism PluginBuilder
 // ============================================================================
 
@@ -6389,6 +6457,13 @@ pub fn build_host_functions(user_data: UserData<HostContext>) -> Vec<extism::Fun
             user_data.clone(),
             cognia_launch_activate,
         ),
+        extism::Function::new(
+            "cognia_experimental_ping",
+            [ValType::I64],
+            [ValType::I64],
+            user_data.clone(),
+            cognia_experimental_ping,
+        ),
     ]
 }
 
@@ -6400,6 +6475,109 @@ mod tests {
     use crate::plugin::permissions::PermissionManager;
     use crate::provider::registry::ProviderRegistry;
     use std::path::PathBuf;
+
+    // ------------------------------------------------------------------
+    // Contract schema fixtures (Phase E1)
+    // ------------------------------------------------------------------
+    fn load_host_contract() -> serde_json::Value {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../plugin-sdk-ts/host-contract.json");
+        let raw = std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("read host-contract.json ({}): {}", path, e));
+        serde_json::from_str(&raw).expect("host-contract.json is valid JSON")
+    }
+
+    fn contract_fn<'a>(contract: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+        contract["functions"]
+            .as_array()
+            .expect("functions array")
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap_or_else(|| panic!("function {} missing from contract", name))
+    }
+
+    fn sample_from_schema(schema: &serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        if let Some(first) = schema.get("enum").and_then(|v| v.as_array()).and_then(|a| a.first()) {
+            return first.clone();
+        }
+        match schema.get("type").and_then(|v| v.as_str()) {
+            Some("object") => {
+                let mut map = serde_json::Map::new();
+                if let Some(props) = schema.get("properties").and_then(|v| v.as_object()) {
+                    for (k, sub) in props {
+                        map.insert(k.clone(), sample_from_schema(sub));
+                    }
+                }
+                Value::Object(map)
+            }
+            Some("array") => {
+                let item = schema.get("items").map(sample_from_schema).unwrap_or(Value::Null);
+                Value::Array(vec![item])
+            }
+            Some("string") => Value::String("sample".to_string()),
+            Some("integer") => Value::from(1u64),
+            Some("number") => Value::from(1.5f64),
+            Some("boolean") => Value::Bool(true),
+            _ => Value::Object(serde_json::Map::new()),
+        }
+    }
+
+    #[test]
+    fn test_contract_schemas_present_and_synced() {
+        let contract = load_host_contract();
+        assert_eq!(contract["functionSchemaVersion"], serde_json::json!(1));
+        let fns = contract["functions"].as_array().unwrap();
+        assert_eq!(fns.len(), 121, "contract must list 121 functions");
+        for f in fns {
+            assert!(
+                f.get("schema").is_some(),
+                "function {} missing schema",
+                f["name"]
+            );
+        }
+        // The readers fixed in Phase E now take JSON objects with these fields.
+        for (name, required) in [
+            ("cognia_config_get", "key"),
+            ("cognia_health_check_environment", "envType"),
+            ("cognia_health_check_package_manager", "provider"),
+            ("cognia_download_verify", "expectedHash"),
+        ] {
+            let input = &contract_fn(&contract, name)["schema"]["input"];
+            assert_eq!(input["type"], "object", "{} input must be an object", name);
+            let req = input["required"].as_array().unwrap();
+            assert!(
+                req.iter().any(|v| v == required),
+                "{} schema must require '{}'",
+                name,
+                required
+            );
+        }
+    }
+
+    #[test]
+    fn test_contract_input_schemas_deserialize_into_rust_structs() {
+        let contract = load_host_contract();
+        macro_rules! check {
+            ($name:expr, $ty:ty) => {{
+                let input = &contract_fn(&contract, $name)["schema"]["input"];
+                let sample = sample_from_schema(input);
+                let parsed: Result<$ty, _> = serde_json::from_value(sample.clone());
+                assert!(
+                    parsed.is_ok(),
+                    "{} schema sample {} does not deserialize into {}: {:?}",
+                    $name,
+                    sample,
+                    stringify!($ty),
+                    parsed.err()
+                );
+            }};
+        }
+        check!("cognia_http_request", HttpRequestInput);
+        check!("cognia_log", LogInput);
+        check!("cognia_process_exec", ProcessExecInput);
+        check!("cognia_process_exec_shell", ProcessShellInput);
+        check!("cognia_process_which", ProcessLookupInput);
+    }
 
     fn make_host_context() -> HostContext {
         let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
@@ -6447,7 +6625,7 @@ mod tests {
         let ctx = make_host_context();
         let user_data = create_user_data(ctx);
         let functions = build_host_functions(user_data);
-        assert_eq!(functions.len(), 120);
+        assert_eq!(functions.len(), 121);
     }
 
     #[test]

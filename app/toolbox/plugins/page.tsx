@@ -100,20 +100,15 @@ import type {
   PluginSettingDeclaration,
   ScaffoldResult,
   ValidationResult,
+  ExtensionPointDefinition,
+  ExtensionPointMatrix,
+  ToolExtensionPointId,
+  OptionalExtensionPointId,
 } from "@/types/plugin";
 import type { ToolboxMarketplaceListing } from "@/types/toolbox-marketplace";
 
 const MARKETPLACE_CATALOG = normalizeMarketplaceCatalog(rawMarketplaceCatalog);
-const EXTENSION_POINT_MATRIX = rawExtensionPointMatrix;
-type ExtensionPointDefinition = (typeof EXTENSION_POINT_MATRIX.pluginPoints)[number];
-type ToolExtensionPointId =
-  | "tool-text"
-  | "tool-declarative-ui"
-  | "tool-iframe-ui";
-type OptionalExtensionPointId =
-  | "event-listener"
-  | "log-listener"
-  | "settings-schema";
+const EXTENSION_POINT_MATRIX = rawExtensionPointMatrix as ExtensionPointMatrix;
 
 const TOOL_EXTENSION_POINT_IDS: ToolExtensionPointId[] = [
   "tool-text",
