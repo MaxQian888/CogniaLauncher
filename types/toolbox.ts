@@ -66,6 +66,24 @@ export type ToolDataType =
   | 'html';
 
 // ============================================================================
+// Smart detection (DevToys IDataTypeDetector model)
+// ============================================================================
+
+/** A detected content type with a confidence score (0..1, higher = more specific). */
+export interface DetectionResult {
+  dataType: ToolDataType;
+  /** 0..1 — higher means a more specific/confident match. */
+  confidence: number;
+}
+
+/** A tool suggestion derived from detecting an input's content type. */
+export interface ToolSuggestion {
+  toolId: string;
+  dataType: ToolDataType;
+  confidence: number;
+}
+
+// ============================================================================
 // Tool Definition
 // ============================================================================
 
@@ -122,6 +140,29 @@ export type ToolExecutionErrorKind =
 export interface ToolExecutionError {
   kind: ToolExecutionErrorKind;
   message: string;
+}
+
+// ============================================================================
+// Backend-assisted tool payloads
+// ============================================================================
+
+/** Structured X.509 certificate details from the `toolbox_decode_certificate` command. */
+export interface CertificateInfo {
+  subject: string;
+  issuer: string;
+  serialNumber: string;
+  version: number;
+  notBefore: string;
+  notAfter: string;
+  isExpired: boolean;
+  isSelfSigned: boolean;
+  signatureAlgorithm: string;
+  publicKeyAlgorithm: string;
+  publicKeyBits: number | null;
+  subjectAltNames: string[];
+  keyUsage: string[];
+  fingerprintSha1: string;
+  fingerprintSha256: string;
 }
 
 export type ToolProgressPhase = 'running' | 'complete' | 'failed' | 'cancelled';

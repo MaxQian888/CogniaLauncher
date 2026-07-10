@@ -39,6 +39,14 @@ describe('detect', () => {
     expect(topType('rgb(59, 130, 246)')).toBe('color');
   });
 
+  it('detects XML, CSV, and TOML structures', () => {
+    expect(topType('<root><child>hi</child></root>')).toBe('xml');
+    expect(detect('name,age\nJane,30\nJohn,25').map((d) => d.dataType)).toContain('csv');
+    expect(
+      detect('[package]\nname = "cognia"\nversion = "1.0"').map((d) => d.dataType),
+    ).toContain('toml');
+  });
+
   it('distinguishes base64url (has -/_) from standard base64', () => {
     expect(detect('aGVsbG8td29ybGQ_').map((d) => d.dataType)).toContain('base64url');
     const std = detect('SGVsbG8sIENvZ25pYSE=').map((d) => d.dataType);

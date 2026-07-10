@@ -426,9 +426,11 @@
 - **功能**: WASM 插件运行时、权限管理、市场安装、本地导入
 
 #### 工具箱系统
-- **后端**: `src-tauri/src/commands/toolbox.rs` - 4 条工具箱命令
+- **总览**: `llmdoc/overview/toolbox-system.md` - 系统概览（50+ 内置工具、smart-detect、后端桥）
+- **后端**: `src-tauri/src/commands/toolbox.rs` - 6 条工具箱命令（含证书解码、公网 IP）
 - **前端**: `app/toolbox/page.tsx` - 工具箱页面
-- **组件**: `components/toolbox/` - 工具箱组件
+- **组件**: `components/toolbox/` - 工具箱组件与 `tools/` 内置工具实现
+- **注册表**: `lib/constants/toolbox.ts` - `TOOL_REGISTRY` / `defineTool`
 - **Hook**: `hooks/toolbox/use-toolbox.ts` - 工具箱操作 Hook
 - **状态**: `lib/stores/toolbox.ts` - 工具箱存储
 - **功能**: 密码生成器、UUID 生成器、颜色选择器、时间戳转换器、哈希生成器、Lorem 生成器

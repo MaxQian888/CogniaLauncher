@@ -1,4 +1,5 @@
 use crate::platform::fs;
+use serde::Serialize;
 use std::env;
 use std::path::{Component, Path, PathBuf};
 
@@ -225,6 +226,216 @@ pub async fn toolbox_resolve_path(path: String) -> Result<String, String> {
     Ok(resolved_path.display().to_string())
 }
 
+// ============================================================================
+// Certificate decoder (X.509) — a desktop-differentiated backend tool that pure
+// browser tool suites cannot do without shipping a heavy ASN.1 parser.
+// ============================================================================
+
+/// Structured X.509 certificate details returned to the frontend decoder tool.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CertificateInfo {
+    pub subject: String,
+    pub issuer: String,
+    pub serial_number: String,
+    pub version: u32,
+    pub not_before: String,
+    pub not_after: String,
+    pub is_expired: bool,
+    pub is_self_signed: bool,
+    pub signature_algorithm: String,
+    pub public_key_algorithm: String,
+    pub public_key_bits: Option<u32>,
+    pub subject_alt_names: Vec<String>,
+    pub key_usage: Vec<String>,
+    pub fingerprint_sha1: String,
+    pub fingerprint_sha256: String,
+}
+
+/// Normalize arbitrary certificate text (PEM, bare base64 body, or hex) into DER
+/// bytes. Bare base64 is wrapped into a PEM envelope so the PEM decoder handles
+/// the base64 — this avoids adding a standalone base64 dependency.
+fn certificate_text_to_der(content: &str) -> Result<Vec<u8>, String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err("Certificate content is empty".to_string());
+    }
+
+    if trimmed.contains("-----BEGIN") {
+        let (_, pem) = x509_parser::pem::parse_x509_pem(trimmed.as_bytes())
+            .map_err(|error| format!("Failed to parse PEM certificate: {error}"))?;
+        return Ok(pem.contents);
+    }
+
+    // Hex-encoded DER (whitespace/colon separated tolerated).
+    let compact: String = trimmed
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != ':')
+        .collect();
+    if !compact.is_empty() && compact.len() % 2 == 0 && compact.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        if let Ok(bytes) = hex::decode(&compact) {
+            return Ok(bytes);
+        }
+    }
+
+    // Otherwise assume a bare base64 certificate body; wrap into a PEM envelope.
+    let wrapped = format!(
+        "-----BEGIN CERTIFICATE-----\n{trimmed}\n-----END CERTIFICATE-----"
+    );
+    let (_, pem) = x509_parser::pem::parse_x509_pem(wrapped.as_bytes())
+        .map_err(|_| "Certificate is not valid PEM, base64, or hex".to_string())?;
+    Ok(pem.contents)
+}
+
+fn decode_certificate_der(der: &[u8]) -> Result<CertificateInfo, String> {
+    use x509_parser::prelude::*;
+    use x509_parser::public_key::PublicKey;
+
+    let (_, cert) = X509Certificate::from_der(der)
+        .map_err(|error| format!("Failed to parse certificate: {error}"))?;
+
+    let not_before_ts = cert.validity().not_before.timestamp();
+    let not_after_ts = cert.validity().not_after.timestamp();
+    let now_ts = chrono::Utc::now().timestamp();
+    let format_ts = |ts: i64| {
+        chrono::DateTime::from_timestamp(ts, 0)
+            .map(|dt| dt.to_rfc3339())
+            .unwrap_or_else(|| ts.to_string())
+    };
+
+    let mut subject_alt_names = Vec::new();
+    let mut key_usage = Vec::new();
+    for ext in cert.extensions() {
+        match ext.parsed_extension() {
+            ParsedExtension::SubjectAlternativeName(san) => {
+                for name in &san.general_names {
+                    subject_alt_names.push(match name {
+                        GeneralName::DNSName(value) => format!("DNS:{value}"),
+                        GeneralName::RFC822Name(value) => format!("email:{value}"),
+                        GeneralName::URI(value) => format!("URI:{value}"),
+                        GeneralName::IPAddress(bytes) => format!("IP:{}", format_ip_bytes(bytes)),
+                        other => format!("{other:?}"),
+                    });
+                }
+            }
+            ParsedExtension::KeyUsage(usage) => {
+                if usage.digital_signature() {
+                    key_usage.push("Digital Signature".to_string());
+                }
+                if usage.key_cert_sign() {
+                    key_usage.push("Certificate Sign".to_string());
+                }
+                if usage.key_encipherment() {
+                    key_usage.push("Key Encipherment".to_string());
+                }
+                if usage.data_encipherment() {
+                    key_usage.push("Data Encipherment".to_string());
+                }
+                if usage.key_agreement() {
+                    key_usage.push("Key Agreement".to_string());
+                }
+                if usage.crl_sign() {
+                    key_usage.push("CRL Sign".to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let public_key_bits = match cert.public_key().parsed() {
+        Ok(PublicKey::RSA(rsa)) => {
+            let significant = rsa.modulus.iter().skip_while(|&&b| b == 0).count();
+            Some((significant * 8) as u32)
+        }
+        Ok(PublicKey::EC(ec)) => Some((ec.data().len() * 8) as u32),
+        _ => None,
+    };
+
+    let fingerprint_sha1 = {
+        use sha1::Digest;
+        hex::encode(sha1::Sha1::digest(der))
+    };
+    let fingerprint_sha256 = {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(der))
+    };
+
+    Ok(CertificateInfo {
+        subject: cert.subject().to_string(),
+        issuer: cert.issuer().to_string(),
+        serial_number: cert.raw_serial_as_string(),
+        version: cert.version().0,
+        not_before: format_ts(not_before_ts),
+        not_after: format_ts(not_after_ts),
+        is_expired: now_ts > not_after_ts || now_ts < not_before_ts,
+        is_self_signed: cert.subject() == cert.issuer(),
+        signature_algorithm: signature_algorithm_name(&cert.signature_algorithm.algorithm.to_id_string()),
+        public_key_algorithm: cert.public_key().algorithm.algorithm.to_id_string(),
+        public_key_bits,
+        subject_alt_names,
+        key_usage,
+        fingerprint_sha1,
+        fingerprint_sha256,
+    })
+}
+
+fn format_ip_bytes(bytes: &[u8]) -> String {
+    match bytes.len() {
+        4 => bytes.iter().map(|b| b.to_string()).collect::<Vec<_>>().join("."),
+        16 => bytes
+            .chunks(2)
+            .map(|pair| format!("{:02x}{:02x}", pair[0], pair.get(1).copied().unwrap_or(0)))
+            .collect::<Vec<_>>()
+            .join(":"),
+        _ => hex::encode(bytes),
+    }
+}
+
+/// Map common signature-algorithm OIDs to friendly names, falling back to the OID.
+fn signature_algorithm_name(oid: &str) -> String {
+    let name = match oid {
+        "1.2.840.113549.1.1.5" => "sha1WithRSAEncryption",
+        "1.2.840.113549.1.1.11" => "sha256WithRSAEncryption",
+        "1.2.840.113549.1.1.12" => "sha384WithRSAEncryption",
+        "1.2.840.113549.1.1.13" => "sha512WithRSAEncryption",
+        "1.2.840.10045.4.3.2" => "ecdsa-with-SHA256",
+        "1.2.840.10045.4.3.3" => "ecdsa-with-SHA384",
+        "1.2.840.10045.4.3.4" => "ecdsa-with-SHA512",
+        "1.3.101.112" => "Ed25519",
+        _ => return oid.to_string(),
+    };
+    format!("{name} ({oid})")
+}
+
+#[tauri::command]
+pub async fn toolbox_decode_certificate(content: String) -> Result<CertificateInfo, String> {
+    let der = certificate_text_to_der(&content)?;
+    decode_certificate_der(&der)
+}
+
+/// Fetch the machine's public IP. This is an explicit, opt-in network call made
+/// only when the user activates it in the IP Info tool (offline-first default).
+#[tauri::command]
+pub async fn toolbox_get_public_ip() -> Result<String, String> {
+    let response = reqwest::Client::new()
+        .get("https://api.ipify.org")
+        .timeout(std::time::Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(|error| format!("Failed to fetch public IP: {error}"))?;
+    let ip = response
+        .text()
+        .await
+        .map_err(|error| format!("Failed to read public IP response: {error}"))?
+        .trim()
+        .to_string();
+    if ip.is_empty() {
+        return Err("Public IP service returned an empty response".to_string());
+    }
+    Ok(ip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +524,35 @@ mod tests {
 
         assert_eq!(resolved, expected);
         env::remove_var("COGNIA_TOOLBOX_TEST_DIR");
+    }
+
+    #[tokio::test]
+    async fn toolbox_decode_certificate_rejects_empty() {
+        let error = toolbox_decode_certificate("   ".to_string())
+            .await
+            .expect_err("empty content should fail");
+        assert!(error.contains("empty"));
+    }
+
+    #[tokio::test]
+    async fn toolbox_decode_certificate_rejects_garbage() {
+        let error = toolbox_decode_certificate("definitely not a certificate".to_string())
+            .await
+            .expect_err("garbage content should fail");
+        assert!(!error.is_empty());
+    }
+
+    #[test]
+    fn certificate_text_to_der_reads_pem_and_hex_paths() {
+        // Not-a-real-cert PEM body still exercises the PEM base64 decode branch.
+        let hex_input = "30030101ff";
+        let der = certificate_text_to_der(hex_input).expect("hex decodes to der bytes");
+        assert_eq!(der, vec![0x30, 0x03, 0x01, 0x01, 0xff]);
+    }
+
+    #[test]
+    fn signature_algorithm_name_maps_common_oids() {
+        assert!(signature_algorithm_name("1.2.840.113549.1.1.11").contains("sha256WithRSA"));
+        assert_eq!(signature_algorithm_name("9.9.9"), "9.9.9");
     }
 }

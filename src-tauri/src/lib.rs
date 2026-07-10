@@ -1804,6 +1804,8 @@ pub fn run() {
             commands::toolbox::toolbox_read_file_for_tool,
             commands::toolbox::toolbox_write_tool_output,
             commands::toolbox::toolbox_resolve_path,
+            commands::toolbox::toolbox_decode_certificate,
+            commands::toolbox::toolbox_get_public_ip,
             // Winget-specific commands
             commands::winget::winget_pin_list,
             commands::winget::winget_pin_add,

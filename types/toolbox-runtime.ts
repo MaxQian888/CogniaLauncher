@@ -21,7 +21,7 @@ import type {
   PluginSdkCapabilityCoverage,
   PluginToolInfo,
 } from '@/types/plugin';
-import type { PluginHealthStatus } from '@/lib/plugin-governance';
+import type { PluginHealthStatus } from '@/types/plugin';
 
 // ============================================================================
 // Store domain types (relocated from lib/stores/toolbox.ts)
@@ -163,6 +163,13 @@ export interface ToolboxPayloadSectionSummary {
   key: ToolboxConfigSectionKey;
   present: boolean;
   itemCount: number | null;
+}
+
+/** Result of parsing/reading an import file: validated payload or errors. */
+export interface ImportFileResult {
+  ok: boolean;
+  payload?: ToolboxConfigPayload;
+  errors?: string[];
 }
 
 // ============================================================================

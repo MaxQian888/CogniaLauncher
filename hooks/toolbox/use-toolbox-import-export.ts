@@ -9,12 +9,11 @@ import {
   type ToolboxConfigPayload,
   type ToolboxConfigSectionSelection,
 } from '@/lib/toolbox/import-export-schema';
+import type { ImportFileResult } from '@/types/toolbox-runtime';
 
-export interface ImportFileResult {
-  ok: boolean;
-  payload?: ToolboxConfigPayload;
-  errors?: string[];
-}
+// Domain type lives in types/toolbox-runtime.ts per the project's "all domain
+// types live in types/" rule; re-exported here for backward-compatible imports.
+export type { ImportFileResult } from '@/types/toolbox-runtime';
 
 function defaultFileName(): string {
   const date = new Date().toISOString().slice(0, 10);

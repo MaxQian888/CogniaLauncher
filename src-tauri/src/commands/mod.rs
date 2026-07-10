@@ -263,7 +263,8 @@ pub use terminal::{
     SharedTerminalProfileManager,
 };
 pub use toolbox::{
-    toolbox_hash_file, toolbox_read_file_for_tool, toolbox_resolve_path, toolbox_write_tool_output,
+    toolbox_decode_certificate, toolbox_get_public_ip, toolbox_hash_file,
+    toolbox_read_file_for_tool, toolbox_resolve_path, toolbox_write_tool_output,
 };
 pub use updater::{self_check_update, self_update};
 pub use uv::{
