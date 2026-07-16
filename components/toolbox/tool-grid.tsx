@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ToolCard } from '@/components/toolbox/tool-card';
 import { cn } from '@/lib/utils';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 interface ToolGridProps {
   tools: UnifiedTool[];

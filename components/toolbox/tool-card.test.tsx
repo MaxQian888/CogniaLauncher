@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ToolCard } from './tool-card';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({

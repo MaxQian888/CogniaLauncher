@@ -12,7 +12,7 @@ import { getCategoryMeta } from '@/lib/constants/toolbox';
 import { formatRelativeUsedAt } from '@/lib/toolbox/relative-time';
 import { Star, Sparkles, Plug } from 'lucide-react';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 interface ToolCardProps {
   tool: UnifiedTool;

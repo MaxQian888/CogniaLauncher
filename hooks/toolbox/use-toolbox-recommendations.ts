@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 const DEFAULT_LIMIT = 3;
 

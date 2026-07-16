@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { ToolDetailPanel } from './tool-detail-panel';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
