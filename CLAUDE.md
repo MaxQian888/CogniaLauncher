@@ -355,7 +355,7 @@ pnpm test:e2e:headed  # Run in headed mode
   - `settings/`: `use-appearance-config-sync`, `use-background-image`, `use-backup`, `use-path-validation`, `use-proxy-tools`, `use-settings`, `use-settings-search`, `use-settings-shortcuts`, `use-tray-autostart`, `use-tray-menu`, `use-unsaved-changes`
   - `shared/`: `use-clipboard`, `use-keyboard-shortcuts`, `use-mobile`, `use-network`
   - `terminal/`: `use-terminal`
-  - `toolbox/`: `use-tool-preferences`, `use-tool-progress`, `use-toolbox`, `use-toolbox-marketplace`
+  - `toolbox/`: `use-tool-history`, `use-tool-io`, `use-tool-preferences`, `use-tool-progress`, `use-toolbox`, `use-toolbox-import-export`, `use-toolbox-marketplace`, `use-toolbox-recommendations`, `use-toolbox-selection`
   - `wsl/`: `use-wsl`, `use-wsl-information`, `use-wsl-status`
 - `i18n/`, `messages/` - Internationalization (en.json + zh.json, 1700+ keys each)
 
