@@ -72,8 +72,9 @@ export function ToolboxBatchToolbar({ visibleToolIds }: ToolboxBatchToolbarProps
           size="sm"
           variant="outline"
           data-testid="toolbox-batch-export"
-          onClick={() => {
-            const fileName = bulkExportSelection();
+          onClick={async () => {
+            const fileName = await bulkExportSelection();
+            if (!fileName) return;
             toast.success(t('toolbox.importExport.successExport'), {
               description: fileName,
             });

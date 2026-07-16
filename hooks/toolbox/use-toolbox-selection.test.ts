@@ -58,7 +58,7 @@ describe('useToolboxSelection', () => {
     expect(useToolboxStore.getState().favorites).toEqual(['y']);
   });
 
-  it('bulkExportSelection downloads selected ids as a favorites payload', () => {
+  it('bulkExportSelection downloads selected ids as a favorites payload', async () => {
     const createObjectURL = jest.fn(() => 'blob:mock');
     const revokeObjectURL = jest.fn();
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true });
@@ -68,10 +68,10 @@ describe('useToolboxSelection', () => {
       .mockImplementation(() => undefined);
 
     const { result } = renderHook(() => useToolboxSelection());
-    let fileName = '';
-    act(() => {
+    let fileName: string | null = null;
+    await act(async () => {
       result.current.selectAll(['builtin:a']);
-      fileName = result.current.bulkExportSelection();
+      fileName = await result.current.bulkExportSelection();
     });
 
     expect(fileName).toMatch(/^cognia-toolbox-selection-\d{4}-\d{2}-\d{2}\.json$/);
