@@ -238,6 +238,16 @@ export function ShortcutSettings({
         onValueChange={onValueChange}
         t={t}
       />
+      <Separator />
+      <ShortcutItem
+        id="shortcuts-toolbox-overlay"
+        configKey="shortcuts.toolbox_overlay"
+        label={t("settings.shortcutsToolboxOverlay")}
+        description={t("settings.shortcutsToolboxOverlayDesc")}
+        value={localConfig["shortcuts.toolbox_overlay"] || ""}
+        onValueChange={onValueChange}
+        t={t}
+      />
     </div>
   );
 }

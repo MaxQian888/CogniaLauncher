@@ -100,7 +100,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     ];
 
     if (isTauri()) {
-      ids.push("manage_plugins", "install_plugin", "create_plugin");
+      ids.push("toggle_toolbox_overlay", "manage_plugins", "install_plugin", "create_plugin");
     }
 
     if (wslAvailable) {

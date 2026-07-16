@@ -886,6 +886,7 @@ impl Settings {
             ["shortcuts", "toggle_window"] => Some(self.shortcuts.toggle_window.clone()),
             ["shortcuts", "command_palette"] => Some(self.shortcuts.command_palette.clone()),
             ["shortcuts", "quick_search"] => Some(self.shortcuts.quick_search.clone()),
+            ["shortcuts", "toolbox_overlay"] => Some(self.shortcuts.toolbox_overlay.clone()),
             ["env_management", "auto_install_missing"] => {
                 Some(self.env_management.auto_install_missing.to_string())
             }
@@ -1461,6 +1462,9 @@ impl Settings {
             }
             ["shortcuts", "command_palette"] => {
                 self.shortcuts.command_palette = value.to_string();
+            }
+            ["shortcuts", "toolbox_overlay"] => {
+                self.shortcuts.toolbox_overlay = value.to_string();
             }
             ["shortcuts", "quick_search"] => {
                 self.shortcuts.quick_search = value.to_string();

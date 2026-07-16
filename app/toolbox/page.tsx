@@ -47,6 +47,7 @@ import {
   List,
   MoreHorizontal,
   PanelRight,
+  PictureInPicture2,
   Plug,
   ShieldAlert,
   Store,
@@ -55,6 +56,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { getToolboxDetailPath } from '@/lib/toolbox-route';
+import { toggleToolboxOverlay } from '@/lib/toolbox/compact-overlay';
 import type { ToolCategoryFilter } from '@/types/toolbox';
 
 const VALID_CATEGORY_PARAMS = new Set<string>([
@@ -353,6 +355,15 @@ export default function ToolboxPage() {
                       <Upload className="h-3.5 w-3.5" />
                       {t('toolbox.importExport.import')}
                     </DropdownMenuItem>
+                    {isDesktop && (
+                      <DropdownMenuItem
+                        data-testid="toolbox-menu-overlay"
+                        onSelect={() => void toggleToolboxOverlay()}
+                      >
+                        <PictureInPicture2 className="h-3.5 w-3.5" />
+                        {t('toolbox.overlay.title')}
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </ToolbarCluster>

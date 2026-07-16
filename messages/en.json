@@ -1519,6 +1519,10 @@
     "assistance": {
       "browseMarketplace": "Browse Marketplace"
     },
+    "overlay": {
+      "title": "Toolbox Overlay",
+      "hide": "Hide overlay"
+    },
     "clipboard": {
       "hintTitle": "Clipboard detection available",
       "hintDesc": "Let the toolbox suggest matching tools for copied content whenever the window regains focus. The clipboard is only read while this page is open — and only after you enable it here.",
@@ -4479,6 +4483,8 @@
     "shortcutsCommandPaletteDesc": "Open the command palette from anywhere",
     "shortcutsQuickSearch": "Quick Search",
     "shortcutsQuickSearchDesc": "Open package search from anywhere",
+    "shortcutsToolboxOverlay": "Toolbox Overlay",
+    "shortcutsToolboxOverlayDesc": "Toggle the always-on-top compact toolbox window",
     "shortcutsRecording": "Press keys...",
     "shortcutsReset": "Reset to Default",
     "shortcutsDesktopOnly": "Global shortcuts are only available in the desktop app",
@@ -5347,6 +5353,7 @@
       "managePlugins": "Manage Plugins",
       "installPlugin": "Install Plugin",
       "createPlugin": "Create New Plugin",
+      "toggleToolboxOverlay": "Toggle Toolbox Overlay",
       "wslLaunchDefault": "Launch Default WSL",
       "wslShutdownAll": "Shutdown All WSL Distros",
       "wslOpenTerminal": "Open Default WSL Terminal"

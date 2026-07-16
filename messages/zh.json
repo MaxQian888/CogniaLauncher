@@ -1519,6 +1519,10 @@
     "assistance": {
       "browseMarketplace": "浏览市场"
     },
+    "overlay": {
+      "title": "工具箱悬浮窗",
+      "hide": "隐藏悬浮窗"
+    },
     "clipboard": {
       "hintTitle": "剪贴板检测可用",
       "hintDesc": "启用后，窗口重新获得焦点时，工具箱会根据剪贴板内容推荐匹配的工具。仅在本页面打开且你在此启用后才会读取剪贴板。",
@@ -4433,6 +4437,8 @@
     "shortcutsCommandPaletteDesc": "从任何位置打开命令面板",
     "shortcutsQuickSearch": "快速搜索",
     "shortcutsQuickSearchDesc": "从任何位置打开包搜索",
+    "shortcutsToolboxOverlay": "工具箱悬浮窗",
+    "shortcutsToolboxOverlayDesc": "切换置顶的紧凑工具箱窗口",
     "shortcutsRecording": "请按下按键...",
     "shortcutsReset": "恢复默认",
     "shortcutsDesktopOnly": "全局快捷键仅在桌面应用中可用",
@@ -5301,6 +5307,7 @@
       "managePlugins": "管理插件",
       "installPlugin": "安装插件",
       "createPlugin": "创建新插件",
+      "toggleToolboxOverlay": "切换工具箱悬浮窗",
       "wslLaunchDefault": "启动默认 WSL",
       "wslShutdownAll": "关闭全部 WSL 发行版",
       "wslOpenTerminal": "打开默认 WSL 终端"
