@@ -43,6 +43,13 @@ const EXIT_USAGE_ERROR: i32 = 2;
 
 const SUBCOMMANDS: &[&str] = &[
     "hook",
+    "run",
+    "tasks",
+    "watch",
+    "exec",
+    "which",
+    "shell",
+    "project",
     "search",
     "install",
     "uninstall",
@@ -81,7 +88,17 @@ const PIN_SUBCOMMANDS: &[&str] = &["set", "remove", "list"];
 const IGNORE_SUBCOMMANDS: &[&str] = &["add", "remove", "list"];
 const OPTIONS_SUBCOMMANDS: &[&str] = &["get", "set", "reset", "list"];
 const QUEUE_SUBCOMMANDS: &[&str] = &["list"];
-const ENV_SUBCOMMANDS: &[&str] = &["list", "install", "use", "detect", "remove", "resolve"];
+const ENV_SUBCOMMANDS: &[&str] = &[
+    "list",
+    "install",
+    "use",
+    "detect",
+    "remove",
+    "resolve",
+    "unset-session",
+    "sessions",
+    "upgrade",
+];
 const CONFIG_SUBCOMMANDS: &[&str] = &["get", "set", "list", "reset", "export", "import"];
 const BACKUP_SUBCOMMANDS: &[&str] = &["list", "create", "restore", "delete"];
 const PROFILES_SUBCOMMANDS: &[&str] = &[
@@ -205,11 +222,283 @@ pub fn handle_cli(app: &tauri::AppHandle) -> Option<i32> {
             "download" => cmd_download(&ctx, &subcmd.matches, json_mode).await,
             "wsl" => cmd_wsl(&ctx, &subcmd.matches, json_mode).await,
             "hook" => cmd_hook(&ctx, &subcmd.matches).await,
+            "run" => cmd_run(&ctx, &subcmd.matches, json_mode).await,
+            "exec" => cmd_exec(&ctx, &subcmd.matches, json_mode).await,
+            "which" => cmd_which(&ctx, &subcmd.matches, json_mode).await,
+            "shell" => cmd_shell(&ctx, &subcmd.matches, json_mode).await,
+            "project" => cmd_project(&ctx, &subcmd.matches, json_mode).await,
+            "tasks" => cmd_tasks(&subcmd.matches, json_mode).await,
+            "watch" => cmd_watch(&ctx, &subcmd.matches, json_mode).await,
             other => usage_error(other, json_mode, format!("Unknown subcommand: {}", other)),
         }
     });
 
     Some(exit_code)
+}
+
+// ── run / tasks / watch (project task runner) ───────────────────
+
+/// Console sink for live task output (suppressed in --json mode).
+fn task_print_sink(json_mode: bool) -> crate::core::task_runner::TaskEventSink {
+    use crate::core::task_runner::{TaskEvent, TaskStatus};
+    std::sync::Arc::new(move |event| {
+        if json_mode {
+            return;
+        }
+        match event {
+            TaskEvent::TaskStarted { name, .. } => eprintln!("[{}] started", name),
+            TaskEvent::OutputLine { name, stream, line } => {
+                if stream == "stderr" {
+                    eprintln!("[{}] {}", name, line);
+                } else {
+                    println!("[{}] {}", name, line);
+                }
+            }
+            TaskEvent::TaskFinished {
+                name,
+                status,
+                duration_ms,
+            } => match status {
+                TaskStatus::Succeeded => {
+                    eprintln!("[{}] ok ({} ms)", name, duration_ms)
+                }
+                TaskStatus::Failed { message, .. } => {
+                    eprintln!("[{}] FAILED: {}", name, message)
+                }
+                TaskStatus::Skipped { reason } => {
+                    eprintln!("[{}] skipped ({:?})", name, reason)
+                }
+            },
+        }
+    })
+}
+
+/// Split `cognia run build -- --release` positionals into task names and
+/// passthrough args (clap folds post-`--` values into the same positional).
+fn split_task_invocation(values: &[String]) -> (Vec<String>, Vec<String>) {
+    let split = values
+        .iter()
+        .position(|value| value.starts_with('-'))
+        .unwrap_or(values.len());
+    (values[..split].to_vec(), values[split..].to_vec())
+}
+
+fn task_dir(
+    args: &std::collections::HashMap<String, tauri_plugin_cli::ArgData>,
+) -> std::path::PathBuf {
+    get_string(args, "dir")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+/// Shared trust-refusal handling for task runs.
+fn task_trust_exit(
+    command: &str,
+    json_mode: bool,
+    report: &crate::core::task_runner::TaskRunReport,
+) -> Option<i32> {
+    let prompt = report.trust_required.as_ref()?;
+    if json_mode {
+        print_json(&cli_error_envelope(
+            command,
+            "trust_required",
+            format!(
+                "project not trusted ({}): review {} and run 'cognia manifest trust'",
+                prompt.reason, prompt.manifest_path
+            ),
+        ));
+    } else {
+        eprintln!(
+            "Tasks not run: {} is not trusted ({}).",
+            prompt.manifest_path, prompt.reason
+        );
+        for line in prompt.commands.iter().chain(prompt.tasks.iter()).take(20) {
+            eprintln!("  {}", line);
+        }
+        eprintln!("Review the surface above, then run 'cognia manifest trust <dir>'.");
+    }
+    Some(EXIT_ERROR)
+}
+
+async fn cmd_run(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "run";
+    let args = &matches.args;
+    let values = get_string_list(args, "task");
+    let (names, passthrough) = split_task_invocation(&values);
+    if names.is_empty() {
+        return usage_error(COMMAND, json_mode, "task name required".to_string());
+    }
+    let dir = task_dir(args);
+    let options = crate::core::task_runner::TaskRunOptions {
+        args: passthrough,
+        jobs: get_string(args, "jobs")
+            .and_then(|jobs| jobs.parse().ok())
+            .unwrap_or(0),
+        force: get_flag(args, "force"),
+    };
+    let manager = crate::core::EnvironmentManager::new(ctx.registry.clone());
+    let report = match crate::core::task_runner::run_tasks(
+        &dir,
+        &names,
+        options,
+        &manager,
+        task_print_sink(json_mode),
+    )
+    .await
+    {
+        Ok(report) => report,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    if let Some(code) = task_trust_exit(COMMAND, json_mode, &report) {
+        return code;
+    }
+    for warning in &report.warnings {
+        eprintln!("warning: {}", warning);
+    }
+    if json_mode {
+        print_json(&cli_success_envelope(
+            COMMAND,
+            serde_json::to_value(&report).unwrap_or_default(),
+        ));
+    }
+    if report.failed {
+        EXIT_ERROR
+    } else {
+        EXIT_OK
+    }
+}
+
+async fn cmd_tasks(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    const COMMAND: &str = "tasks";
+    let args = &matches.args;
+    let dir = task_dir(args);
+    let include_hidden = get_flag(args, "all");
+    let entries = match crate::core::task_runner::list_tasks(&dir).await {
+        Ok(entries) => entries,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    let visible: Vec<_> = entries
+        .into_iter()
+        .filter(|entry| include_hidden || !entry.hide)
+        .collect();
+    if json_mode {
+        print_json(&cli_success_envelope(
+            COMMAND,
+            serde_json::to_value(&visible).unwrap_or_default(),
+        ));
+        return EXIT_OK;
+    }
+    if visible.is_empty() {
+        println!("No tasks defined (cognia.toml [tasks] or cognia-tasks/)");
+        return EXIT_OK;
+    }
+    for entry in &visible {
+        let freshness = match entry.up_to_date {
+            Some(true) => " [up-to-date]",
+            Some(false) => " [stale]",
+            None => "",
+        };
+        let source = if entry.file_task { " (file)" } else { "" };
+        println!(
+            "{:<24} {}{}{}",
+            entry.name,
+            entry.description.as_deref().unwrap_or(""),
+            source,
+            freshness
+        );
+    }
+    EXIT_OK
+}
+
+async fn cmd_watch(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "watch";
+    let args = &matches.args;
+    let Some(task_name) = get_string(args, "task") else {
+        return usage_error(COMMAND, json_mode, "task name required".to_string());
+    };
+    let dir = task_dir(args);
+    let jobs = get_string(args, "jobs")
+        .and_then(|jobs| jobs.parse().ok())
+        .unwrap_or(0);
+    let manager = crate::core::EnvironmentManager::new(ctx.registry.clone());
+    let sink = task_print_sink(false);
+
+    // Debounced FS watcher over the project directory; freshness gating keeps
+    // re-runs cheap and prevents output-triggered loops for tasks that
+    // declare sources/outputs.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut debouncer = match notify_debouncer_mini::new_debouncer(
+        std::time::Duration::from_millis(400),
+        move |result: notify_debouncer_mini::DebounceEventResult| {
+            if let Ok(events) = result {
+                let _ = tx.send(events);
+            }
+        },
+    ) {
+        Ok(debouncer) => debouncer,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    if let Err(err) = debouncer
+        .watcher()
+        .watch(&dir, notify::RecursiveMode::Recursive)
+    {
+        return runtime_error(COMMAND, json_mode, err.to_string());
+    }
+
+    eprintln!(
+        "Watching {} — re-running '{}' on changes (Ctrl+C to stop)",
+        dir.display(),
+        task_name
+    );
+    loop {
+        let report = match crate::core::task_runner::run_tasks(
+            &dir,
+            std::slice::from_ref(&task_name),
+            crate::core::task_runner::TaskRunOptions {
+                jobs,
+                ..Default::default()
+            },
+            &manager,
+            sink.clone(),
+        )
+        .await
+        {
+            Ok(report) => report,
+            Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+        };
+        if let Some(code) = task_trust_exit(COMMAND, json_mode, &report) {
+            return code;
+        }
+
+        // Wait for the next debounced change without blocking Ctrl+C.
+        loop {
+            match rx.try_recv() {
+                Ok(_) => break,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    let ctrl_c = tokio::signal::ctrl_c();
+                    tokio::select! {
+                        _ = ctrl_c => {
+                            eprintln!("watch stopped");
+                            return EXIT_OK;
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return runtime_error(COMMAND, json_mode, "watcher stopped".to_string());
+                }
+            }
+        }
+    }
 }
 
 // ── Arg helpers ──────────────────────────────────────────────────
@@ -1746,12 +2035,596 @@ async fn cmd_hook(ctx: &CliContext, matches: &tauri_plugin_cli::Matches) -> i32 
             }
             0
         }
+        "install" | "uninstall" => {
+            let shell = get_string(&subcmd.matches.args, "shell")
+                .as_deref()
+                .and_then(env::ShellType::from_id)
+                .unwrap_or_else(env::ShellType::detect);
+            let result = if subcmd.name == "install" {
+                crate::core::shell_hook::install_hook(shell).await
+            } else {
+                crate::core::shell_hook::uninstall_hook(shell).await
+            };
+            match result {
+                Ok(status) => {
+                    println!(
+                        "{} hook for {} ({})",
+                        if subcmd.name == "install" { "Installed" } else { "Removed" },
+                        status.shell,
+                        status.config_path.as_deref().unwrap_or("-")
+                    );
+                    EXIT_OK
+                }
+                Err(e) => {
+                    eprintln!("hook {} failed: {}", subcmd.name, e);
+                    EXIT_ERROR
+                }
+            }
+        }
+        "status" => {
+            for status in crate::core::shell_hook::all_status() {
+                println!(
+                    "{:<12} supported={} installed={} {}",
+                    status.shell,
+                    status.supported,
+                    status.installed,
+                    status.config_path.as_deref().unwrap_or("")
+                );
+            }
+            EXIT_OK
+        }
+        "doctor" => {
+            let root_dir = ctx.settings.get_root_dir();
+            let state_dir = ctx.settings.get_state_dir();
+            let projects = {
+                let registry = crate::core::create_shared_project_registry(
+                    state_dir,
+                    ctx.registry.clone(),
+                );
+                let mut reg = registry.write().await;
+                let _ = reg.load().await;
+                reg.list()
+            };
+            let manager = EnvironmentManager::new(ctx.registry.clone());
+            let report =
+                crate::core::shell_hook::gather_report(root_dir, projects, &manager).await;
+            for check in &report.checks {
+                println!(
+                    "[{}] {}: {} — {}",
+                    check.level, check.id, check.title, check.detail
+                );
+            }
+            if report.overall == "ok" {
+                EXIT_OK
+            } else {
+                EXIT_ERROR
+            }
+        }
         other => {
             eprintln!("Unknown hook subcommand: {}", other);
             EXIT_USAGE_ERROR
         }
     }
 }
+
+// ── exec / which / shell (activated-environment execution) ──────
+
+/// Build the activated process env for a directory, with optional
+/// `tool@version` overrides layered on top (mise `x node@22 -- cmd`).
+async fn activated_env_for(
+    ctx: &CliContext,
+    dir: &std::path::Path,
+    overrides: &[String],
+) -> std::collections::HashMap<String, String> {
+    let manager = EnvironmentManager::new(ctx.registry.clone());
+    let detected: Vec<crate::core::DetectedEnvironment> = overrides
+        .iter()
+        .filter_map(|spec| {
+            let (tool, version) = spec.split_once('@')?;
+            Some(crate::core::DetectedEnvironment {
+                env_type: EnvironmentManager::logical_env_type(tool),
+                version: version.to_string(),
+                source: "cli".to_string(),
+                source_path: None,
+                source_type: "session".to_string(),
+                candidates: Vec::new(),
+            })
+        })
+        .collect();
+    let dir_env =
+        crate::core::shell_hook::build_dir_environment(dir, &manager, &detected).await;
+    for warning in &dir_env.warnings {
+        eprintln!("warning: {}", warning);
+    }
+    crate::core::task_runner::assemble_process_env(&dir_env.mods)
+}
+
+async fn cmd_exec(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "exec";
+    let args = &matches.args;
+    let values = get_string_list(args, "command");
+    // Leading `tool@version` values are overrides; the rest is the command.
+    let split = values
+        .iter()
+        .position(|value| !value.contains('@'))
+        .unwrap_or(values.len());
+    let (overrides, command) = values.split_at(split);
+    if command.is_empty() {
+        return usage_error(
+            COMMAND,
+            json_mode,
+            "command required (cognia exec [tool@version ...] -- <command>)".to_string(),
+        );
+    }
+    let dir = task_dir(args);
+    let env = activated_env_for(ctx, &dir, overrides).await;
+
+    let program = &command[0];
+    let mut child = std::process::Command::new(program);
+    child.args(&command[1..]);
+    child.current_dir(&dir);
+    child.env_clear();
+    child.envs(&env);
+    match child.status() {
+        Ok(status) => status.code().unwrap_or(EXIT_ERROR),
+        Err(e) => runtime_error(COMMAND, json_mode, format!("failed to run {}: {}", program, e)),
+    }
+}
+
+async fn cmd_which(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "which";
+    let args = &matches.args;
+    let Some(binary) = get_string(args, "binary") else {
+        return usage_error(COMMAND, json_mode, "binary name required".to_string());
+    };
+    let dir = task_dir(args);
+    let env = activated_env_for(ctx, &dir, &[]).await;
+    let path = env.get("PATH").cloned().unwrap_or_default();
+    match which::which_in(&binary, Some(&path), &dir) {
+        Ok(found) => {
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::json!({ "binary": binary, "path": found.display().to_string() }),
+                ));
+            } else {
+                println!("{}", found.display());
+            }
+            EXIT_OK
+        }
+        Err(_) => {
+            if json_mode {
+                print_json(&cli_error_envelope(
+                    COMMAND,
+                    "not_found",
+                    format!("{} not found in the activated PATH", binary),
+                ));
+            } else {
+                eprintln!("{} not found in the activated PATH", binary);
+            }
+            EXIT_ERROR
+        }
+    }
+}
+
+async fn cmd_shell(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "shell";
+    let args = &matches.args;
+    let dir = task_dir(args);
+    let env = activated_env_for(ctx, &dir, &[]).await;
+
+    let shell = get_string(args, "shell").unwrap_or_else(|| {
+        if cfg!(windows) {
+            "powershell".to_string()
+        } else {
+            std::env::var("SHELL").unwrap_or_else(|_| "sh".to_string())
+        }
+    });
+
+    eprintln!(
+        "Entering activated subshell for {} (exit to leave)",
+        dir.display()
+    );
+    let mut child = std::process::Command::new(&shell);
+    child.current_dir(&dir);
+    child.env_clear();
+    child.envs(&env);
+    // Mark the nesting so prompts/tools can detect it.
+    child.env("COGNIA_SHELL", "1");
+    match child.status() {
+        Ok(status) => status.code().unwrap_or(EXIT_ERROR),
+        Err(e) => runtime_error(COMMAND, json_mode, format!("failed to spawn {}: {}", shell, e)),
+    }
+}
+
+// ── project (workspace registry) ─────────────────────────────────
+
+async fn cmd_project(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "project";
+    let subcmd = match matches.subcommand.as_ref() {
+        Some(s) => s,
+        None => {
+            return usage_error(
+                COMMAND,
+                json_mode,
+                "project subcommand required (list, add, remove, refresh, trust, profile)"
+                    .to_string(),
+            )
+        }
+    };
+    let args = &subcmd.matches.args;
+    let registry = crate::core::create_shared_project_registry(
+        ctx.settings.get_state_dir(),
+        ctx.registry.clone(),
+    );
+    {
+        let mut reg = registry.write().await;
+        if let Err(e) = reg.load().await {
+            return runtime_error(COMMAND, json_mode, e.to_string());
+        }
+    }
+
+    let require_path = || -> Result<String, i32> {
+        get_string(args, "path")
+            .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()))
+            .ok_or(EXIT_USAGE_ERROR)
+    };
+
+    match subcmd.name.as_str() {
+        "list" => {
+            let projects = registry.read().await.list();
+            if json_mode {
+                print_json(&cli_success_envelope(
+                    COMMAND,
+                    serde_json::to_value(&projects).unwrap_or_default(),
+                ));
+            } else if projects.is_empty() {
+                println!("No tracked projects");
+            } else {
+                for project in &projects {
+                    let envs: Vec<String> = project
+                        .detected
+                        .iter()
+                        .map(|d| format!("{}@{}", d.env_type, d.version))
+                        .collect();
+                    println!(
+                        "{:<30} {} {}",
+                        project.name,
+                        project.path,
+                        envs.join(", ")
+                    );
+                }
+            }
+            EXIT_OK
+        }
+        "add" | "refresh" => {
+            let path = match require_path() {
+                Ok(path) => path,
+                Err(code) => return code,
+            };
+            let result = if subcmd.name == "add" {
+                registry.write().await.add(&path).await
+            } else {
+                registry.write().await.refresh(&path).await
+            };
+            match result {
+                Ok(project) => {
+                    if json_mode {
+                        print_json(&cli_success_envelope(
+                            COMMAND,
+                            serde_json::to_value(&project).unwrap_or_default(),
+                        ));
+                    } else {
+                        println!(
+                            "{} {} ({} environments)",
+                            if subcmd.name == "add" { "Tracking" } else { "Refreshed" },
+                            project.path,
+                            project.detected.len()
+                        );
+                    }
+                    EXIT_OK
+                }
+                Err(e) => runtime_error(COMMAND, json_mode, e.to_string()),
+            }
+        }
+        "remove" => {
+            let path = match require_path() {
+                Ok(path) => path,
+                Err(code) => return code,
+            };
+            match registry.write().await.remove(&path).await {
+                Ok(()) => {
+                    if json_mode {
+                        print_json(&cli_success_envelope(
+                            COMMAND,
+                            serde_json::json!({ "removed": path }),
+                        ));
+                    } else {
+                        println!("Stopped tracking {}", path);
+                    }
+                    EXIT_OK
+                }
+                Err(e) => runtime_error(COMMAND, json_mode, e.to_string()),
+            }
+        }
+        "trust" => {
+            // One code path with `cognia manifest trust` (user-approved
+            // alias model): chain-aware grant/revoke with printed surfaces.
+            let path = match require_path() {
+                Ok(path) => path,
+                Err(code) => return code,
+            };
+            manifest_trust_flow(ctx, Some(path), get_flag(args, "revoke"), json_mode).await
+        }
+        "profile" => {
+            let path = match require_path() {
+                Ok(path) => path,
+                Err(code) => return code,
+            };
+            let clear = get_flag(args, "clear");
+            let set = get_string(args, "set");
+            if clear || set.is_some() {
+                let profile = if clear { None } else { set.clone() };
+                if let Some(name) = profile.as_ref() {
+                    let chain = crate::config::manifest::ManifestChain::discover(
+                        std::path::Path::new(&path),
+                    )
+                    .await;
+                    if !chain.merged().profiles.contains_key(name) {
+                        return runtime_error(
+                            COMMAND,
+                            json_mode,
+                            format!("Profile '{}' not found in cognia.toml", name),
+                        );
+                    }
+                }
+                match registry.write().await.set_active_profile(&path, profile).await {
+                    Ok(project) => {
+                        if json_mode {
+                            print_json(&cli_success_envelope(
+                                COMMAND,
+                                serde_json::to_value(&project).unwrap_or_default(),
+                            ));
+                        } else {
+                            println!(
+                                "Active profile for {}: {}",
+                                project.path,
+                                project.active_profile.as_deref().unwrap_or("(none)")
+                            );
+                        }
+                        EXIT_OK
+                    }
+                    Err(e) => runtime_error(COMMAND, json_mode, e.to_string()),
+                }
+            } else {
+                let project = registry.read().await.get(&path);
+                match project {
+                    Some(project) => {
+                        if json_mode {
+                            print_json(&cli_success_envelope(
+                                COMMAND,
+                                serde_json::to_value(&project).unwrap_or_default(),
+                            ));
+                        } else {
+                            println!(
+                                "Active profile: {}",
+                                project.active_profile.as_deref().unwrap_or("(none)")
+                            );
+                        }
+                        EXIT_OK
+                    }
+                    None => runtime_error(
+                        COMMAND,
+                        json_mode,
+                        format!("Project is not tracked: {}", path),
+                    ),
+                }
+            }
+        }
+        other => usage_error(
+            COMMAND,
+            json_mode,
+            format!("Unknown project subcommand: {}", other),
+        ),
+    }
+}
+
+// ── env session subcommands ──────────────────────────────────────
+
+fn cli_session_target(
+    args: &std::collections::HashMap<String, tauri_plugin_cli::ArgData>,
+) -> Result<Option<String>, String> {
+    if get_flag(args, "global-session") {
+        return Ok(None);
+    }
+    match crate::core::session_pin::current_session_id() {
+        Some(id) => Ok(Some(id)),
+        None => Err(
+            "No COGNIA_SESSION_ID in this terminal — install the shell hook              (cognia hook install) or use --global-session"
+                .to_string(),
+        ),
+    }
+}
+
+/// `cognia env upgrade -t node [--bump]` — upgrade to the newest version
+/// matching the detected pin (or the absolute latest with --bump), install it
+/// and write the pin back format-preserving (mise `up` / `up --bump`).
+async fn cmd_env_upgrade(
+    ctx: &CliContext,
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "env.upgrade";
+    let args = &matches.args;
+    let Some(env_type) = get_string(args, "type") else {
+        return usage_error(COMMAND, json_mode, "--type is required");
+    };
+    let dir = task_dir(args);
+    let bump = get_flag(args, "bump");
+    let logical = EnvironmentManager::logical_env_type(&env_type);
+    let manager = EnvironmentManager::new(ctx.registry.clone());
+
+    // 1. Current pin (project detection, global fallback).
+    let detected = match manager.detect_version(&logical, &dir).await {
+        Ok(Some(detected)) => detected,
+        Ok(None) => {
+            return runtime_error(
+                COMMAND,
+                json_mode,
+                format!("No {} version detected for {}", logical, dir.display()),
+            )
+        }
+        Err(e) => return runtime_error(COMMAND, json_mode, e.to_string()),
+    };
+
+    // 2. Resolve the upgrade target against the available versions.
+    let versions = match manager.get_available_versions(&logical, None).await {
+        Ok(versions) => versions,
+        Err(e) => return runtime_error(COMMAND, json_mode, e.to_string()),
+    };
+    let spec = if bump { "latest" } else { detected.version.as_str() };
+    let resolved =
+        crate::core::version_resolve::resolve_spec(&logical, spec, &versions, false);
+    let Some(target) = resolved.version.clone() else {
+        return runtime_error(
+            COMMAND,
+            json_mode,
+            format!(
+                "No version satisfies `{}`: {}",
+                spec,
+                resolved.message.unwrap_or_default()
+            ),
+        );
+    };
+
+    // 3. Install when missing (explicit user action).
+    if let Err(e) = manager.install_version(&logical, &target, None).await {
+        return runtime_error(COMMAND, json_mode, e.to_string());
+    }
+
+    // 4. Update the pin: file pins are written back format-preserving; global
+    //    pins switch the provider's global version.
+    let mut pin_updated = "none";
+    if detected.source_type == "global" || detected.source_path.is_none() {
+        if let Err(e) = manager.set_global_version(&logical, &target, None).await {
+            return runtime_error(COMMAND, json_mode, e.to_string());
+        }
+        pin_updated = "global";
+    } else if let Some(source_path) = detected.source_path.as_ref() {
+        let project_dir = source_path
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .unwrap_or_else(|| dir.clone());
+        let request = crate::core::pin_writeback::PinWriteRequest {
+            env_type: logical.clone(),
+            source: detected.source.clone(),
+            project_dir: project_dir.to_string_lossy().to_string(),
+            file_path: Some(source_path.to_string_lossy().to_string()),
+            new_version: target.clone(),
+        };
+        match crate::core::pin_writeback::apply_pin_update(&request).await {
+            Ok(diff) => {
+                pin_updated = if diff.unchanged { "unchanged" } else { "file" };
+            }
+            Err(e) => {
+                // Non-writable sources (YAML, gradle, …) degrade to a notice.
+                eprintln!(
+                    "note: pin file not updated ({}); switch it manually if needed",
+                    e
+                );
+            }
+        }
+    }
+
+    if json_mode {
+        print_command_json(
+            COMMAND,
+            &serde_json::json!({
+                "envType": logical,
+                "from": detected.version,
+                "to": target,
+                "bump": bump,
+                "pinUpdated": pin_updated,
+            }),
+        );
+    } else {
+        println!(
+            "Upgraded {}: {} -> {} (pin: {})",
+            logical, detected.version, target, pin_updated
+        );
+    }
+    EXIT_OK
+}
+
+async fn cmd_env_unset_session(
+    matches: &tauri_plugin_cli::Matches,
+    json_mode: bool,
+) -> i32 {
+    const COMMAND: &str = "env.unset-session";
+    let Some(env_type) = get_string(&matches.args, "type") else {
+        return usage_error(COMMAND, json_mode, "--type is required");
+    };
+    let session = match cli_session_target(&matches.args) {
+        Ok(session) => session,
+        Err(message) => return runtime_error(COMMAND, json_mode, message),
+    };
+    let logical = EnvironmentManager::logical_env_type(&env_type);
+    let mut store = crate::core::session_pin::SessionPinStore::load().await;
+    let removed = store.remove(session.as_deref(), &logical);
+    if let Err(e) = store.save().await {
+        return runtime_error(COMMAND, json_mode, e.to_string());
+    }
+    if json_mode {
+        print_command_json(COMMAND, &serde_json::json!({ "removed": removed }));
+    } else if removed {
+        println!("Removed session pin for {}", logical);
+    } else {
+        println!("No session pin for {}", logical);
+    }
+    EXIT_OK
+}
+
+async fn cmd_env_sessions(matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
+    const COMMAND: &str = "env.sessions";
+    let session = match cli_session_target(&matches.args) {
+        Ok(session) => session,
+        Err(message) => return runtime_error(COMMAND, json_mode, message),
+    };
+    let store = crate::core::session_pin::SessionPinStore::load().await;
+    let pins = store.list(session.as_deref());
+    if json_mode {
+        print_command_json(COMMAND, &pins);
+    } else if pins.is_empty() {
+        println!("No session pins");
+    } else {
+        for pin in &pins {
+            println!(
+                "{:<12} {} {}",
+                pin.env_type,
+                pin.version,
+                pin.provider_id.as_deref().unwrap_or("")
+            );
+        }
+    }
+    EXIT_OK
+}
+
 
 async fn cmd_env(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_mode: bool) -> i32 {
     const COMMAND: &str = "env";
@@ -1773,6 +2646,9 @@ async fn cmd_env(ctx: &CliContext, matches: &tauri_plugin_cli::Matches, json_mod
         "detect" => cmd_env_detect(ctx, &subcmd.matches, json_mode).await,
         "remove" => cmd_env_remove(ctx, &subcmd.matches, json_mode).await,
         "resolve" => cmd_env_resolve(ctx, &subcmd.matches, json_mode).await,
+        "unset-session" => cmd_env_unset_session(&subcmd.matches, json_mode).await,
+        "sessions" => cmd_env_sessions(&subcmd.matches, json_mode).await,
+        "upgrade" => cmd_env_upgrade(ctx, &subcmd.matches, json_mode).await,
         other => usage_error(
             "env",
             json_mode,
@@ -1901,6 +2777,58 @@ async fn cmd_env_use(
     };
     let local_path = get_string(&matches.args, "local");
     let provider_id = get_string(&matches.args, "provider");
+    let session_flag = get_flag(&matches.args, "session");
+    let global_session = get_flag(&matches.args, "global-session");
+
+    // --session / --global-session: persist a session pin instead of a
+    // global/local switch. --session targets THIS terminal's id from the
+    // shell hook's COGNIA_SESSION_ID; --global-session the shared session.
+    if session_flag || global_session {
+        let session_id = if global_session {
+            None
+        } else {
+            match crate::core::session_pin::current_session_id() {
+                Some(id) => Some(id),
+                None => {
+                    return runtime_error(
+                        COMMAND,
+                        json_mode,
+                        "No COGNIA_SESSION_ID in this terminal — install the shell hook \
+                         (cognia hook install) or use --global-session"
+                            .to_string(),
+                    )
+                }
+            }
+        };
+        let logical = EnvironmentManager::logical_env_type(&env_type);
+        let mut store = crate::core::session_pin::SessionPinStore::load().await;
+        store.set(
+            session_id.as_deref(),
+            crate::core::session_pin::SessionPin {
+                env_type: logical.clone(),
+                version: version.clone(),
+                provider_id,
+                set_at: chrono::Utc::now().timestamp_millis(),
+            },
+        );
+        if let Err(e) = store.save().await {
+            return runtime_error(COMMAND, json_mode, e.to_string());
+        }
+        let scope = if global_session {
+            "session (global)"
+        } else {
+            "session (this terminal)"
+        };
+        if json_mode {
+            print_command_json(
+                COMMAND,
+                &serde_json::json!({ "env_type": logical, "version": version, "scope": scope }),
+            );
+        } else {
+            println!("Set {} {} as {} pin", logical, version, scope);
+        }
+        return EXIT_OK;
+    }
 
     let manager = EnvironmentManager::new(ctx.registry.clone());
     let result = if let Some(ref path) = local_path {
@@ -5504,100 +6432,13 @@ async fn cmd_manifest(
             }
         }
         "trust" => {
-            let chain = match load_chain().await {
-                Ok(chain) => chain,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
-            if chain.is_empty() {
-                return runtime_error(
-                    COMMAND,
-                    json_mode,
-                    format!("Manifest not found at {}", paths.manifest_path),
-                );
-            }
-            use crate::core::manifest_trust::{
-                canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
-                manifest_security_lines, TrustRegistry,
-            };
-            if get_flag(args, "revoke") {
-                let mut registry = match TrustRegistry::load().await {
-                    Ok(registry) => registry,
-                    Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-                };
-                let mut revoked: Vec<String> = Vec::new();
-                for layer in &chain.layers {
-                    let canonical = canonical_manifest_path(&layer.path);
-                    if registry.revoke(&canonical) {
-                        revoked.push(canonical);
-                    }
-                }
-                if let Err(err) = registry.save().await {
-                    return runtime_error(COMMAND, json_mode, err.to_string());
-                }
-                if json_mode {
-                    print_json(&cli_success_envelope(
-                        COMMAND,
-                        json!({ "revoked": !revoked.is_empty(), "manifest_paths": revoked }),
-                    ));
-                } else if revoked.is_empty() {
-                    println!("No trust entries for this manifest chain");
-                } else {
-                    for canonical in &revoked {
-                        println!("Trust revoked for {}", canonical);
-                    }
-                }
-                return EXIT_OK;
-            }
-            // Grant every layer with a security surface, printing each layer's
-            // full surface first (the CLI trust flow is review-by-output).
-            let security_layers: Vec<_> = chain
-                .layers
-                .iter()
-                .filter(|layer| manifest_has_security_content(&layer.manifest))
-                .collect();
-            if security_layers.is_empty() {
-                if json_mode {
-                    print_json(&cli_success_envelope(
-                        COMMAND,
-                        json!({ "trusted": true, "hooks": [] }),
-                    ));
-                } else {
-                    println!("Manifest chain declares no hooks or [env] block; nothing to trust.");
-                }
-                return EXIT_OK;
-            }
-            let mut registry = match TrustRegistry::load().await {
-                Ok(registry) => registry,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
-            let mut granted = Vec::new();
-            let mut all_lines = Vec::new();
-            for layer in security_layers {
-                let canonical = canonical_manifest_path(&layer.path);
-                let hash = manifest_security_hash(&layer.manifest);
-                let commands = manifest_security_lines(&layer.manifest);
-                if !json_mode {
-                    println!("Trusting the security surface declared by {}:", canonical);
-                    for command in &commands {
-                        println!("  {}", command);
-                    }
-                }
-                registry.grant(&canonical, &hash);
-                all_lines.extend(commands);
-                granted.push(canonical);
-            }
-            if let Err(err) = registry.save().await {
-                return runtime_error(COMMAND, json_mode, err.to_string());
-            }
-            if json_mode {
-                print_json(&cli_success_envelope(
-                    COMMAND,
-                    json!({ "trusted": true, "manifest_paths": granted, "hooks": all_lines }),
-                ));
-            } else {
-                println!("Trusted. Hooks will run on the next apply/update.");
-            }
-            EXIT_OK
+            manifest_trust_flow(
+                ctx,
+                get_string(args, "dir"),
+                get_flag(args, "revoke"),
+                json_mode,
+            )
+            .await
         }
         other => usage_error(
             COMMAND,
@@ -5605,6 +6446,122 @@ async fn cmd_manifest(
             format!("Unknown manifest subcommand: {}", other),
         ),
     }
+}
+
+/// Chain-aware `manifest trust` flow (grant every security layer after
+/// printing its surface, or revoke all) — shared by `cognia manifest trust`
+/// and `cognia project trust`.
+async fn manifest_trust_flow(
+    ctx: &CliContext,
+    dir: Option<String>,
+    revoke: bool,
+    json_mode: bool,
+) -> i32 {
+    use crate::core::manifest_engine::{load_scope_chain, resolve_scope, ManifestScope};
+    const COMMAND: &str = "manifest";
+    let scope = match dir {
+        Some(dir) => ManifestScope::Project { dir },
+        None => ManifestScope::Global,
+    };
+    let paths = match resolve_scope(&scope, &ctx.settings).await {
+        Ok(paths) => paths,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    let _ = revoke; // consumed below via the rebuilt flag reads
+    let chain = match load_scope_chain(&scope, &paths).await {
+        Ok(chain) => chain,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    if chain.is_empty() {
+        return runtime_error(
+            COMMAND,
+            json_mode,
+            format!("Manifest not found at {}", paths.manifest_path),
+        );
+    }
+    use crate::core::manifest_trust::{
+        canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
+        manifest_security_lines, TrustRegistry,
+    };
+    if revoke {
+        let mut registry = match TrustRegistry::load().await {
+            Ok(registry) => registry,
+            Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+        };
+        let mut revoked: Vec<String> = Vec::new();
+        for layer in &chain.layers {
+            let canonical = canonical_manifest_path(&layer.path);
+            if registry.revoke(&canonical) {
+                revoked.push(canonical);
+            }
+        }
+        if let Err(err) = registry.save().await {
+            return runtime_error(COMMAND, json_mode, err.to_string());
+        }
+        if json_mode {
+            print_json(&cli_success_envelope(
+                COMMAND,
+                json!({ "revoked": !revoked.is_empty(), "manifest_paths": revoked }),
+            ));
+        } else if revoked.is_empty() {
+            println!("No trust entries for this manifest chain");
+        } else {
+            for canonical in &revoked {
+                println!("Trust revoked for {}", canonical);
+            }
+        }
+        return EXIT_OK;
+    }
+    // Grant every layer with a security surface, printing each layer's
+    // full surface first (the CLI trust flow is review-by-output).
+    let security_layers: Vec<_> = chain
+        .layers
+        .iter()
+        .filter(|layer| manifest_has_security_content(&layer.manifest))
+        .collect();
+    if security_layers.is_empty() {
+        if json_mode {
+            print_json(&cli_success_envelope(
+                COMMAND,
+                json!({ "trusted": true, "hooks": [] }),
+            ));
+        } else {
+            println!("Manifest chain declares no hooks or [env] block; nothing to trust.");
+        }
+        return EXIT_OK;
+    }
+    let mut registry = match TrustRegistry::load().await {
+        Ok(registry) => registry,
+        Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+    };
+    let mut granted = Vec::new();
+    let mut all_lines = Vec::new();
+    for layer in security_layers {
+        let canonical = canonical_manifest_path(&layer.path);
+        let hash = manifest_security_hash(&layer.manifest);
+        let commands = manifest_security_lines(&layer.manifest);
+        if !json_mode {
+            println!("Trusting the security surface declared by {}:", canonical);
+            for command in &commands {
+                println!("  {}", command);
+            }
+        }
+        registry.grant(&canonical, &hash);
+        all_lines.extend(commands);
+        granted.push(canonical);
+    }
+    if let Err(err) = registry.save().await {
+        return runtime_error(COMMAND, json_mode, err.to_string());
+    }
+    if json_mode {
+        print_json(&cli_success_envelope(
+            COMMAND,
+            json!({ "trusted": true, "manifest_paths": granted, "hooks": all_lines }),
+        ));
+    } else {
+        println!("Trusted. Hooks will run on the next apply/update.");
+    }
+    EXIT_OK
 }
 
 /// Shared trust-prompt handling for manifest apply/update: when the report

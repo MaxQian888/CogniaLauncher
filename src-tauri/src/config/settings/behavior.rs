@@ -895,6 +895,9 @@ impl Settings {
             ["env_management", "detection_strategy"] => {
                 Some(self.env_management.detection_strategy.as_str().to_string())
             }
+            ["env_management", "sync_global_path_registry"] => {
+                Some(self.env_management.sync_global_path_registry.to_string())
+            }
             // Per-environment settings payload (serialized JSON).
             ["env_settings", env_type] => self.env_settings.get(*env_type).cloned(),
             ["providers", _provider, "token"] => None,
@@ -1485,6 +1488,11 @@ impl Settings {
                             )
                         },
                     )?;
+            }
+            ["env_management", "sync_global_path_registry"] => {
+                self.env_management.sync_global_path_registry = value
+                    .parse()
+                    .map_err(|_| CogniaError::Config("Invalid boolean value".into()))?;
             }
             // Per-environment settings payload (serialized JSON). An empty
             // value clears the stored settings for that environment.

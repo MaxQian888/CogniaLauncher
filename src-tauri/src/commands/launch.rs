@@ -1,4 +1,4 @@
-use crate::core::session_pin::{resolve_with_session, SharedSessionPinStore};
+use crate::core::session_pin::resolve_with_session;
 use crate::core::EnvironmentManager;
 use crate::platform::env::ShellType;
 use crate::platform::process::{self, ProcessOptions, ProcessOutput};
@@ -77,7 +77,6 @@ pub struct EnvInfo {
 /// detection (which itself falls back to the provider's global version).
 async fn resolve_launch_version(
     manager: &EnvironmentManager,
-    session: &SharedSessionPinStore,
     env_type: &str,
     explicit: Option<&str>,
     cwd: Option<&str>,
@@ -85,7 +84,7 @@ async fn resolve_launch_version(
     if let Some(version) = explicit {
         return Ok(version.to_string());
     }
-    let detected = resolve_with_session(manager, session, env_type, cwd.map(std::path::Path::new))
+    let detected = resolve_with_session(manager, env_type, cwd.map(std::path::Path::new))
         .await
         .map_err(|e| e.to_string())?;
     detected
@@ -98,7 +97,6 @@ async fn resolve_launch_version(
 pub async fn launch_with_env(
     request: LaunchRequest,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let mut opts = ProcessOptions::new();
 
@@ -119,7 +117,6 @@ pub async fn launch_with_env(
         // Resolve version: explicit > session pin > detection
         let version = resolve_launch_version(
             &manager,
-            session.inner(),
             env_type,
             request.env_version.as_deref(),
             request.cwd.as_deref(),
@@ -169,7 +166,6 @@ pub async fn launch_with_streaming(
     request: LaunchRequest,
     app: AppHandle,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let command_id = Uuid::new_v4().to_string();
     let mut opts = ProcessOptions::new();
@@ -191,7 +187,6 @@ pub async fn launch_with_streaming(
         // Resolve version: explicit > session pin > detection
         let version = resolve_launch_version(
             &manager,
-            session.inner(),
             env_type,
             request.env_version.as_deref(),
             request.cwd.as_deref(),
@@ -274,7 +269,6 @@ pub async fn env_activate(
     project_path: Option<String>,
     shell: Option<String>,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, SharedSessionPinStore>,
 ) -> Result<ActivationScript, String> {
     let manager = EnvironmentManager::new(registry.inner().clone());
 
@@ -283,7 +277,6 @@ pub async fn env_activate(
         v
     } else if let Some(detected) = resolve_with_session(
         &manager,
-        session.inner(),
         &env_type,
         project_path.as_deref().map(std::path::Path::new),
     )
@@ -385,7 +378,6 @@ pub async fn exec_shell_with_env(
     env_version: Option<String>,
     cwd: Option<String>,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, SharedSessionPinStore>,
 ) -> Result<LaunchResult, String> {
     let mut opts = ProcessOptions::new();
 
@@ -400,7 +392,6 @@ pub async fn exec_shell_with_env(
         // Resolve version: explicit > session pin > detection
         let version = resolve_launch_version(
             &manager,
-            session.inner(),
             env_type,
             env_version.as_deref(),
             cwd.as_deref(),
@@ -440,7 +431,6 @@ pub async fn which_program(
     env_version: Option<String>,
     cwd: Option<String>,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, SharedSessionPinStore>,
 ) -> Result<Option<String>, String> {
     // If no env_type, just use system which
     if env_type.is_none() {
@@ -453,7 +443,6 @@ pub async fn which_program(
     // Resolve version: explicit > session pin > detection
     let version = resolve_launch_version(
         &manager,
-        session.inner(),
         &env_type,
         env_version.as_deref(),
         cwd.as_deref(),

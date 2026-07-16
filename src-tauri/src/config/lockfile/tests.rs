@@ -367,3 +367,34 @@ fn test_serialize_deserialize_with_all_fields() {
     let art = p.artifacts.get("x86_64-linux").unwrap();
     assert_eq!(art.checksum.sha512, Some("ghi".to_string()));
 }
+
+#[test]
+fn test_lock_environment_with_artifact_roundtrip() {
+    let mut lockfile = Lockfile::new();
+    lockfile.lock_environment_with_artifact(
+        "zig",
+        "0.13.0",
+        "zig",
+        Some(LockedArtifact {
+            url: "https://ziglang.org/builds/zig-x86_64-windows-0.13.0.zip".to_string(),
+            checksum: ChecksumInfo {
+                sha256: Some("abc123".to_string()),
+                sha512: None,
+            },
+        }),
+    );
+
+    let locked = lockfile.get_environment("zig").expect("locked env");
+    let artifact = locked.artifact.as_ref().expect("artifact recorded");
+    assert!(artifact.url.contains("ziglang.org"));
+    assert_eq!(artifact.checksum.sha256.as_deref(), Some("abc123"));
+
+    // TOML roundtrip keeps the artifact; plain lock_environment records none.
+    let serialized = toml::to_string_pretty(&lockfile).unwrap();
+    let reparsed: Lockfile = toml::from_str(&serialized).unwrap();
+    assert!(reparsed.get_environment("zig").unwrap().artifact.is_some());
+
+    let mut plain = Lockfile::new();
+    plain.lock_environment("node", "20.11.0", "nvm");
+    assert!(plain.get_environment("node").unwrap().artifact.is_none());
+}

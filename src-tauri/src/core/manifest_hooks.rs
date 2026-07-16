@@ -44,6 +44,9 @@ pub struct HookContext<'a> {
     /// Extra environment for the hook process (e.g. the activated PATH and
     /// `[env]` vars for enter hooks). Context/guard vars always win over it.
     pub extra_env: &'a HashMap<String, String>,
+    /// Masks manifest-declared secret values in the captured stdout/stderr
+    /// BEFORE they reach reports, notices or logs (see `core::redaction`).
+    pub redactor: &'a crate::core::redaction::Redactor,
 }
 
 /// Outcome of one hook command.
@@ -186,8 +189,8 @@ pub async fn run_hooks(hooks: &[HookCommand], ctx: &HookContext<'_>) -> HookRunR
                     skipped: false,
                     downgraded: false,
                     exit_code: Some(output.exit_code),
-                    stdout: output.stdout,
-                    stderr: output.stderr,
+                    stdout: ctx.redactor.mask(&output.stdout),
+                    stderr: ctx.redactor.mask(&output.stderr),
                 });
             }
             Ok(output) => {
@@ -202,8 +205,8 @@ pub async fn run_hooks(hooks: &[HookCommand], ctx: &HookContext<'_>) -> HookRunR
                     skipped: false,
                     downgraded: downgrade,
                     exit_code: Some(output.exit_code),
-                    stdout: output.stdout,
-                    stderr: output.stderr,
+                    stdout: ctx.redactor.mask(&output.stdout),
+                    stderr: ctx.redactor.mask(&output.stderr),
                 });
                 if !downgrade {
                     report.aborted = true;
@@ -253,12 +256,16 @@ mod tests {
     static EMPTY_EXTRA_ENV: once_cell::sync::Lazy<HashMap<String, String>> =
         once_cell::sync::Lazy::new(HashMap::new);
 
+    static EMPTY_REDACTOR: once_cell::sync::Lazy<crate::core::redaction::Redactor> =
+        once_cell::sync::Lazy::new(crate::core::redaction::Redactor::default);
+
     fn ctx<'a>(manifest_path: &'a Path, specs: &'a [String]) -> HookContext<'a> {
         HookContext {
             manifest_path,
             installed_specs: specs,
             platform: "windows",
             extra_env: &EMPTY_EXTRA_ENV,
+            redactor: &EMPTY_REDACTOR,
         }
     }
 
@@ -356,6 +363,40 @@ mod tests {
         assert!(!report.aborted);
         assert_eq!(report.outcomes.len(), 1);
         assert!(report.outcomes[0].skipped);
+    }
+
+    #[tokio::test]
+    async fn redactor_masks_captured_output() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("cognia.toml");
+        let specs: Vec<String> = Vec::new();
+
+        let echo = if cfg!(windows) {
+            hook("cmd /c echo token=tok-12345")
+        } else {
+            hook("sh -c 'echo token=tok-12345'")
+        };
+        let patterns = vec!["*_TOKEN".to_string()];
+        let redactor =
+            crate::core::redaction::Redactor::new(&patterns, [("API_TOKEN", "tok-12345")]);
+        let ctx = HookContext {
+            manifest_path: &manifest_path,
+            installed_specs: &specs,
+            platform: "windows",
+            extra_env: &EMPTY_EXTRA_ENV,
+            redactor: &redactor,
+        };
+        let report = run_hooks(&[echo], &ctx).await;
+        assert!(report.outcomes[0].success);
+        assert!(
+            !report.outcomes[0].stdout.contains("tok-12345"),
+            "secret leaked: {}",
+            report.outcomes[0].stdout
+        );
+        assert!(report.outcomes[0]
+            .stdout
+            .contains(crate::core::redaction::REDACTED_MARKER));
     }
 
     #[tokio::test]

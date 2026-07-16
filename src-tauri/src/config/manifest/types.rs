@@ -50,6 +50,19 @@ pub struct Manifest {
     /// applied on shell-hook activation. See [`EnvConfig`].
     #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
     pub env: EnvConfig,
+    /// Variable-name globs whose VALUES are masked in surfaced command output
+    /// (hook/task/launch streams) — mise `redactions` parity, e.g.
+    /// `redactions = ["*_TOKEN", "SECRET_*"]`. Purely an output filter (no
+    /// code execution), so like `[alias]` it is NOT part of the security hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redactions: Vec<String>,
+    /// Project task definitions (mise `[tasks]` parity), run via
+    /// `cognia run <name>` / the GUI Tasks panel. Tasks execute arbitrary
+    /// commands, so the whole table is part of the manifest security surface.
+    /// Across the layer chain a nearer layer REPLACES a same-named task
+    /// wholesale (mise semantics).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub tasks: HashMap<String, TaskConfig>,
     /// UI metadata carried for lossless round-trips of the legacy JSON
     /// export (bookmarks); hand-authored manifests never need it.
     #[serde(default, skip_serializing_if = "ManifestMeta::is_empty")]
@@ -215,6 +228,197 @@ pub struct ProfileConfig {
     pub packages: Vec<PackageDep>,
     #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
     pub env: EnvConfig,
+}
+
+/// One `[tasks.<name>]` definition (mise task parity). Accepts the string /
+/// string-array shorthands (`build = "cargo build"`,
+/// `check = ["cargo fmt --check", "cargo clippy"]`) and the full table form.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "TaskConfigCompat", into = "TaskConfigCompat")]
+pub struct TaskConfig {
+    /// Shell commands run sequentially (a failure stops the task).
+    pub run: Vec<String>,
+    /// Shown in `cognia tasks` and the GUI Tasks panel.
+    pub description: Option<String>,
+    /// Alternative invocation names.
+    pub aliases: Vec<String>,
+    /// Tasks that must COMPLETE successfully before this one starts (they are
+    /// scheduled automatically; failures abort, mise `depends`).
+    pub depends: Vec<String>,
+    /// Tasks scheduled to run AFTER this one succeeds (mise `depends_post`).
+    pub depends_post: Vec<String>,
+    /// Tasks this one must wait for IF they are already scheduled in the same
+    /// run — unlike `depends`, they are not scheduled implicitly.
+    pub wait_for: Vec<String>,
+    /// Extra environment for the task process (rendered through the same
+    /// template engine as `[env]`, after the project env).
+    pub env: IndexMap<String, String>,
+    /// Working directory, resolved against the defining layer's directory
+    /// (defaults to that directory).
+    pub dir: Option<String>,
+    /// Freshness inputs: when every `outputs` path is newer than every
+    /// matching `sources` path, the task is skipped as up-to-date.
+    pub sources: Vec<String>,
+    /// Freshness outputs (see `sources`).
+    pub outputs: Vec<String>,
+    /// Hidden from listings (still runnable / usable as a dependency).
+    pub hide: bool,
+    /// Suppress the task-runner's own progress framing (command output only).
+    pub quiet: bool,
+    /// Platform filter (same keys as hooks: "windows" / "macos" / "linux").
+    pub platforms: Vec<String>,
+    /// Override the shell used to run the commands (defaults to the platform
+    /// shell used by hooks).
+    pub shell: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskConfigCompat {
+    /// `build = "cargo build"`
+    Command(String),
+    /// `check = ["cargo fmt --check", "cargo clippy"]`
+    Commands(Vec<String>),
+    Full {
+        #[serde(default)]
+        run: TaskRunCompat,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        aliases: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        depends: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        depends_post: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        wait_for: Vec<String>,
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        env: IndexMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outputs: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hide: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        platforms: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<String>,
+    },
+}
+
+/// `run` accepts a single command or a list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskRunCompat {
+    #[default]
+    Empty,
+    Command(String),
+    Commands(Vec<String>),
+}
+
+impl From<TaskRunCompat> for Vec<String> {
+    fn from(compat: TaskRunCompat) -> Self {
+        match compat {
+            TaskRunCompat::Empty => Vec::new(),
+            TaskRunCompat::Command(cmd) => vec![cmd],
+            TaskRunCompat::Commands(cmds) => cmds,
+        }
+    }
+}
+
+impl From<TaskConfigCompat> for TaskConfig {
+    fn from(compat: TaskConfigCompat) -> Self {
+        match compat {
+            TaskConfigCompat::Command(cmd) => TaskConfig {
+                run: vec![cmd],
+                ..Default::default()
+            },
+            TaskConfigCompat::Commands(cmds) => TaskConfig {
+                run: cmds,
+                ..Default::default()
+            },
+            TaskConfigCompat::Full {
+                run,
+                description,
+                aliases,
+                depends,
+                depends_post,
+                wait_for,
+                env,
+                dir,
+                sources,
+                outputs,
+                hide,
+                quiet,
+                platforms,
+                shell,
+            } => TaskConfig {
+                run: run.into(),
+                description,
+                aliases,
+                depends,
+                depends_post,
+                wait_for,
+                env,
+                dir,
+                sources,
+                outputs,
+                hide,
+                quiet,
+                platforms,
+                shell,
+            },
+        }
+    }
+}
+
+impl From<TaskConfig> for TaskConfigCompat {
+    fn from(task: TaskConfig) -> Self {
+        let plain = task.description.is_none()
+            && task.aliases.is_empty()
+            && task.depends.is_empty()
+            && task.depends_post.is_empty()
+            && task.wait_for.is_empty()
+            && task.env.is_empty()
+            && task.dir.is_none()
+            && task.sources.is_empty()
+            && task.outputs.is_empty()
+            && !task.hide
+            && !task.quiet
+            && task.platforms.is_empty()
+            && task.shell.is_none();
+        if plain && task.run.len() == 1 {
+            return TaskConfigCompat::Command(task.run.into_iter().next().unwrap());
+        }
+        if plain {
+            return TaskConfigCompat::Commands(task.run);
+        }
+        TaskConfigCompat::Full {
+            run: if task.run.len() == 1 {
+                TaskRunCompat::Command(task.run.into_iter().next().unwrap())
+            } else {
+                TaskRunCompat::Commands(task.run)
+            },
+            description: task.description,
+            aliases: task.aliases,
+            depends: task.depends,
+            depends_post: task.depends_post,
+            wait_for: task.wait_for,
+            env: task.env,
+            dir: task.dir,
+            sources: task.sources,
+            outputs: task.outputs,
+            hide: task.hide,
+            quiet: task.quiet,
+            platforms: task.platforms,
+            shell: task.shell,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

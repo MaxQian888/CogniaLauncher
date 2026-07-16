@@ -57,7 +57,13 @@ fn rewrite_block_replaces_and_strips() {
 
 #[tokio::test]
 async fn resolve_for_empty_dir_yields_no_activation() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempfile::tempdir().unwrap();
+    // Isolate the session-pin store: a real global session pin on the host
+    // would otherwise inject an activation into this hermetic test.
+    crate::core::session_pin::set_test_store_path(dir.path().join("session_pins.json"));
     let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
     let manager = EnvironmentManager::new(registry);
 
@@ -72,6 +78,7 @@ async fn resolve_for_empty_dir_yields_no_activation() {
     assert!(output.activated.is_empty());
     // With no detected environments and no prior activation, nothing is active.
     assert!(output.active_dir.is_none());
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -83,6 +90,7 @@ async fn untrusted_layer_env_is_skipped_with_prompt() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -112,6 +120,7 @@ async fn untrusted_layer_env_is_skipped_with_prompt() {
     assert!(!output.script.contains("APP_ENV"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -123,6 +132,7 @@ async fn local_overlay_env_wins_over_project_layer() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     let project_manifest = project.path().join("cognia.toml");
@@ -160,6 +170,7 @@ async fn local_overlay_env_wins_over_project_layer() {
     assert!(!output.script.contains("cognia-vf-project"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -171,6 +182,7 @@ async fn ancestor_and_child_layers_merge_with_child_root_context() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let root = tempfile::tempdir().unwrap();
     let child_dir = root.path().join("app");
@@ -212,6 +224,7 @@ async fn ancestor_and_child_layers_merge_with_child_root_context() {
     assert!(output.script.contains("CHILD_ROOT"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -256,6 +269,7 @@ async fn trusted_cognia_toml_injects_env_block() {
     assert!(output.script.to_lowercase().contains("bin"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -305,6 +319,7 @@ async fn trusted_cognia_toml_renders_templated_env() {
     assert!(output.script.contains("/sub") || output.script.contains("\\sub"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -340,6 +355,7 @@ async fn venv_activation_exports_virtual_env_and_prepends_bin() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     let manifest_path = project.path().join("cognia.toml");
@@ -376,6 +392,7 @@ async fn venv_activation_exports_virtual_env_and_prepends_bin() {
     assert!(output.script.contains(bin_component));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -387,6 +404,7 @@ async fn missing_venv_without_create_warns_and_continues() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     let manifest_path = project.path().join("cognia.toml");
@@ -425,6 +443,7 @@ async fn missing_venv_without_create_warns_and_continues() {
     assert!(!output.script.contains("VIRTUAL_ENV"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -436,6 +455,7 @@ async fn enter_hook_runs_on_activation_with_activated_env() {
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     let manifest_path = project.path().join("cognia.toml");
@@ -486,4 +506,5 @@ async fn enter_hook_runs_on_activation_with_activated_env() {
     );
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }

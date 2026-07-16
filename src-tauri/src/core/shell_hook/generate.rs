@@ -107,23 +107,26 @@ pub fn hook_snippet(shell: ShellType) -> HookSnippet {
     let exe = exe_path();
     let id = shell.id();
     let body = match shell {
+        // Each snippet first establishes COGNIA_SESSION_ID (one id per shell
+        // instance, inherited by subshells) so session pins can be isolated
+        // per terminal.
         ShellType::Bash => format!(
-            "__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ncase \";${{PROMPT_COMMAND:-}};\" in\n  *\";__cognia_hook;\"*) ;;\n  *) PROMPT_COMMAND=\"__cognia_hook;${{PROMPT_COMMAND:-}}\" ;;\nesac",
+            "export COGNIA_SESSION_ID=\"${{COGNIA_SESSION_ID:-cognia-$$-$RANDOM$RANDOM}}\"\n__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ncase \";${{PROMPT_COMMAND:-}};\" in\n  *\";__cognia_hook;\"*) ;;\n  *) PROMPT_COMMAND=\"__cognia_hook;${{PROMPT_COMMAND:-}}\" ;;\nesac",
             exe = exe,
             id = id
         ),
         ShellType::Zsh => format!(
-            "__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ntypeset -ag precmd_functions\nif [[ -z ${{precmd_functions[(r)__cognia_hook]}} ]]; then\n  precmd_functions+=(__cognia_hook)\nfi",
+            "export COGNIA_SESSION_ID=\"${{COGNIA_SESSION_ID:-cognia-$$-$RANDOM$RANDOM}}\"\n__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ntypeset -ag precmd_functions\nif [[ -z ${{precmd_functions[(r)__cognia_hook]}} ]]; then\n  precmd_functions+=(__cognia_hook)\nfi",
             exe = exe,
             id = id
         ),
         ShellType::Fish => format!(
-            "function __cognia_hook --on-variable PWD\n    \"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null | source\nend\n__cognia_hook",
+            "if not set -q COGNIA_SESSION_ID\n    set -gx COGNIA_SESSION_ID \"cognia-$fish_pid-\"(random)(random)\nend\nfunction __cognia_hook --on-variable PWD\n    \"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null | source\nend\n__cognia_hook",
             exe = exe,
             id = id
         ),
         ShellType::PowerShell => format!(
-            "function global:__cognia_hook {{\n  $script = & \"{exe}\" hook resolve --shell {id} --cwd $PWD.Path 2>$null\n  if ($script) {{ Invoke-Expression $script }}\n}}\nif (-not (Test-Path Function:\\__cognia_prompt_orig)) {{\n  Copy-Item Function:\\prompt Function:\\__cognia_prompt_orig\n}}\nfunction global:prompt {{\n  __cognia_hook\n  __cognia_prompt_orig\n}}",
+            "if (-not $env:COGNIA_SESSION_ID) {{ $env:COGNIA_SESSION_ID = \"cognia-$PID-$(Get-Random)\" }}\nfunction global:__cognia_hook {{\n  $script = & \"{exe}\" hook resolve --shell {id} --cwd $PWD.Path 2>$null\n  if ($script) {{ Invoke-Expression $script }}\n}}\nif (-not (Test-Path Function:\\__cognia_prompt_orig)) {{\n  Copy-Item Function:\\prompt Function:\\__cognia_prompt_orig\n}}\nfunction global:prompt {{\n  __cognia_hook\n  __cognia_prompt_orig\n}}",
             exe = exe,
             id = id
         ),
@@ -237,8 +240,19 @@ pub async fn resolve_hook_output(
         .map(|d| d.base_path.clone())
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
 
+    // Session pins (this terminal's overlaid on the shared global session)
+    // override project detection, so `cognia env use --session` governs the
+    // hooked shell too. The pin store file is mtime-tracked below, so a pin
+    // change re-triggers activation on the next prompt.
+    let session_store = crate::core::session_pin::SessionPinStore::load().await;
+    let session_id = crate::core::session_pin::current_session_id();
+    let overrides: Vec<crate::core::DetectedEnvironment> = session_store
+        .overlay_for(session_id.as_deref())
+        .values()
+        .map(crate::core::session_pin::session_detected)
+        .collect();
     let activation = manager
-        .get_dir_activation(cwd)
+        .get_dir_activation_with_overrides(cwd, &overrides)
         .await
         .unwrap_or_else(|_| crate::core::environment::DirActivation::default());
     let (mut mods, detected, tools) = (activation.mods, activation.detected, activation.tools);
@@ -415,10 +429,13 @@ pub async fn resolve_hook_output(
                 .map(|p| (p.to_string_lossy().to_string(), file_mtime_secs(p)))
         })
         .collect();
+    let session_store_pin =
+        crate::core::session_pin::SessionPinStore::state_file_path().into_iter();
     let layer_pins = chain
         .layer_paths()
         .into_iter()
-        .chain(chain.errors.iter().map(|(path, _)| path.clone()));
+        .chain(chain.errors.iter().map(|(path, _)| path.clone()))
+        .chain(session_store_pin);
     for path in layer_pins {
         let key = path.to_string_lossy().to_string();
         if !pins.iter().any(|(existing, _)| *existing == key) {
@@ -446,6 +463,7 @@ pub async fn resolve_hook_output(
             .collect();
         hook_extra_env.insert("PATH".to_string(), new_path.clone());
         let platform = current_platform_key();
+        let redactor = chain_redactor(&chain, &mods);
         for layer in entered {
             let report = crate::core::manifest_hooks::run_hooks(
                 &layer.manifest.hooks.enter,
@@ -454,6 +472,7 @@ pub async fn resolve_hook_output(
                     installed_specs: &[],
                     platform: &platform,
                     extra_env: &hook_extra_env,
+                    redactor: &redactor,
                 },
             )
             .await;
@@ -497,6 +516,29 @@ pub async fn resolve_hook_output(
     }
 }
 
+/// Build the activation-path redactor: the chain's union `redactions` globs
+/// seeded with the RESOLVED activation values (covers templated vars and
+/// dotenv-loaded secrets alike).
+fn chain_redactor(
+    chain: &ManifestChain,
+    mods: &EnvModifications,
+) -> crate::core::redaction::Redactor {
+    let mut patterns: Vec<String> = Vec::new();
+    for layer in &chain.layers {
+        for pattern in &layer.manifest.redactions {
+            if !patterns.contains(pattern) {
+                patterns.push(pattern.clone());
+            }
+        }
+    }
+    crate::core::redaction::Redactor::new(
+        &patterns,
+        mods.set_variables
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    )
+}
+
 /// Run a departed layer's `leave` hooks. The layer file is re-loaded and its
 /// trust re-evaluated (it may have been edited or revoked since activation);
 /// the hook process inherits the still-exported prior activation env from the
@@ -517,6 +559,16 @@ async fn run_departed_leave_hooks(layer_path: &Path) -> Vec<String> {
         }
     }
     let platform = current_platform_key();
+    let raw_pairs: Vec<(String, String)> = manifest
+        .env
+        .vars
+        .iter()
+        .filter_map(|(key, value)| value.as_str().map(|v| (key.clone(), v.to_string())))
+        .collect();
+    let redactor = crate::core::redaction::Redactor::new(
+        &manifest.redactions,
+        raw_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+    );
     let report = crate::core::manifest_hooks::run_hooks(
         &manifest.hooks.leave,
         &crate::core::manifest_hooks::HookContext {
@@ -524,6 +576,7 @@ async fn run_departed_leave_hooks(layer_path: &Path) -> Vec<String> {
             installed_specs: &[],
             platform: &platform,
             extra_env: &HashMap::new(),
+            redactor: &redactor,
         },
     )
     .await;
@@ -557,6 +610,7 @@ fn build_trust_prompt(layer: &ManifestLayer, status: TrustStatus) -> ProjectTrus
         dotenv_files: summary.dotenv_files,
         path_additions: summary.path_additions,
         venvs: summary.venvs,
+        tasks: summary.tasks,
     }
 }
 
@@ -569,6 +623,107 @@ fn render_notice(shell: ShellType, message: &str) -> String {
             message.replace('\'', "''")
         ),
         _ => format!("printf '%s\\n' '{}' 1>&2", message.replace('\'', "'\\''")),
+    }
+}
+
+/// The concrete activation environment for a directory, shared with the task
+/// runner (tasks run inside the same env a hooked shell would see): merged
+/// runtime modifications + every trusted layer's `[env]`/venv, the resolved
+/// tools, and the chain-union redactor.
+pub(crate) struct DirEnvironment {
+    pub mods: EnvModifications,
+    pub tools: IndexMap<String, crate::core::env_template::ToolTemplateInfo>,
+    pub redactor: crate::core::redaction::Redactor,
+    pub warnings: Vec<String>,
+}
+
+/// Build [`DirEnvironment`] for `cwd`: chain discovery, per-layer trust
+/// split (untrusted layers contribute nothing), session-pin overrides, and
+/// the trusted layers' `[env]` blocks — the non-shell-emitting core of
+/// [`resolve_hook_output`].
+pub(crate) async fn build_dir_environment(
+    cwd: &Path,
+    manager: &EnvironmentManager,
+    extra_overrides: &[crate::core::DetectedEnvironment],
+) -> DirEnvironment {
+    let chain = ManifestChain::discover(cwd).await;
+    let mut trusted_layers: Vec<&ManifestLayer> = Vec::new();
+    if !chain.is_empty() {
+        let needs_registry = chain
+            .layers
+            .iter()
+            .any(|layer| manifest_has_security_content(&layer.manifest));
+        let registry = if needs_registry {
+            TrustRegistry::load().await.unwrap_or_default()
+        } else {
+            TrustRegistry::default()
+        };
+        for layer in &chain.layers {
+            if !manifest_has_security_content(&layer.manifest)
+                || registry.evaluate(
+                    &canonical_manifest_path(&layer.path),
+                    &layer.manifest,
+                    false,
+                ) == TrustStatus::Trusted
+            {
+                trusted_layers.push(layer);
+            }
+        }
+    }
+
+    let session_store = crate::core::session_pin::SessionPinStore::load().await;
+    let session_id = crate::core::session_pin::current_session_id();
+    let mut overrides: Vec<crate::core::DetectedEnvironment> = session_store
+        .overlay_for(session_id.as_deref())
+        .values()
+        .map(crate::core::session_pin::session_detected)
+        .collect();
+    // Explicit caller overrides (`cognia exec node@22 -- …`) beat session pins.
+    for extra in extra_overrides {
+        match overrides
+            .iter_mut()
+            .find(|existing| existing.env_type == extra.env_type)
+        {
+            Some(existing) => *existing = extra.clone(),
+            None => overrides.push(extra.clone()),
+        }
+    }
+    let activation = manager
+        .get_dir_activation_with_overrides(cwd, &overrides)
+        .await
+        .unwrap_or_else(|_| crate::core::environment::DirActivation::default());
+    let (mut mods, tools) = (activation.mods, activation.tools);
+
+    let mut warnings: Vec<String> = Vec::new();
+    if !trusted_layers.is_empty() {
+        let active_profile = match chain.config_root() {
+            Some(root) => crate::core::project_registry::read_active_profile(root).await,
+            None => None,
+        };
+        let platform = current_platform_key();
+        let env_layers: Vec<(&ManifestLayer, EnvConfig)> = trusted_layers
+            .iter()
+            .filter_map(|layer| {
+                let env = layer
+                    .manifest
+                    .get_effective_env(&platform, active_profile.as_deref());
+                if env.is_empty() {
+                    None
+                } else {
+                    Some((*layer, env))
+                }
+            })
+            .collect();
+        let result = apply_chain_env(&mut mods, &env_layers, cwd, &tools).await;
+        warnings.extend(result.warnings);
+    }
+
+    let redactor = chain_redactor(&chain, &mods);
+    DirEnvironment {
+        mods,
+        tools,
+        redactor,
+        warnings,
     }
 }
 

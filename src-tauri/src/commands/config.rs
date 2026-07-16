@@ -140,6 +140,7 @@ const CONFIG_LIST_STATIC_KEYS: &[&str] = &[
     "shortcuts.quick_search",
     "env_management.auto_install_missing",
     "env_management.auto_writeback_on_upgrade",
+    "env_management.sync_global_path_registry",
 ];
 
 pub fn collect_config_list(settings: &Settings) -> Vec<(String, String)> {

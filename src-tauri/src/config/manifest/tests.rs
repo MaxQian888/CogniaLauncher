@@ -1075,3 +1075,28 @@ fn env_venv_overlay_replaces_base() {
     base2.env.merge(&plain.env);
     assert!(base2.env.venv.is_some());
 }
+
+#[test]
+fn redactions_parse_and_union_across_chain() {
+    let m: Manifest =
+        toml::from_str("redactions = [\"*_TOKEN\", \"SECRET_*\"]\n[environments]\nnode = \"20\"\n")
+            .unwrap();
+    assert_eq!(m.redactions, vec!["*_TOKEN", "SECRET_*"]);
+
+    let parent = layer(
+        std::path::Path::new("/repo"),
+        ManifestLayerKind::Project,
+        "redactions = [\"*_TOKEN\"]\n",
+    );
+    let child = layer(
+        std::path::Path::new("/repo/app"),
+        ManifestLayerKind::Project,
+        "redactions = [\"SECRET_*\", \"*_TOKEN\"]\n",
+    );
+    let chain = ManifestChain {
+        layers: vec![parent, child],
+        errors: Vec::new(),
+    };
+    // Union, parent order first, no duplicates.
+    assert_eq!(chain.merged().redactions, vec!["*_TOKEN", "SECRET_*"]);
+}

@@ -81,6 +81,11 @@ pub struct EnvManagementSettings {
     pub auto_writeback_on_upgrade: bool,
     /// Precedence policy when multiple detection sources coexist.
     pub detection_strategy: DetectionStrategy,
+    /// Windows: mirror a global version switch into the persistent user PATH
+    /// (registry + WM_SETTINGCHANGE broadcast, vfox model), so new terminals
+    /// and GUI apps see the switched runtime without a re-login. Default off
+    /// — it mutates the account-level PATH.
+    pub sync_global_path_registry: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

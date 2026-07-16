@@ -47,9 +47,233 @@
         }
       ],
       "subcommands": {
+        "run": {
+          "description": "Run a project task (cognia.toml [tasks] / cognia-tasks/)",
+          "args": [
+            {
+              "name": "task",
+              "index": 1,
+              "takesValue": true,
+              "multiple": true,
+              "description": "Task name(s); everything after -- is passed to the task"
+            },
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            },
+            {
+              "name": "force",
+              "short": "f",
+              "description": "Run even when sources/outputs say up-to-date"
+            },
+            {
+              "name": "jobs",
+              "short": "j",
+              "takesValue": true,
+              "description": "Max concurrently running tasks (default 4)"
+            }
+          ]
+        },
+        "tasks": {
+          "description": "List the project's tasks",
+          "args": [
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            },
+            {
+              "name": "all",
+              "short": "a",
+              "description": "Include hidden tasks"
+            }
+          ]
+        },
+        "watch": {
+          "description": "Re-run a task whenever its sources change",
+          "args": [
+            {
+              "name": "task",
+              "index": 1,
+              "takesValue": true,
+              "description": "Task name to watch"
+            },
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            },
+            {
+              "name": "jobs",
+              "short": "j",
+              "takesValue": true,
+              "description": "Max concurrently running tasks (default 4)"
+            }
+          ]
+        },
+        "exec": {
+          "description": "Run a command inside the directory's activated environment",
+          "args": [
+            {
+              "name": "command",
+              "index": 1,
+              "takesValue": true,
+              "multiple": true,
+              "description": "Optional tool@version overrides, then the command (after --)"
+            },
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            }
+          ]
+        },
+        "which": {
+          "description": "Locate a binary through the activated environment's PATH",
+          "args": [
+            {
+              "name": "binary",
+              "index": 1,
+              "takesValue": true,
+              "description": "Binary name to locate"
+            },
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            }
+          ]
+        },
+        "shell": {
+          "description": "Spawn an interactive subshell inside the activated environment",
+          "args": [
+            {
+              "name": "dir",
+              "short": "d",
+              "takesValue": true,
+              "description": "Project directory (default: current directory)"
+            },
+            {
+              "name": "shell",
+              "short": "s",
+              "takesValue": true,
+              "description": "Shell executable override (default: $SHELL / PowerShell)"
+            }
+          ]
+        },
+        "project": {
+          "description": "Manage the tracked-project workspace registry",
+          "subcommands": {
+            "list": {
+              "description": "List tracked projects"
+            },
+            "add": {
+              "description": "Track a project directory",
+              "args": [
+                {
+                  "name": "path",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory"
+                }
+              ]
+            },
+            "remove": {
+              "description": "Stop tracking a project",
+              "args": [
+                {
+                  "name": "path",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory"
+                }
+              ]
+            },
+            "refresh": {
+              "description": "Rescan a tracked project's environments",
+              "args": [
+                {
+                  "name": "path",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory"
+                }
+              ]
+            },
+            "trust": {
+              "description": "Grant trust to a project's manifest chain (alias of manifest trust)",
+              "args": [
+                {
+                  "name": "path",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory"
+                },
+                {
+                  "name": "revoke",
+                  "description": "Revoke instead of grant"
+                }
+              ]
+            },
+            "profile": {
+              "description": "Show or set a project's active cognia.toml profile",
+              "args": [
+                {
+                  "name": "path",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Project directory"
+                },
+                {
+                  "name": "set",
+                  "takesValue": true,
+                  "description": "Profile name to activate"
+                },
+                {
+                  "name": "clear",
+                  "description": "Clear the active profile"
+                }
+              ]
+            }
+          }
+        },
         "hook": {
           "description": "Shell auto-activation hook integration",
           "subcommands": {
+            "install": {
+              "description": "Install the activation hook into a shell's rc file",
+              "args": [
+                {
+                  "name": "shell",
+                  "short": "s",
+                  "takesValue": true,
+                  "description": "Shell id (bash, zsh, fish, powershell; default: detected)"
+                }
+              ]
+            },
+            "uninstall": {
+              "description": "Remove the activation hook from a shell's rc file",
+              "args": [
+                {
+                  "name": "shell",
+                  "short": "s",
+                  "takesValue": true,
+                  "description": "Shell id (default: detected)"
+                }
+              ]
+            },
+            "status": {
+              "description": "Show hook install status for every known shell"
+            },
+            "doctor": {
+              "description": "Diagnose shell integration (hook, shims, trust, missing versions)"
+            },
             "resolve": {
               "description": "Emit the activation script for a directory (called by the shell hook)",
               "args": [
@@ -266,6 +490,14 @@
                   "short": "p",
                   "takesValue": true,
                   "description": "Specific provider ID"
+                },
+                {
+                  "name": "session",
+                  "description": "Set a session pin for THIS terminal (requires the shell hook's COGNIA_SESSION_ID)"
+                },
+                {
+                  "name": "global-session",
+                  "description": "Set the shared global session pin (all terminals without their own pin)"
                 }
               ]
             },
@@ -321,6 +553,51 @@
                   "name": "path",
                   "takesValue": true,
                   "description": "Path to resolve from (default: current directory)"
+                }
+              ]
+            },
+            "unset-session": {
+              "description": "Remove a session pin",
+              "args": [
+                {
+                  "name": "type",
+                  "short": "t",
+                  "takesValue": true,
+                  "description": "Environment type"
+                },
+                {
+                  "name": "global-session",
+                  "description": "Target the shared global session instead of this terminal"
+                }
+              ]
+            },
+            "sessions": {
+              "description": "List active session pins",
+              "args": [
+                {
+                  "name": "global-session",
+                  "description": "Show the shared global session instead of this terminal"
+                }
+              ]
+            },
+            "upgrade": {
+              "description": "Upgrade an environment to the newest version matching its pin",
+              "args": [
+                {
+                  "name": "type",
+                  "short": "t",
+                  "takesValue": true,
+                  "description": "Environment type (required)"
+                },
+                {
+                  "name": "dir",
+                  "short": "d",
+                  "takesValue": true,
+                  "description": "Project directory (default: current directory)"
+                },
+                {
+                  "name": "bump",
+                  "description": "Also rewrite the pin file to the realized version"
                 }
               ]
             }
@@ -627,18 +904,53 @@
             "set": {
               "description": "Create or replace a pin",
               "args": [
-                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit for any provider)" },
-                { "name": "kind", "long": "kind", "takesValue": true, "description": "pinning (soft, default) | blocking (hard) | gating (range)" },
-                { "name": "pattern", "long": "pattern", "takesValue": true, "description": "Allowed version range for gating pins (e.g. 1.2.*)" },
-                { "name": "note", "long": "note", "takesValue": true, "description": "Optional note" }
+                {
+                  "name": "name",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Package name"
+                },
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id (omit for any provider)"
+                },
+                {
+                  "name": "kind",
+                  "long": "kind",
+                  "takesValue": true,
+                  "description": "pinning (soft, default) | blocking (hard) | gating (range)"
+                },
+                {
+                  "name": "pattern",
+                  "long": "pattern",
+                  "takesValue": true,
+                  "description": "Allowed version range for gating pins (e.g. 1.2.*)"
+                },
+                {
+                  "name": "note",
+                  "long": "note",
+                  "takesValue": true,
+                  "description": "Optional note"
+                }
               ]
             },
             "remove": {
               "description": "Remove a pin",
               "args": [
-                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit to remove for any provider)" }
+                {
+                  "name": "name",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Package name"
+                },
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id (omit to remove for any provider)"
+                }
               ]
             },
             "list": {
@@ -652,17 +964,47 @@
             "add": {
               "description": "Ignore updates for a package",
               "args": [
-                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
-                { "name": "version", "long": "version", "takesValue": true, "description": "Specific version to skip (omit to ignore the whole package)" },
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id (omit for any provider)" }
+                {
+                  "name": "name",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Package name"
+                },
+                {
+                  "name": "version",
+                  "long": "version",
+                  "takesValue": true,
+                  "description": "Specific version to skip (omit to ignore the whole package)"
+                },
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id (omit for any provider)"
+                }
               ]
             },
             "remove": {
               "description": "Remove ignore entries for a package",
               "args": [
-                { "name": "name", "index": 1, "takesValue": true, "description": "Package name" },
-                { "name": "version", "long": "version", "takesValue": true, "description": "Specific entry to remove (omit to remove all for the package)" },
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" }
+                {
+                  "name": "name",
+                  "index": 1,
+                  "takesValue": true,
+                  "description": "Package name"
+                },
+                {
+                  "name": "version",
+                  "long": "version",
+                  "takesValue": true,
+                  "description": "Specific entry to remove (omit to remove all for the package)"
+                },
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id"
+                }
               ]
             },
             "list": {
@@ -676,23 +1018,58 @@
             "get": {
               "description": "Show effective install options (with layers)",
               "args": [
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
-                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" }
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id"
+                },
+                {
+                  "name": "package",
+                  "long": "package",
+                  "takesValue": true,
+                  "description": "Package name (omit for provider defaults)"
+                }
               ]
             },
             "set": {
               "description": "Set install options from a JSON payload",
               "args": [
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
-                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" },
-                { "name": "options", "long": "options", "takesValue": true, "description": "Options JSON, e.g. '{\"scope\":\"user\"}'" }
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id"
+                },
+                {
+                  "name": "package",
+                  "long": "package",
+                  "takesValue": true,
+                  "description": "Package name (omit for provider defaults)"
+                },
+                {
+                  "name": "options",
+                  "long": "options",
+                  "takesValue": true,
+                  "description": "Options JSON, e.g. '{\"scope\":\"user\"}'"
+                }
               ]
             },
             "reset": {
               "description": "Remove stored install options",
               "args": [
-                { "name": "provider", "long": "provider", "takesValue": true, "description": "Provider id" },
-                { "name": "package", "long": "package", "takesValue": true, "description": "Package name (omit for provider defaults)" }
+                {
+                  "name": "provider",
+                  "long": "provider",
+                  "takesValue": true,
+                  "description": "Provider id"
+                },
+                {
+                  "name": "package",
+                  "long": "package",
+                  "takesValue": true,
+                  "description": "Package name (omit for provider defaults)"
+                }
               ]
             },
             "list": {

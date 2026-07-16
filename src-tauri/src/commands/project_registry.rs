@@ -156,6 +156,7 @@ fn layer_trust_prompt(layer: &ManifestLayer, reason: &str) -> ProjectTrustPrompt
         dotenv_files: summary.dotenv_files,
         path_additions: summary.path_additions,
         venvs: summary.venvs,
+        tasks: summary.tasks,
     }
 }
 
@@ -339,4 +340,176 @@ pub async fn project_revoke_trust(path: String) -> Result<bool, String> {
     }
     registry.save().await.map_err(|e| e.to_string())?;
     Ok(removed)
+}
+
+// ── Config-chain inspector (mise `cfg` GUI equivalent) ──────────────
+
+/// One manifest layer in the chain report.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigChainLayer {
+    pub path: String,
+    pub dir: String,
+    /// `project` | `local`.
+    pub kind: String,
+    /// `trusted` | `needs_confirm` | `changed` | `no_security`.
+    pub trust: String,
+}
+
+/// One effective key with the layer file that decided it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainProvenanceEntry {
+    pub name: String,
+    /// Effective value ([env] values are redaction-masked by name).
+    pub value: String,
+    /// The deciding layer's file path.
+    pub layer_path: String,
+}
+
+/// Full "why is this active" report for a directory: layers (with trust),
+/// parse errors, and per-key provenance for versions, env vars, tasks and
+/// aliases.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigChainReport {
+    pub config_root: Option<String>,
+    pub layers: Vec<ConfigChainLayer>,
+    pub errors: Vec<ChainProvenanceEntry>,
+    pub environments: Vec<ChainProvenanceEntry>,
+    pub env_vars: Vec<ChainProvenanceEntry>,
+    pub tasks: Vec<ChainProvenanceEntry>,
+    pub aliases: Vec<ChainProvenanceEntry>,
+}
+
+/// Inspect the manifest chain governing `path`: which file decided every
+/// effective environment pin, `[env]` var, task and alias (mise `cfg` as a
+/// structured report).
+#[tauri::command]
+pub async fn project_config_chain(path: String) -> Result<ConfigChainReport, String> {
+    use crate::config::manifest::EnvVar;
+
+    let dir = Path::new(&path);
+    let chain = ManifestChain::discover(dir).await;
+    let registry = TrustRegistry::load().await.unwrap_or_default();
+
+    let mut layers = Vec::new();
+    for layer in &chain.layers {
+        let trust = if !manifest_has_security_content(&layer.manifest) {
+            "no_security".to_string()
+        } else {
+            match registry.evaluate(
+                &canonical_manifest_path(&layer.path),
+                &layer.manifest,
+                false,
+            ) {
+                crate::core::manifest_trust::TrustStatus::Trusted => "trusted".to_string(),
+                crate::core::manifest_trust::TrustStatus::Changed => "changed".to_string(),
+                crate::core::manifest_trust::TrustStatus::NeedsConfirm => {
+                    "needs_confirm".to_string()
+                }
+            }
+        };
+        layers.push(ConfigChainLayer {
+            path: layer.path.to_string_lossy().to_string(),
+            dir: layer.dir.to_string_lossy().to_string(),
+            kind: match layer.kind {
+                crate::config::manifest::ManifestLayerKind::Project => "project".to_string(),
+                crate::config::manifest::ManifestLayerKind::Local => "local".to_string(),
+            },
+            trust,
+        });
+    }
+
+    // Per-key provenance: iterate outer→near, last writer wins (matching the
+    // merge semantics exactly).
+    let platform = format!("{:?}", crate::platform::env::current_platform()).to_lowercase();
+    let redaction_patterns: Vec<String> = chain.merged().redactions;
+    let mut environments: std::collections::BTreeMap<String, ChainProvenanceEntry> =
+        std::collections::BTreeMap::new();
+    let mut env_vars: std::collections::BTreeMap<String, ChainProvenanceEntry> =
+        std::collections::BTreeMap::new();
+    let mut tasks: std::collections::BTreeMap<String, ChainProvenanceEntry> =
+        std::collections::BTreeMap::new();
+    let mut aliases: std::collections::BTreeMap<String, ChainProvenanceEntry> =
+        std::collections::BTreeMap::new();
+    for layer in &chain.layers {
+        let layer_path = layer.path.to_string_lossy().to_string();
+        for (env_type, spec) in layer.manifest.get_effective_environments(&platform, None) {
+            environments.insert(
+                env_type.clone(),
+                ChainProvenanceEntry {
+                    name: env_type,
+                    value: spec.version,
+                    layer_path: layer_path.clone(),
+                },
+            );
+        }
+        for (key, value) in &layer.manifest.get_effective_env(&platform, None).vars {
+            let display = match value {
+                EnvVar::Unset => "(unset)".to_string(),
+                EnvVar::Set(v) => {
+                    if redaction_patterns
+                        .iter()
+                        .any(|pattern| crate::core::redaction::pattern_matches(pattern, key))
+                    {
+                        crate::core::redaction::REDACTED_MARKER.to_string()
+                    } else {
+                        v.clone()
+                    }
+                }
+            };
+            env_vars.insert(
+                key.clone(),
+                ChainProvenanceEntry {
+                    name: key.clone(),
+                    value: display,
+                    layer_path: layer_path.clone(),
+                },
+            );
+        }
+        for (name, task) in &layer.manifest.tasks {
+            tasks.insert(
+                name.clone(),
+                ChainProvenanceEntry {
+                    name: name.clone(),
+                    value: task.run.join(" && "),
+                    layer_path: layer_path.clone(),
+                },
+            );
+        }
+        for (env_type, table) in &layer.manifest.alias {
+            for (alias, spec) in table {
+                let key = format!("{}:{}", env_type, alias);
+                aliases.insert(
+                    key.clone(),
+                    ChainProvenanceEntry {
+                        name: key,
+                        value: spec.clone(),
+                        layer_path: layer_path.clone(),
+                    },
+                );
+            }
+        }
+    }
+
+    Ok(ConfigChainReport {
+        config_root: chain
+            .config_root()
+            .map(|root| root.to_string_lossy().to_string()),
+        errors: chain
+            .errors
+            .iter()
+            .map(|(path, error)| ChainProvenanceEntry {
+                name: path.to_string_lossy().to_string(),
+                value: error.clone(),
+                layer_path: path.to_string_lossy().to_string(),
+            })
+            .collect(),
+        layers,
+        environments: environments.into_values().collect(),
+        env_vars: env_vars.into_values().collect(),
+        tasks: tasks.into_values().collect(),
+        aliases: aliases.into_values().collect(),
+    })
 }

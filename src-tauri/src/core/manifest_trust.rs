@@ -126,6 +126,35 @@ fn push_hook_content(buffer: &mut String, manifest: &Manifest) {
     push_hooks("enter", &manifest.hooks.enter);
     push_hooks("leave", &manifest.hooks.leave);
 
+    // [tasks] run arbitrary commands — every executable-surface field is
+    // hash-relevant (commands, shell, cwd, injected env, platform filter).
+    let mut tasks: Vec<_> = manifest.tasks.iter().collect();
+    tasks.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, task) in tasks {
+        buffer.push_str("task:");
+        buffer.push_str(name);
+        buffer.push('\u{1}');
+        buffer.push_str(&task.run.join("\u{1}"));
+        buffer.push('\u{1}');
+        buffer.push_str(task.shell.as_deref().unwrap_or(""));
+        buffer.push('\u{1}');
+        buffer.push_str(task.dir.as_deref().unwrap_or(""));
+        buffer.push('\u{1}');
+        // Task env VALUES are hashed: they feed the command's environment and
+        // may be templated (unlike [env], task env rarely holds secrets — the
+        // command lines beside them are already hashed verbatim).
+        let mut env_entries: Vec<_> = task.env.iter().collect();
+        env_entries.sort_by(|a, b| a.0.cmp(b.0));
+        for (key, value) in env_entries {
+            buffer.push_str(key);
+            buffer.push('\u{6}');
+            buffer.push_str(value);
+            buffer.push('\u{1}');
+        }
+        buffer.push_str(&task.platforms.join(","));
+        buffer.push('\u{2}');
+    }
+
     let mut customs: Vec<_> = manifest
         .custom_packages
         .iter()
@@ -257,12 +286,13 @@ pub fn manifest_has_hooks(manifest: &Manifest) -> bool {
             .any(|dep| !dep.post_install.is_empty())
 }
 
-/// Whether a manifest carries any security-relevant content — hooks OR a
-/// non-empty `[env]` block anywhere (base / platform overlay / profile). A
-/// manifest with neither needs no trust grant (it can only pin already-
-/// installed runtimes, which is not a code-execution vector).
+/// Whether a manifest carries any security-relevant content — hooks, tasks,
+/// OR a non-empty `[env]` block anywhere (base / platform overlay /
+/// profile). A manifest with none of these needs no trust grant (it can only
+/// pin already-installed runtimes, which is not a code-execution vector).
 pub fn manifest_has_security_content(manifest: &Manifest) -> bool {
     manifest_has_hooks(manifest)
+        || !manifest.tasks.is_empty()
         || !manifest.env.is_empty()
         || manifest.platforms.values().any(|p| !p.env.is_empty())
         || manifest.profiles.values().any(|p| !p.env.is_empty())
@@ -322,6 +352,9 @@ pub struct SecuritySummary {
     /// one), e.g. `.venv (create, python 3.12)`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub venvs: Vec<String>,
+    /// `[tasks]` command lines (`name: cmd`), the reviewable task surface.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<String>,
 }
 
 impl SecuritySummary {
@@ -334,6 +367,7 @@ impl SecuritySummary {
             && self.dotenv_files.is_empty()
             && self.path_additions.is_empty()
             && self.venvs.is_empty()
+            && self.tasks.is_empty()
     }
 }
 
@@ -415,6 +449,17 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
         collect(&profile.env);
     }
 
+    let mut task_lines: Vec<String> = Vec::new();
+    let mut task_names: Vec<_> = manifest.tasks.keys().collect();
+    task_names.sort();
+    for name in task_names {
+        if let Some(task) = manifest.tasks.get(name) {
+            for command in &task.run {
+                task_lines.push(format!("{}: {}", name, command));
+            }
+        }
+    }
+
     SecuritySummary {
         commands: manifest_hook_commands(manifest),
         env_keys: env_keys.into_iter().collect(),
@@ -424,6 +469,7 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
         dotenv_files,
         path_additions,
         venvs,
+        tasks: task_lines,
     }
 }
 
@@ -446,6 +492,9 @@ pub fn manifest_security_lines(manifest: &Manifest) -> Vec<String> {
     }
     for venv in &summary.venvs {
         lines.push(format!("venv: {}", venv));
+    }
+    for task in &summary.tasks {
+        lines.push(format!("task {}", task));
     }
     lines
 }
@@ -520,6 +569,23 @@ impl TrustRegistry {
         if !manifest_has_security_content(manifest) || default_trusted {
             return TrustStatus::Trusted;
         }
+        let hash = manifest_security_hash(manifest);
+        match self
+            .entries
+            .iter()
+            .find(|entry| entry.manifest_path == manifest_path)
+        {
+            Some(entry) if entry.hooks_hash == hash => TrustStatus::Trusted,
+            Some(_) => TrustStatus::Changed,
+            None => TrustStatus::NeedsConfirm,
+        }
+    }
+
+    /// [`Self::evaluate`] WITHOUT the no-security-content shortcut: used when
+    /// the caller knows of an out-of-manifest executable surface (file tasks
+    /// in `cognia-tasks/`), so even a bare manifest needs an explicit grant
+    /// before those run.
+    pub fn evaluate_strict(&self, manifest_path: &str, manifest: &Manifest) -> TrustStatus {
         let hash = manifest_security_hash(manifest);
         match self
             .entries

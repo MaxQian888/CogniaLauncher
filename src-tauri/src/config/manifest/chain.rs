@@ -159,6 +159,26 @@ impl ManifestChain {
         self.layers.iter().map(|layer| layer.path.clone()).collect()
     }
 
+    /// The effective task table with each task's DEFINING layer (per name,
+    /// the nearest layer wins wholesale — mise semantics). The layer matters
+    /// at execution time: a task's `dir` resolves against its own layer's
+    /// directory and its trust gate is that layer's grant.
+    pub fn effective_tasks(&self) -> Vec<(String, TaskConfig, &ManifestLayer)> {
+        let mut by_name: std::collections::HashMap<String, (TaskConfig, &ManifestLayer)> =
+            std::collections::HashMap::new();
+        for layer in &self.layers {
+            for (name, task) in &layer.manifest.tasks {
+                by_name.insert(name.clone(), (task.clone(), layer));
+            }
+        }
+        let mut tasks: Vec<(String, TaskConfig, &ManifestLayer)> = by_name
+            .into_iter()
+            .map(|(name, (task, layer))| (name, task, layer))
+            .collect();
+        tasks.sort_by(|a, b| a.0.cmp(&b.0));
+        tasks
+    }
+
     /// Per-layer effective `[env]` blocks (platform overlay + profile applied
     /// within each layer), outermost first, empties skipped. Activation-style
     /// consumers MUST use this instead of [`Self::merged`] so each block's
@@ -239,6 +259,18 @@ impl ManifestChain {
                     .entry(env_type.clone())
                     .or_default()
                     .extend(table.clone());
+            }
+
+            // [tasks]: per task name, nearest layer replaces wholesale.
+            for (name, task) in &manifest.tasks {
+                out.tasks.insert(name.clone(), task.clone());
+            }
+
+            // redactions: union preserving parent→child order.
+            for pattern in &manifest.redactions {
+                if !out.redactions.contains(pattern) {
+                    out.redactions.push(pattern.clone());
+                }
             }
 
             // [hooks]: concatenate parent→child (every layer's hooks run).
