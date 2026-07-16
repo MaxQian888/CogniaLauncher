@@ -25,6 +25,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { useToolbox } from '@/hooks/toolbox/use-toolbox';
 import { useToolHistory } from '@/hooks/toolbox/use-tool-history';
 import { useToolboxStore } from '@/lib/stores/toolbox';
+import { useToolHistoryStore } from '@/lib/stores/toolbox-history';
 import { acceptsDataType } from '@/lib/toolbox/smart-detect';
 import { getToolboxDetailPath } from '@/lib/toolbox-route';
 import { formatRelativeUsedAt } from '@/lib/toolbox/relative-time';
@@ -42,13 +43,18 @@ interface ToolShellProps {
   children: ReactNode;
 }
 
+/** Single-line, capped label for a history entry. */
+function summarizeOutput(output: string): string {
+  return output.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 export function ToolShell({ tool, children }: ToolShellProps) {
   const { t, locale } = useLocale();
   const router = useRouter();
   const { allTools } = useToolbox();
   const consumePendingToolInput = useToolboxStore((s) => s.consumePendingToolInput);
   const setPendingToolInput = useToolboxStore((s) => s.setPendingToolInput);
-  const { entries, clear } = useToolHistory(tool.id);
+  const { entries, clear, push } = useToolHistory(tool.id);
 
   const injectRef = useRef<((text: string) => void) | null>(null);
   const getOutputRef = useRef<(() => string) | null>(null);
@@ -88,6 +94,27 @@ export function ToolShell({ tool, children }: ToolShellProps) {
     setCanSendTo(Boolean(fn));
   }, []);
 
+  // Record an I/O history snapshot (skipping sensitive output and consecutive
+  // duplicates). Captured on send-to and when leaving the tool — pushEntry had
+  // no production writer before this, so History was always empty.
+  const captureHistory = useCallback(
+    (output: string) => {
+      if (!output || tool.sensitiveOutput) return;
+      const latest = useToolHistoryStore.getState().byTool[tool.id]?.[0];
+      if (latest && latest.output === output) return;
+      push({ output, summary: summarizeOutput(output) });
+    },
+    [push, tool.id, tool.sensitiveOutput],
+  );
+
+  // Capture the final output when the tool unmounts (route change / tool switch).
+  useEffect(() => {
+    return () => {
+      const output = getOutputRef.current?.();
+      if (output) captureHistory(output);
+    };
+  }, [captureHistory]);
+
   const api = useMemo<ToolShellApi>(
     () => ({ toolId: tool.id, sampleInput: tool.sampleInput, registerInject, registerGetOutput }),
     [tool.id, tool.sampleInput, registerInject, registerGetOutput],
@@ -117,6 +144,7 @@ export function ToolShell({ tool, children }: ToolShellProps) {
     (targetId: string, dataType?: ToolDataType) => {
       const output = getOutputRef.current?.() ?? '';
       if (!output) return;
+      captureHistory(output);
       setPendingToolInput({
         targetToolId: targetId,
         payload: output,
@@ -126,7 +154,7 @@ export function ToolShell({ tool, children }: ToolShellProps) {
       });
       router.push(getToolboxDetailPath(targetId));
     },
-    [router, setPendingToolInput, tool.id],
+    [captureHistory, router, setPendingToolInput, tool.id],
   );
 
   const showLoadExample = Boolean(tool.sampleInput) && canInject;
