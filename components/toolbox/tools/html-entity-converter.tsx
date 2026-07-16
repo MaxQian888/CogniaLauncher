@@ -13,6 +13,7 @@ import {
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { ArrowDownUp } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
@@ -95,7 +96,7 @@ export default function HtmlEntityConverter({ className }: ToolComponentProps) {
 
   const characterCount = input.length;
 
-  const handleInputChange = (value: string) => {
+  const handleInputChange = useCallback((value: string) => {
     setInput(value);
     if (preferences.autoConvert) {
       if (!value.trim()) {
@@ -122,7 +123,12 @@ export default function HtmlEntityConverter({ className }: ToolComponentProps) {
         setError((e as Error).message);
       }
     }
-  };
+  }, [isEncoding, preferences.autoConvert, preferences.hexNumeric, preferences.numericMode, t]);
+
+  // Inject through the same path as typing so the injected text lands in the
+  // primary input and (when auto-convert is on) is converted live.
+  const getOutput = useCallback(() => output, [output]);
+  useToolIO({ onInject: handleInputChange, getOutput });
 
   return (
     <div className={className}>

@@ -14,6 +14,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { ArrowDown, ArrowUp, ArrowDownUp } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
@@ -103,6 +104,11 @@ export default function Base64Converter({ className }: ToolComponentProps) {
       };
     }
   }, [input, isEncoding, preferences.stripWhitespace, t, urlSafe]);
+
+  /* ---- ToolShell I/O contract ------------------------------------------ */
+
+  const getOutput = useCallback(() => output, [output]);
+  useToolIO({ onInject: setInput, getOutput });
 
   /* ---- Swap handler ---------------------------------------------------- */
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -16,6 +16,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { cn } from '@/lib/utils';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 type DiffLine = { type: 'equal' | 'add' | 'remove'; text: string; lineNum: number };
@@ -104,6 +105,19 @@ export default function TextDiff({ className }: ToolComponentProps) {
     }
     return preferences.showUnchanged ? rows : rows.filter((row) => row.left?.type !== 'equal' || row.right?.type !== 'equal');
   }, [diff, preferences.showUnchanged]);
+
+  const unifiedDiff = useMemo(
+    () =>
+      diff
+        .map((line) => {
+          const prefix = line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' ';
+          return `${prefix}${line.text}`;
+        })
+        .join('\n'),
+    [diff],
+  );
+  const getOutput = useCallback(() => unifiedDiff, [unifiedDiff]);
+  useToolIO({ onInject: setTextA, getOutput });
 
   return (
     <div className={className}>

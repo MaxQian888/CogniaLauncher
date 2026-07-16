@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -16,6 +16,7 @@ import {
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { digestWithSubtle, supportsSubtleDigest } from '@/lib/toolbox/browser-api';
 import { isTauri, toolboxHashFile } from '@/lib/tauri';
@@ -64,12 +65,25 @@ export default function HashGenerator({ className }: ToolComponentProps) {
   const [compareHash, setCompareHash] = useState('');
   const [activeSource, setActiveSource] = useState<'text' | 'file'>('text');
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
-  const { copy, error: clipboardError } = useCopyToClipboard();
-  const [copiedAlgo, setCopiedAlgo] = useState<string | null>(null);
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDesktop = isTauri();
 
   const enabledAlgorithms = ALGORITHMS.filter((algo) => preferences[ALGO_KEY_MAP[algo]]);
+
+  // Shell I/O: accept forwarded text (routing back to the text source so hashing
+  // recomputes), and expose the digests — a lone digest as clean hex for chaining
+  // to the number-base converter, or the labelled `ALGO: hex` lines otherwise.
+  const handleInject = useCallback((text: string) => {
+    setInput(text);
+    setActiveSource('text');
+  }, []);
+  const getOutput = useCallback(() => {
+    const entries = Object.entries(results);
+    if (entries.length === 1) return entries[0][1];
+    return entries.map(([algo, value]) => `${algo}: ${value}`).join('\n');
+  }, [results]);
+  useToolIO({ onInject: handleInject, getOutput });
 
   // Real-time debounced hashing
   useEffect(() => {
@@ -162,21 +176,17 @@ export default function HashGenerator({ className }: ToolComponentProps) {
   }, [activeSource, enabledAlgorithms.join(','), input, selectedFilePath]);
 
   const handleCopy = useCallback(
-    async (algo: string, value: string) => {
-      await copy(value);
-      setCopiedAlgo(algo);
-      setTimeout(() => setCopiedAlgo(null), 1500);
+    (algo: string, value: string) => {
+      void copy(value, algo);
     },
     [copy],
   );
 
-  const handleCopyAll = useCallback(async () => {
+  const handleCopyAll = useCallback(() => {
     const text = Object.entries(results)
       .map(([algo, value]) => `${algo}: ${value}`)
       .join('\n');
-    await copy(text);
-    setCopiedAlgo('all');
-    setTimeout(() => setCopiedAlgo(null), 1500);
+    void copy(text, 'all');
   }, [copy, results]);
 
   const handleSelectFile = useCallback(async () => {
@@ -271,12 +281,12 @@ export default function HashGenerator({ className }: ToolComponentProps) {
           headerRight={
             hasResults ? (
               <Button onClick={handleCopyAll} variant="outline" size="sm" className="gap-1.5">
-                {copiedAlgo === 'all' ? (
+                {isCopied('all') ? (
                   <Check className="h-3 w-3 text-green-500" />
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
-                {copiedAlgo === 'all'
+                {isCopied('all')
                   ? t('toolbox.actions.copied')
                   : t('toolbox.tools.hashGenerator.copyAll')}
               </Button>
@@ -316,7 +326,7 @@ export default function HashGenerator({ className }: ToolComponentProps) {
                       className="h-6 w-6 shrink-0"
                       onClick={() => handleCopy(algo, value)}
                     >
-                      {copiedAlgo === algo ? (
+                      {isCopied(algo) ? (
                         <Check className="h-3 w-3 text-green-500" />
                       ) : (
                         <Copy className="h-3 w-3" />

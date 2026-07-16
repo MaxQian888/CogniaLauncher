@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import {
   ToolTextArea,
@@ -50,18 +51,15 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
   const [error, setError] = useState<string | null>(null);
   const [singleUuid, setSingleUuid] = useState(() => formatUuid(generateRandomUuid() ?? '', false, false));
   const [batchUuids, setBatchUuids] = useState<string[]>([]);
-  const { copied, copy, error: clipboardError } = useCopyToClipboard();
-  const [singleCopied, setSingleCopied] = useState(false);
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
 
   const count = Number(preferences.count) || 5;
   const uppercase = preferences.uppercase;
   const noDashes = preferences.noDashes;
   const separator = preferences.separator;
 
-  const handleCopySingle = useCallback(async (uuid: string) => {
-    await copy(uuid);
-    setSingleCopied(true);
-    setTimeout(() => setSingleCopied(false), 1500);
+  const handleCopySingle = useCallback((uuid: string) => {
+    void copy(uuid, 'single');
   }, [copy]);
 
   const handleRegenerate = useCallback(() => {
@@ -74,7 +72,7 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
     setSingleUuid(formatUuid(uuid, uppercase, noDashes));
   }, [t, uppercase, noDashes]);
 
-  const handleGenerateAndCopy = useCallback(async () => {
+  const handleGenerateAndCopy = useCallback(() => {
     const rawUuid = generateRandomUuid();
     if (!rawUuid) {
       setError(t('toolbox.tools.shared.webCryptoUnavailable'));
@@ -82,9 +80,7 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
     }
     const uuid = formatUuid(rawUuid, uppercase, noDashes);
     setSingleUuid(uuid);
-    await copy(uuid);
-    setSingleCopied(true);
-    setTimeout(() => setSingleCopied(false), 1500);
+    void copy(uuid, 'single');
   }, [copy, t, uppercase, noDashes]);
 
   const handleBatchGenerate = useCallback(() => {
@@ -107,6 +103,14 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
 
   const batchDelimiter = separator === 'comma' ? ', ' : '\n';
   const batchOutput = batchUuids.join(batchDelimiter);
+
+  // Output-only tool: expose the current primary output (last batch when
+  // generated, otherwise the hero UUID) for the shell's "send to..." action.
+  const getOutput = useCallback(
+    () => (batchUuids.length > 0 ? batchOutput : singleUuid),
+    [batchUuids.length, batchOutput, singleUuid],
+  );
+  useToolIO({ getOutput });
 
   return (
     <div className={className}>
@@ -131,7 +135,7 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
 
             <p className="text-xs text-muted-foreground text-center">
               {t('toolbox.tools.uuidGenerator.runtimeInfo')}
-              {singleCopied && (
+              {isCopied('single') && (
                 <span className="ml-2 text-green-500 inline-flex items-center gap-0.5">
                   <Check className="h-3 w-3" /> {t('toolbox.actions.copied')}
                 </span>
@@ -197,13 +201,13 @@ export default function UuidGenerator({ className }: ToolComponentProps) {
               </Button>
               {batchUuids.length > 0 && (
                 <Button
-                  onClick={() => copy(batchOutput)}
+                  onClick={() => copy(batchOutput, 'batch')}
                   variant="outline"
                   size="sm"
                   className="gap-1.5"
                 >
-                  {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
+                  {isCopied('batch') ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  {isCopied('batch') ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
                 </Button>
               )}
             </div>

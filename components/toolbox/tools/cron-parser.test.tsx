@@ -1,11 +1,22 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import CronParser from './cron-parser';
+import { ToolShell } from '@/components/toolbox/tool-shell';
+import { useToolboxStore } from '@/lib/stores/toolbox';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 describe('CronParser', () => {
@@ -34,5 +45,24 @@ describe('CronParser', () => {
     });
 
     expect(screen.getByText('toolbox.tools.cronParser.previewCountBounded')).toBeInTheDocument();
+  });
+
+  it('injects a forwarded cron expression via ToolShell', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:cron-parser',
+        payload: '*/5 * * * *',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:cron-parser' }}>
+        <CronParser />
+      </ToolShell>,
+    );
+
+    expect(screen.getByPlaceholderText('* * * * *')).toHaveValue('*/5 * * * *');
   });
 });

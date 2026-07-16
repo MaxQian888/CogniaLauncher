@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { ToolSection, ToolTextArea } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 /**
@@ -88,6 +89,8 @@ export default function HttpStatusLookup({ className }: ToolComponentProps) {
   const { t } = useLocale();
   const { copy } = useCopyToClipboard();
   const [query, setQuery] = useState('');
+
+  useToolIO({ onInject: setQuery });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

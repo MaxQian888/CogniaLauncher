@@ -14,10 +14,11 @@ import {
   ToolOutputBlock,
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
-import { ShieldCheck, ShieldAlert } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, Check, Copy } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 function base64UrlDecode(str: string): string {
@@ -70,7 +71,7 @@ export default function JwtDecoder({ className }: ToolComponentProps) {
   const [decoded, setDecoded] = useState<DecodedJwt | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const { copy, error: clipboardError } = useCopyToClipboard();
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
 
   const handleDecode = useCallback(() => {
     if (!input.trim()) {
@@ -134,9 +135,17 @@ export default function JwtDecoder({ className }: ToolComponentProps) {
     }));
   }, [decoded]);
 
-  const handleCopySection = useCallback(async (value: unknown) => {
-    await copy(JSON.stringify(value, null, 2));
+  const handleCopySection = useCallback((value: unknown, key: string) => {
+    void copy(JSON.stringify(value, null, 2), key);
   }, [copy]);
+
+  // Send the decoded payload downstream (producesDataType: 'json'); injected
+  // tokens land in the primary input and are decoded on demand.
+  const getOutput = useCallback(
+    () => (decoded ? JSON.stringify(decoded.payload, null, 2) : ''),
+    [decoded],
+  );
+  useToolIO({ onInject: setInput, getOutput });
 
   return (
     <div className={className}>
@@ -201,8 +210,9 @@ export default function JwtDecoder({ className }: ToolComponentProps) {
                 <pre className="text-xs font-mono bg-muted rounded-md p-3 overflow-auto max-h-48">
                   {JSON.stringify(decoded.header, null, 2)}
                 </pre>
-                <Button variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => handleCopySection(decoded.header)}>
-                  {t('toolbox.actions.copy')}
+                <Button variant="ghost" size="sm" className="mt-2 h-7 gap-1.5 text-xs" onClick={() => handleCopySection(decoded.header, 'header')}>
+                  {isCopied('header') ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+                  {isCopied('header') ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
                 </Button>
               </CardContent>
             </Card>
@@ -228,8 +238,9 @@ export default function JwtDecoder({ className }: ToolComponentProps) {
                 <pre className="text-xs font-mono bg-muted rounded-md p-3 overflow-auto max-h-48">
                   {JSON.stringify(decoded.payload, null, 2)}
                 </pre>
-                <Button variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => handleCopySection(decoded.payload)}>
-                  {t('toolbox.actions.copy')}
+                <Button variant="ghost" size="sm" className="mt-2 h-7 gap-1.5 text-xs" onClick={() => handleCopySection(decoded.payload, 'payload')}>
+                  {isCopied('payload') ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+                  {isCopied('payload') ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
                 </Button>
                 {expInfo && (
                   <div className="mt-2 text-xs text-muted-foreground space-y-0.5">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,7 @@ import {
   ToolValidationMessage,
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 type Who = 'owner' | 'group' | 'other';
@@ -83,6 +84,9 @@ export default function ChmodCalculator({ className }: ToolComponentProps) {
 
   const octal = useMemo(() => toOctal(perms, special), [perms, special]);
   const symbolic = useMemo(() => toSymbolic(perms, special), [perms, special]);
+
+  const getOutput = useCallback(() => octal, [octal]);
+  useToolIO({ getOutput });
 
   const togglePerm = (who: Who, perm: Perm) =>
     setPerms((prev) => ({ ...prev, [who]: { ...prev[who], [perm]: !prev[who][perm] } }));

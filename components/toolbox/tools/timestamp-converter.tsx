@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,6 +16,7 @@ import {
 } from '@/components/toolbox/tool-layout';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { Clock, ArrowDownUp, Copy, Check, Calendar, RefreshCw } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
@@ -156,8 +157,7 @@ export default function TimestampConverter({ className }: ToolComponentProps) {
   const { t } = useLocale();
   const { preferences, setPreferences } = useToolPreferences('timestamp-converter', DEFAULT_PREFERENCES);
   const [input, setInput] = useState('');
-  const { copy, error: clipboardError } = useCopyToClipboard();
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
   const [liveMode, setLiveMode] = useState(false);
 
   const mode = preferences.mode as 'toDate' | 'toTimestamp';
@@ -240,11 +240,12 @@ export default function TimestampConverter({ className }: ToolComponentProps) {
     setLiveMode(false);
   }, [mode, setPreferences]);
 
-  const handleCopy = useCallback(async (key: string, value: string) => {
-    await copy(value);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1500);
+  const handleCopy = useCallback((key: string, value: string) => {
+    void copy(value, key);
   }, [copy]);
+
+  const getOutput = useCallback(() => (sourceDate ? sourceDate.toISOString() : ''), [sourceDate]);
+  useToolIO({ onInject: setInput, getOutput });
 
   const handleDateTimeLocalChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.value) setInput(e.target.value);
@@ -446,7 +447,7 @@ export default function TimestampConverter({ className }: ToolComponentProps) {
                     className="h-7 w-7 shrink-0"
                     onClick={() => handleCopy(key, value)}
                   >
-                    {copiedKey === key ? (
+                    {isCopied(key) ? (
                       <Check className="h-3.5 w-3.5 text-green-500" />
                     ) : (
                       <Copy className="h-3.5 w-3.5" />

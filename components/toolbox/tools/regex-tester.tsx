@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,6 +16,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 const DEFAULT_PREFERENCES = {
@@ -130,6 +131,13 @@ export default function RegexTester({ className }: ToolComponentProps) {
       };
     }
   }, [flags, pattern, preferences.flagG, preferences.replaceMode, replacement, t, testText]);
+
+  const outputText = useMemo(
+    () => (preferences.replaceMode ? replacedText : matches.map((m) => m.text).join('\n')),
+    [matches, preferences.replaceMode, replacedText],
+  );
+  const getOutput = useCallback(() => outputText, [outputText]);
+  useToolIO({ onInject: setTestText, getOutput });
 
   return (
     <div className={className}>

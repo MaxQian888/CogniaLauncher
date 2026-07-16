@@ -1,19 +1,29 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import TimestampConverter from './timestamp-converter';
+import { ToolShell } from '@/components/toolbox/tool-shell';
 import { useToolboxStore } from '@/lib/stores/toolbox';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
 }));
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
+}));
+
 jest.mock('@/hooks/shared/use-clipboard', () => ({
-  useCopyToClipboard: () => ({
-    copied: false,
-    error: null,
+  useKeyedCopyFeedback: () => ({
     copy: jest.fn(),
-    paste: jest.fn().mockResolvedValue(''),
+    copiedKey: null,
+    isCopied: () => false,
+    error: null,
     clearError: jest.fn(),
   }),
 }));
@@ -63,5 +73,24 @@ describe('TimestampConverter', () => {
     expect(
       screen.getByRole('button', { name: 'toolbox.tools.timestampConverter.formatLocal' }),
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('injects a forwarded timestamp via ToolShell', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:timestamp-converter',
+        payload: '1700000000',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:timestamp-converter' }}>
+        <TimestampConverter />
+      </ToolShell>,
+    );
+
+    expect(screen.getByPlaceholderText('1709136000')).toHaveValue('1700000000');
   });
 });

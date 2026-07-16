@@ -1,18 +1,30 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import ColorPicker from './color-picker';
+import { ToolShell } from '@/components/toolbox/tool-shell';
 import { useToolboxStore } from '@/lib/stores/toolbox';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
 }));
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
+}));
+
 jest.mock('@/hooks/shared/use-clipboard', () => ({
-  useCopyToClipboard: () => ({
-    copied: false,
+  useKeyedCopyFeedback: () => ({
     copy: jest.fn(),
-    paste: jest.fn().mockResolvedValue(''),
+    copiedKey: null,
+    isCopied: () => false,
+    error: null,
+    clearError: jest.fn(),
   }),
 }));
 
@@ -56,5 +68,24 @@ describe('ColorPicker', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('injects a forwarded hex color via ToolShell', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:color-picker',
+        payload: '#ff0000',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:color-picker' }}>
+        <ColorPicker />
+      </ToolShell>,
+    );
+
+    expect(screen.getByPlaceholderText('#3b82f6')).toHaveValue('#ff0000');
   });
 });

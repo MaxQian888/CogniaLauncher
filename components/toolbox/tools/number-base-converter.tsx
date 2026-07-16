@@ -15,6 +15,7 @@ import {
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import type { ToolComponentProps } from '@/types/toolbox';
 
@@ -122,6 +123,13 @@ export default function NumberBaseConverter({ className }: ToolComponentProps) {
     }
     return ordered.map((base) => BASES.find((item) => item.base === base)!);
   }, [sourceBase, targetBase]);
+
+  /* ---- ToolShell I/O contract ------------------------------------------ */
+  // Injected values are interpreted in the active source base; the produced
+  // output is the value rendered in the active target base.
+  const handleInject = useCallback((text: string) => handleChange(sourceBase, text), [handleChange, sourceBase]);
+  const getOutput = useCallback(() => values[targetBase] ?? '', [values, targetBase]);
+  useToolIO({ onInject: handleInject, getOutput });
 
   return (
     <div className={className}>

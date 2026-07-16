@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import HashGenerator from './hash-generator';
+import { ToolShell } from '@/components/toolbox/tool-shell';
+import { useToolboxStore } from '@/lib/stores/toolbox';
 
 const mockSupportsSubtleDigest = jest.fn(() => true);
 const mockDigestWithSubtle = jest.fn(async () => Uint8Array.from([1, 2, 3]).buffer);
@@ -10,7 +12,16 @@ const mockOpen = jest.fn();
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 jest.mock('@/components/ui/switch', () => ({
@@ -28,6 +39,12 @@ jest.mock('@/components/ui/switch', () => ({
 }));
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
+  useKeyedCopyFeedback: () => ({
+    copy: jest.fn(),
+    isCopied: () => false,
+    error: null,
+    clearError: jest.fn(),
+  }),
   useCopyToClipboard: () => ({
     copied: false,
     error: null,
@@ -58,6 +75,7 @@ describe('HashGenerator', () => {
     mockIsTauri.mockReturnValue(false);
     mockToolboxHashFile.mockReset();
     mockOpen.mockReset();
+    useToolboxStore.setState({ pendingToolInput: null });
   });
 
   it('renders computed hash results after debounce', async () => {
@@ -96,5 +114,26 @@ describe('HashGenerator', () => {
     });
 
     expect(screen.getByText(/toolbox\.tools\.hashGenerator\.fileSelected/)).toBeInTheDocument();
+  });
+
+  it('injects forwarded text through the tool shell into the input', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:hash-generator',
+        payload: 'hello',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:hash-generator' }}>
+        <HashGenerator />
+      </ToolShell>,
+    );
+
+    expect(
+      screen.getByPlaceholderText('toolbox.tools.hashGenerator.placeholder'),
+    ).toHaveValue('hello');
   });
 });

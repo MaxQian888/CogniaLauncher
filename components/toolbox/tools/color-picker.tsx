@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -112,13 +113,13 @@ const DEFAULT_PREFERENCES = {
 function FormatRow({
   label,
   value,
-  copiedKey,
+  isCopied,
   onCopy,
   formatKey,
 }: {
   label: string;
   value: string;
-  copiedKey: string | null;
+  isCopied: boolean;
   onCopy: (text: string, key: string) => void;
   formatKey: string;
 }) {
@@ -132,7 +133,7 @@ function FormatRow({
         className="h-7 w-7 shrink-0"
         onClick={() => onCopy(value, formatKey)}
       >
-        {copiedKey === formatKey ? (
+        {isCopied ? (
           <Check className="h-3.5 w-3.5 text-green-500" />
         ) : (
           <Copy className="h-3.5 w-3.5" />
@@ -158,8 +159,7 @@ export default function ColorPicker({ className }: ToolComponentProps) {
   const { t } = useLocale();
   const { preferences, setPreferences } = useToolPreferences('color-picker', DEFAULT_PREFERENCES);
   const [hex, setHex] = useState(preferences.hex);
-  const { copy, error: clipboardError } = useCopyToClipboard();
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
   const preferredFormat = preferences.preferredFormat as PreferredFormat;
 
   const rgb = hexToRgb(hex);
@@ -195,10 +195,8 @@ export default function ColorPicker({ className }: ToolComponentProps) {
     setPreferences({ hex: color });
   }, [setPreferences]);
 
-  const handleCopy = useCallback(async (text: string, key: string) => {
-    await copy(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1500);
+  const handleCopy = useCallback((text: string, key: string) => {
+    void copy(text, key);
   }, [copy]);
 
   const formats = useMemo(() => {
@@ -218,6 +216,9 @@ export default function ColorPicker({ className }: ToolComponentProps) {
   }, [hex, hsl, oklch, preferredFormat, rgb, t, validHex]);
 
   const preferredFormatValue = formats.find((entry) => entry.key === preferredFormat)?.value ?? '-';
+
+  const getOutput = useCallback(() => preferredFormatValue, [preferredFormatValue]);
+  useToolIO({ onInject: setHex, getOutput });
 
   const bgColor = validHex ? hex : '#000000';
 
@@ -321,7 +322,7 @@ export default function ColorPicker({ className }: ToolComponentProps) {
               className="h-7 text-xs gap-1.5"
               onClick={() => handleCopy(`color: ${hex};`, 'css-color')}
             >
-              {copiedKey === 'css-color' ? (
+              {isCopied('css-color') ? (
                 <Check className="h-3 w-3 text-green-500" />
               ) : (
                 <Copy className="h-3 w-3" />
@@ -359,7 +360,7 @@ export default function ColorPicker({ className }: ToolComponentProps) {
                   key={key}
                   label={label}
                   value={value}
-                  copiedKey={copiedKey}
+                  isCopied={isCopied(key)}
                   onCopy={handleCopy}
                   formatKey={key}
                 />
