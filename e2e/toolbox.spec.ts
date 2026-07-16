@@ -123,10 +123,11 @@ test.describe('Toolbox Page', () => {
     await expect(dialog).toBeVisible();
     await expect(appPage.getByTestId('toolbox-export-preview')).toBeVisible();
 
-    // Switch to the import tab and paste a payload.
+    // Switch to the import tab and paste a payload (version 2 is the only
+    // accepted payload version).
     await appPage.getByTestId('toolbox-ie-tab-import').click();
     const payload = JSON.stringify({
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       favorites: ['builtin:json-formatter'],
     });
@@ -183,5 +184,39 @@ test.describe('Toolbox Page', () => {
 
     await expect(appPage.locator('main').last()).toBeVisible();
     await expectNoFatalOverlay(appPage);
+  });
+
+  test('desktop-only tools stay listed on web with a desktop badge', async ({ appPage }) => {
+    await appPage.getByPlaceholder(/search tools/i).fill('certificate');
+    const card = appPage.locator('[data-tool-id="builtin:certificate-decoder"]');
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('tool-card-desktop-badge').first()).toBeVisible();
+  });
+
+  test('clipboard detection shows a one-time opt-in hint (default off)', async ({ appPage }) => {
+    const hint = appPage.getByTestId('toolbox-clipboard-hint');
+    await expect(hint).toBeVisible();
+
+    // Dismissing removes it permanently for this profile.
+    await hint.getByRole('button', { name: /not now/i }).click();
+    await expect(hint).toHaveCount(0);
+    await appPage.reload();
+    await expect(appPage.getByTestId('toolbox-clipboard-hint')).toHaveCount(0);
+  });
+
+  test('wave-2 tools are discoverable via search', async ({ appPage }) => {
+    await appPage.getByPlaceholder(/search tools/i).fill('jsonpath');
+    await expect(appPage.locator('[data-tool-id="builtin:jsonpath-tester"]')).toBeVisible();
+  });
+});
+
+test.describe('Toolbox Compact Overlay Layout', () => {
+  test('compact=1 collapses chrome to the slim overlay header', async ({ appPage }) => {
+    await navigateTo(appPage, '/toolbox/json-formatter?compact=1');
+
+    await expect(appPage.getByTestId('compact-overlay-shell')).toBeVisible();
+    await expect(appPage.getByTestId('compact-overlay-header')).toBeVisible();
+    // Full-app chrome (titlebar command palette button + sidebar) is absent.
+    await expect(appPage.locator('[data-tour="command-palette-btn"]')).toHaveCount(0);
   });
 });

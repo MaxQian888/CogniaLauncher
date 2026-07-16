@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import CsvJsonConverter from './csv-json-converter';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
+import { downloadTextFile } from '@/lib/toolbox/download';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({ t: (key: string) => key }),
@@ -8,6 +9,10 @@ jest.mock('@/components/providers/locale-provider', () => ({
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
   useCopyToClipboard: () => ({ copied: false, error: null, copy: jest.fn(), paste: jest.fn().mockResolvedValue(''), clearError: jest.fn() }),
+}));
+
+jest.mock('@/lib/toolbox/download', () => ({
+  downloadTextFile: jest.fn().mockResolvedValue('file.json'),
 }));
 
 describe('CsvJsonConverter', () => {
@@ -31,5 +36,21 @@ describe('CsvJsonConverter', () => {
     );
 
     expect(screen.getByText('toolbox.tools.shared.inputTooLarge')).toBeInTheDocument();
+  });
+
+  it('downloads JSON output as converted.json in the csvToJson direction', () => {
+    render(<CsvJsonConverter />);
+
+    fireEvent.change(
+      screen.getByPlaceholderText('toolbox.tools.csvJsonConverter.placeholderCsv'),
+      { target: { value: 'name,age\nJane,30' } },
+    );
+    fireEvent.click(screen.getByText('toolbox.actions.download'));
+
+    expect(downloadTextFile).toHaveBeenCalledWith(
+      expect.stringContaining('"name"'),
+      'converted.json',
+      expect.objectContaining({ mimeType: 'application/json' }),
+    );
   });
 });

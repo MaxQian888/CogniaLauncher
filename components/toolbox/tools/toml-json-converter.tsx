@@ -9,16 +9,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import {
   ToolSection,
   ToolTextArea,
+  ToolActionRow,
   ToolOptionGroup,
   ToolValidationMessage,
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
 import { useToolIO } from '@/hooks/toolbox/use-tool-io';
+import { downloadTextFile } from '@/lib/toolbox/download';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
+import { Download } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 /* -------------------------------------------------------------------------- */
@@ -69,6 +73,23 @@ export default function TomlJsonConverter({ className }: ToolComponentProps) {
   const getOutput = useCallback(() => output, [output]);
   useToolIO({ onInject: setInput, getOutput });
 
+  const handleDownload = useCallback(async () => {
+    if (!output) return;
+    if (isTomlToJson) {
+      await downloadTextFile(output, 'converted.json', {
+        mimeType: 'application/json',
+        filterName: 'JSON',
+        filterExtensions: ['json'],
+      });
+    } else {
+      await downloadTextFile(output, 'converted.toml', {
+        mimeType: 'text/plain',
+        filterName: 'TOML',
+        filterExtensions: ['toml'],
+      });
+    }
+  }, [output, isTomlToJson]);
+
   return (
     <div className={className}>
       <div className="space-y-4">
@@ -110,6 +131,15 @@ export default function TomlJsonConverter({ className }: ToolComponentProps) {
             readOnly
             rows={10}
           />
+
+          {output && (
+            <ToolActionRow className="mt-3">
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={handleDownload}>
+                <Download className="h-3.5 w-3.5" />
+                {t('toolbox.actions.download')}
+              </Button>
+            </ToolActionRow>
+          )}
         </ToolSection>
       </div>
     </div>

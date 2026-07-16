@@ -15,11 +15,12 @@ import {
   ToolOptionGroup,
 } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
 import { useToolIO } from '@/hooks/toolbox/use-tool-io';
-import { Minimize2, Maximize2, Copy, Check } from 'lucide-react';
+import { downloadTextFile } from '@/lib/toolbox/download';
+import { Minimize2, Maximize2, Copy, Check, Download } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
 
 /* ---------------------------------------------------------------------------
@@ -152,14 +153,13 @@ function ErrorSnippet({
 
 export default function JsonFormatter({ className }: ToolComponentProps) {
   const { t } = useLocale();
-  const { copy, copied, error: clipboardError } = useCopyToClipboard();
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
   const { preferences, setPreferences } = useToolPreferences('json-formatter', DEFAULT_PREFERENCES);
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
   const [errorInfo, setErrorInfo] = useState<JsonErrorInfo | null>(null);
   const [jsonType, setJsonType] = useState<string | null>(null);
   const [outputMeta, setOutputMeta] = useState<{ inputSize: number; outputSize: number } | null>(null);
-  const [copiedMinified, setCopiedMinified] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getOutput = useCallback(() => output, [output]);
@@ -232,7 +232,7 @@ export default function JsonFormatter({ className }: ToolComponentProps) {
   }, [input, preferences.autoFormat, processJson]);
 
   const handleCopyFormatted = useCallback(async () => {
-    if (output) await copy(output);
+    if (output) await copy(output, 'formatted');
   }, [copy, output]);
 
   const handleCopyMinified = useCallback(async () => {
@@ -240,13 +240,20 @@ export default function JsonFormatter({ className }: ToolComponentProps) {
     try {
       const parsed = JSON.parse(output);
       const minified = JSON.stringify(parsed);
-      await copy(minified);
-      setCopiedMinified(true);
-      setTimeout(() => setCopiedMinified(false), 2000);
+      await copy(minified, 'minified');
     } catch {
       // output is always valid JSON when present
     }
   }, [copy, output]);
+
+  const handleDownload = useCallback(async () => {
+    if (!output) return;
+    await downloadTextFile(output, 'formatted.json', {
+      mimeType: 'application/json',
+      filterName: 'JSON',
+      filterExtensions: ['json'],
+    });
+  }, [output]);
 
   const deltaText = useMemo(() => {
     if (!outputMeta || outputMeta.inputSize === 0) return null;
@@ -355,12 +362,16 @@ export default function JsonFormatter({ className }: ToolComponentProps) {
           {output && (
             <ToolActionRow className="mt-3">
               <Button variant="outline" size="sm" className="gap-1.5" onClick={handleCopyFormatted}>
-                {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? t('toolbox.actions.copied') : t('toolbox.tools.jsonFormatter.copyFormatted')}
+                {isCopied('formatted') ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+                {isCopied('formatted') ? t('toolbox.actions.copied') : t('toolbox.tools.jsonFormatter.copyFormatted')}
               </Button>
               <Button variant="outline" size="sm" className="gap-1.5" onClick={handleCopyMinified}>
-                {copiedMinified ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Minimize2 className="h-3.5 w-3.5" />}
-                {copiedMinified ? t('toolbox.actions.copied') : t('toolbox.tools.jsonFormatter.copyMinified')}
+                {isCopied('minified') ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Minimize2 className="h-3.5 w-3.5" />}
+                {isCopied('minified') ? t('toolbox.actions.copied') : t('toolbox.tools.jsonFormatter.copyMinified')}
+              </Button>
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={handleDownload}>
+                <Download className="h-3.5 w-3.5" />
+                {t('toolbox.actions.download')}
               </Button>
             </ToolActionRow>
           )}
