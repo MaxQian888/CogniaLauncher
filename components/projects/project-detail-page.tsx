@@ -106,7 +106,7 @@ export function ProjectDetailPage({ projectPath }: ProjectDetailPageProps) {
             ) : (
               <Play className="mr-1 h-3.5 w-3.5" />
             )}
-            {t("projects.card.apply")}
+            {t("projects.apply")}
           </Button>
         </div>
       </div>
