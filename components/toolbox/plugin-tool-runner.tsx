@@ -92,6 +92,14 @@ function TextToolRunner({ tool, className }: PluginToolRunnerProps) {
     return () => clearToolLifecycle(unifiedToolId);
   }, [unifiedToolId, setToolLifecycle, clearToolLifecycle]);
 
+  // Consume forwarded ("send to...") / deep-link input addressed to this tool —
+  // plugin tools render outside ToolShell, so they take the payload directly.
+  const consumePendingToolInput = useToolboxStore((state) => state.consumePendingToolInput);
+  useEffect(() => {
+    const pending = consumePendingToolInput(unifiedToolId);
+    if (pending) setInput(pending.payload);
+  }, [consumePendingToolInput, unifiedToolId]);
+
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setElapsedMs((v) => v + 100), 100);

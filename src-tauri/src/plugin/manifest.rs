@@ -220,6 +220,40 @@ pub struct ToolDeclaration {
     /// UI rendering mode: text (default), declarative (JSON UI blocks), or iframe (custom HTML)
     #[serde(default, alias = "ui_mode")]
     pub ui_mode: UiMode,
+    /// Input content types this tool accepts (unified toolbox data-type ids).
+    /// Non-empty opts the tool into smart-detection and send-to targeting.
+    #[serde(default, alias = "accepted_data_types")]
+    pub accepted_data_types: Vec<String>,
+    /// Primary output content type (send-to source matching).
+    #[serde(default, alias = "produces_data_type")]
+    pub produces_data_type: Option<String>,
+}
+
+/// The unified toolbox data-type ids — must stay in sync with the frontend
+/// `ToolDataType` union in `types/toolbox.ts`.
+pub const SUPPORTED_TOOL_DATA_TYPES: &[&str] = &[
+    "text",
+    "json",
+    "jwt",
+    "base64",
+    "base64url",
+    "hex",
+    "url",
+    "uuid",
+    "unix-timestamp",
+    "iso-datetime",
+    "yaml",
+    "xml",
+    "csv",
+    "toml",
+    "color",
+    "number",
+    "markdown",
+    "html",
+];
+
+fn is_supported_tool_data_type(value: &str) -> bool {
+    SUPPORTED_TOOL_DATA_TYPES.contains(&value)
 }
 
 fn default_category() -> String {
@@ -519,6 +553,22 @@ impl PluginManifest {
                     tool.id, self.plugin.id
                 )));
             }
+            for data_type in &tool.accepted_data_types {
+                if !is_supported_tool_data_type(data_type) {
+                    return Err(CogniaError::Plugin(format!(
+                        "Tool '{}' in plugin '{}' declares unsupported accepted_data_types value '{}'",
+                        tool.id, self.plugin.id, data_type
+                    )));
+                }
+            }
+            if let Some(produced) = &tool.produces_data_type {
+                if !is_supported_tool_data_type(produced) {
+                    return Err(CogniaError::Plugin(format!(
+                        "Tool '{}' in plugin '{}' declares unsupported produces_data_type value '{}'",
+                        tool.id, self.plugin.id, produced
+                    )));
+                }
+            }
             if tool.ui_mode == UiMode::Iframe {
                 has_iframe_tool = true;
             }
@@ -591,6 +641,85 @@ name = "Test"
 version = "1.0.0"
 "#;
         assert!(PluginManifest::from_str(toml).is_err());
+    }
+
+    #[test]
+    fn test_parse_tool_data_type_declarations() {
+        let toml = r#"
+[plugin]
+id = "com.example.data-types"
+name = "Data Types"
+version = "1.0.0"
+
+[[tools]]
+id = "json-view"
+name_en = "JSON View"
+description_en = "View JSON"
+entry = "json_view"
+accepted_data_types = ["json", "yaml"]
+produces_data_type = "json"
+"#;
+        let manifest = PluginManifest::from_str(toml).unwrap();
+        assert_eq!(manifest.tools[0].accepted_data_types, vec!["json", "yaml"]);
+        assert_eq!(manifest.tools[0].produces_data_type.as_deref(), Some("json"));
+    }
+
+    #[test]
+    fn test_tool_data_types_default_empty_for_backward_compat() {
+        let toml = r#"
+[plugin]
+id = "com.example.legacy"
+name = "Legacy"
+version = "1.0.0"
+
+[[tools]]
+id = "legacy-tool"
+name_en = "Legacy Tool"
+description_en = "No data types declared"
+entry = "legacy_tool"
+"#;
+        let manifest = PluginManifest::from_str(toml).unwrap();
+        assert!(manifest.tools[0].accepted_data_types.is_empty());
+        assert!(manifest.tools[0].produces_data_type.is_none());
+    }
+
+    #[test]
+    fn test_reject_unknown_accepted_data_type() {
+        let toml = r#"
+[plugin]
+id = "com.example.bad-types"
+name = "Bad Types"
+version = "1.0.0"
+
+[[tools]]
+id = "bad-tool"
+name_en = "Bad Tool"
+description_en = "Bad"
+entry = "bad_tool"
+accepted_data_types = ["spreadsheet"]
+"#;
+        let error = PluginManifest::from_str(toml).unwrap_err();
+        assert!(error.to_string().contains("accepted_data_types"));
+        assert!(error.to_string().contains("spreadsheet"));
+    }
+
+    #[test]
+    fn test_reject_unknown_produces_data_type() {
+        let toml = r#"
+[plugin]
+id = "com.example.bad-produces"
+name = "Bad Produces"
+version = "1.0.0"
+
+[[tools]]
+id = "bad-tool"
+name_en = "Bad Tool"
+description_en = "Bad"
+entry = "bad_tool"
+produces_data_type = "binary"
+"#;
+        let error = PluginManifest::from_str(toml).unwrap_err();
+        assert!(error.to_string().contains("produces_data_type"));
     }
 
     #[test]

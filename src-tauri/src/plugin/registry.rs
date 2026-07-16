@@ -85,6 +85,12 @@ pub struct PluginToolInfo {
     #[serde(default)]
     pub discoverable: bool,
     pub exclusion_reason: Option<String>,
+    /// Manifest-declared input content types (smart-detect + send-to targeting).
+    #[serde(default)]
+    pub accepted_data_types: Vec<String>,
+    /// Manifest-declared primary output content type.
+    #[serde(default)]
+    pub produces_data_type: Option<String>,
 }
 
 /// A resolved command-palette contribution (a `[[contributes.commands]]` entry
@@ -344,6 +350,8 @@ impl PluginRegistry {
                     exclusion_reason: point
                         .as_ref()
                         .and_then(|entry| entry.blocking_reason.clone()),
+                    accepted_data_types: tool.accepted_data_types.clone(),
+                    produces_data_type: tool.produces_data_type.clone(),
                 });
             }
         }
@@ -460,6 +468,8 @@ mod tests {
             capabilities: vec![],
             entry: entry.to_string(),
             ui_mode: crate::plugin::manifest::UiMode::default(),
+            accepted_data_types: vec![],
+            produces_data_type: None,
         }
     }
 

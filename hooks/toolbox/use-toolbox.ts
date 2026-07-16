@@ -17,6 +17,7 @@ import {
   getDiscoverabilityDiagnostic,
   type PluginHealthStatus,
 } from '@/lib/plugin-governance';
+import { isToolDataType } from '@/lib/toolbox/smart-detect';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useNowMinute } from '@/hooks/shared/use-now-minute';
 import { isTauri } from '@/lib/tauri';
@@ -70,8 +71,13 @@ function pluginToolToUnified(
     isBuiltIn: false,
     isNew: false,
     isBeta: false,
-    // Plugins do not declare data types yet → excluded from detect/forward candidates.
-    acceptedDataTypes: [],
+    // Manifest-declared data types (validated against the ToolDataType set)
+    // opt plugin tools into smart-detect and send-to like built-ins.
+    acceptedDataTypes: (tool.acceptedDataTypes ?? []).filter(isToolDataType),
+    producesDataType:
+      tool.producesDataType && isToolDataType(tool.producesDataType)
+        ? tool.producesDataType
+        : undefined,
     contractMetadata: buildPluginToolContractMetadata(tool),
     compatibility: buildPluginCompatibility(tool),
     pluginHealthStatus: options?.pluginHealthStatus,
