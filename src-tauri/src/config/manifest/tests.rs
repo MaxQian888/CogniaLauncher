@@ -70,6 +70,7 @@ fn test_env_config_merge_layers() {
         vars: IndexMap::from([("A".to_string(), EnvVar::Set("1".to_string()))]),
         files: vec![".env".to_string()],
         path_add: vec!["./bin".to_string()],
+        venv: None,
     };
     let overlay = EnvConfig {
         vars: IndexMap::from([
@@ -78,6 +79,7 @@ fn test_env_config_merge_layers() {
         ]),
         files: vec![".env.local".to_string()],
         path_add: vec!["./tools".to_string()],
+        venv: None,
     };
     base.merge(&overlay);
     assert_eq!(base.vars.get("A").unwrap(), "2"); // overlay wins
@@ -801,4 +803,275 @@ node = { version = "20.0.0" }
     assert!(node.provider.is_none());
     assert!(node.components.is_empty());
     assert!(node.targets.is_empty());
+}
+
+// ── ManifestChain (ancestor hierarchy + local overlay) ──────────────
+
+fn layer(dir: &std::path::Path, kind: ManifestLayerKind, toml_src: &str) -> ManifestLayer {
+    let file_name = match kind {
+        ManifestLayerKind::Project => MANIFEST_FILENAME,
+        ManifestLayerKind::Local => LOCAL_MANIFEST_FILENAME,
+    };
+    ManifestLayer {
+        path: dir.join(file_name),
+        dir: dir.to_path_buf(),
+        kind,
+        manifest: toml::from_str(toml_src).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn chain_discover_orders_layers_and_anchors_root() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("app");
+    std::fs::create_dir_all(&child).unwrap();
+    std::fs::write(root.path().join(MANIFEST_FILENAME), "[environments]\nnode = \"20\"\n").unwrap();
+    std::fs::write(child.join(MANIFEST_FILENAME), "[environments]\npython = \"3.12\"\n").unwrap();
+    std::fs::write(
+        child.join(LOCAL_MANIFEST_FILENAME),
+        "[environments]\nnode = \"22\"\n",
+    )
+    .unwrap();
+
+    let chain = ManifestChain::discover(&child).await;
+    assert_eq!(chain.layers.len(), 3);
+    // Outermost first; within the child dir the project file precedes local.
+    assert_eq!(chain.layers[0].dir, root.path());
+    assert_eq!(chain.layers[0].kind, ManifestLayerKind::Project);
+    assert_eq!(chain.layers[1].dir, child);
+    assert_eq!(chain.layers[1].kind, ManifestLayerKind::Project);
+    assert_eq!(chain.layers[2].kind, ManifestLayerKind::Local);
+    // config_root anchors at the nearest PROJECT layer.
+    assert_eq!(chain.config_root(), Some(child.as_path()));
+    assert_eq!(
+        chain.nearest_project().map(|l| l.path.clone()),
+        Some(child.join(MANIFEST_FILENAME))
+    );
+
+    // Merged view: local overlay wins node, project layers contribute the rest.
+    let merged = chain.merged();
+    assert_eq!(merged.environments.get("node").map(|s| s.version.as_str()), Some("22"));
+    assert_eq!(
+        merged.environments.get("python").map(|s| s.version.as_str()),
+        Some("3.12")
+    );
+}
+
+#[tokio::test]
+async fn chain_discover_records_parse_errors_without_failing() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("app");
+    std::fs::create_dir_all(&child).unwrap();
+    std::fs::write(root.path().join(MANIFEST_FILENAME), "not [ valid toml").unwrap();
+    std::fs::write(child.join(MANIFEST_FILENAME), "[environments]\nnode = \"20\"\n").unwrap();
+
+    let chain = ManifestChain::discover(&child).await;
+    assert_eq!(chain.layers.len(), 1);
+    assert_eq!(chain.errors.len(), 1);
+    assert!(chain.errors[0].0.ends_with(MANIFEST_FILENAME));
+}
+
+#[test]
+fn chain_merged_section_semantics() {
+    let parent_dir = std::path::Path::new("/repo");
+    let child_dir = std::path::Path::new("/repo/app");
+
+    let parent = layer(
+        parent_dir,
+        ManifestLayerKind::Project,
+        r#"
+packages = ["typescript", { name = "ripgrep", provider = "cargo", version = "14.0.0" }]
+
+[project]
+name = "repo-root"
+
+[environments]
+node = "20"
+go = "1.22"
+
+[alias.node]
+team-lts = "20"
+old = "18"
+
+[profiles.ci]
+[profiles.ci.environments]
+node = "20.9.0"
+
+[hooks]
+post_install = [{ run = "echo parent" }]
+
+[env]
+SHARED = "parent"
+PARENT_ONLY = "yes"
+"#,
+    );
+    let child = layer(
+        child_dir,
+        ManifestLayerKind::Project,
+        r#"
+packages = [{ name = "ripgrep", provider = "cargo", version = "14.1.0" }]
+
+[environments]
+node = "22"
+
+[alias.node]
+team-lts = "22"
+
+[profiles.ci]
+[profiles.ci.environments]
+python = "3.12"
+
+[hooks]
+post_install = [{ run = "echo child" }]
+
+[env]
+SHARED = "child"
+CHILD_ONLY = "yes"
+"#,
+    );
+
+    let chain = ManifestChain {
+        layers: vec![parent, child],
+        errors: Vec::new(),
+    };
+    let merged = chain.merged();
+
+    // [environments]: per-key nearest wins, parent-only keys kept.
+    assert_eq!(merged.environments.get("node").map(|s| s.version.as_str()), Some("22"));
+    assert_eq!(merged.environments.get("go").map(|s| s.version.as_str()), Some("1.22"));
+
+    // [alias]: nested merge, nearest wins per alias, parent-only alias kept.
+    assert_eq!(
+        merged.alias["node"].get("team-lts").map(String::as_str),
+        Some("22")
+    );
+    assert_eq!(merged.alias["node"].get("old").map(String::as_str), Some("18"));
+
+    // packages: dedup by (provider, name), nearest wins; parent-only kept.
+    assert_eq!(merged.packages.len(), 2);
+    let rg = merged
+        .packages
+        .iter()
+        .find(|dep| dep.name() == "ripgrep")
+        .unwrap();
+    assert_eq!(rg.version(), Some("14.1.0"));
+
+    // [profiles]: per profile NAME the nearest layer replaces wholesale.
+    let ci = merged.profiles.get("ci").unwrap();
+    assert!(ci.environments.contains_key("python"));
+    assert!(!ci.environments.contains_key("node"));
+
+    // [hooks]: concatenated parent→child (both run).
+    assert_eq!(merged.hooks.post_install.len(), 2);
+    assert_eq!(merged.hooks.post_install[0].run, "echo parent");
+    assert_eq!(merged.hooks.post_install[1].run, "echo child");
+
+    // [env]: per-key nearest wins, parent declaration order preserved.
+    assert_eq!(merged.env.vars.get("SHARED"), Some(&EnvVar::Set("child".into())));
+    assert!(merged.env.vars.contains_key("PARENT_ONLY"));
+    assert!(merged.env.vars.contains_key("CHILD_ONLY"));
+
+    // Project identity comes from the nearest project layer that declares one.
+    assert_eq!(merged.project.name.as_deref(), Some("repo-root"));
+}
+
+#[test]
+fn chain_local_layer_cannot_rename_project() {
+    let dir = std::path::Path::new("/repo");
+    let project = layer(
+        dir,
+        ManifestLayerKind::Project,
+        "[project]\nname = \"real-name\"\n",
+    );
+    let local = layer(
+        dir,
+        ManifestLayerKind::Local,
+        "[project]\nname = \"sneaky\"\n[environments]\nnode = \"22\"\n",
+    );
+    let chain = ManifestChain {
+        layers: vec![project, local],
+        errors: Vec::new(),
+    };
+    let merged = chain.merged();
+    assert_eq!(merged.project.name.as_deref(), Some("real-name"));
+    assert_eq!(merged.environments.get("node").map(|s| s.version.as_str()), Some("22"));
+}
+
+#[test]
+fn chain_effective_env_layers_keep_layer_dirs() {
+    let parent_dir = std::path::Path::new("/repo");
+    let child_dir = std::path::Path::new("/repo/app");
+    let parent = layer(
+        parent_dir,
+        ManifestLayerKind::Project,
+        "[env]\nA = \"1\"\n_path = [\"./bin\"]\n",
+    );
+    let empty_child = layer(child_dir, ManifestLayerKind::Project, "[environments]\nnode = \"20\"\n");
+    let chain = ManifestChain {
+        layers: vec![parent, empty_child],
+        errors: Vec::new(),
+    };
+    let layers = chain.effective_env_layers("linux", None);
+    // Only the parent has a non-empty [env]; its own dir is preserved for
+    // path/config_root resolution.
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].0.dir, parent_dir);
+    assert_eq!(layers[0].1.path_add, vec!["./bin".to_string()]);
+}
+
+// ── [env]._venv (auto-venv declaration) ─────────────────────────────
+
+#[test]
+fn env_venv_parses_shorthand_and_table() {
+    // String shorthand: activate-only.
+    let m: Manifest = toml::from_str("[env]\n_venv = \".venv\"\n").unwrap();
+    let venv = m.env.venv.as_ref().unwrap();
+    assert_eq!(venv.path, ".venv");
+    assert!(!venv.create);
+    assert!(venv.python.is_none());
+
+    // Full table with defaults filled.
+    let m: Manifest = toml::from_str(
+        "[env]\n_venv = { create = true, python = \"3.12\", uv_args = [\"--seed\"] }\n",
+    )
+    .unwrap();
+    let venv = m.env.venv.as_ref().unwrap();
+    assert_eq!(venv.path, ".venv"); // default path
+    assert!(venv.create);
+    assert_eq!(venv.python.as_deref(), Some("3.12"));
+    assert_eq!(venv.uv_args, vec!["--seed".to_string()]);
+    assert!(venv.python_args.is_empty());
+
+    // is_empty accounts for a venv-only [env] block.
+    assert!(!m.env.is_empty());
+}
+
+#[test]
+fn env_venv_roundtrips_through_serialization() {
+    let m: Manifest = toml::from_str(
+        "[env]\nAPP = \"x\"\n_venv = { path = \"envs/dev\", create = true }\n",
+    )
+    .unwrap();
+    let serialized = toml::to_string(&m).unwrap();
+    let reparsed: Manifest = toml::from_str(&serialized).unwrap();
+    let venv = reparsed.env.venv.as_ref().unwrap();
+    assert_eq!(venv.path, "envs/dev");
+    assert!(venv.create);
+}
+
+#[test]
+fn env_venv_overlay_replaces_base() {
+    let mut base: Manifest = toml::from_str("[env]\n_venv = \".venv\"\n").unwrap();
+    let overlay: Manifest =
+        toml::from_str("[env]\n_venv = { path = \"envs/ci\", create = true }\n").unwrap();
+    base.env.merge(&overlay.env);
+    let venv = base.env.venv.as_ref().unwrap();
+    assert_eq!(venv.path, "envs/ci");
+    assert!(venv.create);
+
+    // An overlay WITHOUT _venv keeps the base declaration.
+    let mut base2: Manifest = toml::from_str("[env]\n_venv = \".venv\"\n").unwrap();
+    let plain: Manifest = toml::from_str("[env]\nA = \"1\"\n").unwrap();
+    base2.env.merge(&plain.env);
+    assert!(base2.env.venv.is_some());
 }

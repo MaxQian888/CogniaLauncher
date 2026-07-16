@@ -1,5 +1,16 @@
+use crate::core::env_template::ToolTemplateInfo;
 use crate::error::{CogniaError, CogniaResult};
 use crate::platform::env::{current_platform, EnvModifications};
+
+/// Everything the shell hook (and task runner) needs to activate a
+/// directory: merged env modifications, the detected environments, and the
+/// resolved per-tool template info.
+#[derive(Debug, Default)]
+pub struct DirActivation {
+    pub mods: EnvModifications,
+    pub detected: Vec<crate::core::DetectedEnvironment>,
+    pub tools: indexmap::IndexMap<String, ToolTemplateInfo>,
+}
 use crate::provider::{
     CppCompilerMetadata, EnvironmentProvider, InstalledVersion, ProviderRegistry,
     SystemEnvironmentProvider, SystemEnvironmentType, VersionInfo,
@@ -739,13 +750,31 @@ impl EnvironmentManager {
         &self,
         dir: &Path,
     ) -> CogniaResult<(EnvModifications, Vec<DetectedEnvironment>)> {
+        let activation = self.get_dir_activation(dir).await?;
+        Ok((activation.mods, activation.detected))
+    }
+
+    /// [`Self::get_merged_modifications_for_dir`] plus the per-tool template
+    /// info (`tools.<env_type>.version` / `.bin`) that `[env]` values and
+    /// task environments may reference (mise `{{ tools.node.version }}`
+    /// parity). See [`DirActivation`].
+    pub async fn get_dir_activation(&self, dir: &Path) -> CogniaResult<DirActivation> {
         let detected = self.detect_all_versions(dir).await?;
         let mut merged = EnvModifications::new();
+        let mut tools: indexmap::IndexMap<String, ToolTemplateInfo> = indexmap::IndexMap::new();
         for env in &detected {
-            if let Ok(mods) = self
-                .get_env_modifications(&env.env_type, &env.version, None)
+            let Ok((logical, _provider_id, provider)) = self
+                .resolve_provider(&env.env_type, None, Some(&env.version))
                 .await
-            {
+            else {
+                continue;
+            };
+            let mut bin: Option<String> = None;
+            if let Ok(mods) = provider.get_env_modifications(&env.version) {
+                bin = mods
+                    .path_prepend
+                    .first()
+                    .map(|p| p.to_string_lossy().to_string());
                 merged.path_prepend.extend(mods.path_prepend);
                 merged.path_append.extend(mods.path_append);
                 for (key, value) in mods.set_variables {
@@ -753,8 +782,32 @@ impl EnvironmentManager {
                 }
                 merged.unset_variables.extend(mods.unset_variables);
             }
+            // Resolve the pin (possibly fuzzy, e.g. "20") to the installed
+            // version the activation actually selects; fall back to the pin.
+            let resolved_version = provider
+                .list_installed_versions()
+                .await
+                .ok()
+                .and_then(|installed| {
+                    installed
+                        .iter()
+                        .find(|v| version_matches(&v.version, &env.version))
+                        .map(|v| v.version.clone())
+                })
+                .unwrap_or_else(|| env.version.clone());
+            tools.insert(
+                logical,
+                ToolTemplateInfo {
+                    version: resolved_version,
+                    bin,
+                },
+            );
         }
-        Ok((merged, detected))
+        Ok(DirActivation {
+            mods: merged,
+            detected,
+            tools,
+        })
     }
 
     pub async fn get_available_versions(

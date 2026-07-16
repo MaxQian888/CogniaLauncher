@@ -6,6 +6,10 @@ use std::collections::HashMap;
 pub const ENV_FILES_KEY: &str = "_files";
 /// Reserved `[env]` key carrying the dirs to prepend to PATH (project-relative).
 pub const ENV_PATH_KEY: &str = "_path";
+/// Reserved `[env]` key declaring a Python virtualenv to (create and)
+/// activate on entry (mise `_.python.venv` parity, flattened to match the
+/// `_files` / `_path` reserved-key convention).
+pub const ENV_VENV_KEY: &str = "_venv";
 
 /// Declarative manifest filename (project scope: searched upward from cwd).
 pub const MANIFEST_FILENAME: &str = "cognia.toml";
@@ -221,6 +225,16 @@ pub struct HooksConfig {
     pub pre_update: Vec<HookCommand>,
     #[serde(default)]
     pub post_update: Vec<HookCommand>,
+    /// Run when the shell hook activates this project's directory (mise
+    /// `enter` hook). Executed by the cognia process (cwd = the declaring
+    /// layer's directory), NOT emitted into the shell — env changes belong to
+    /// `[env]`. Failures warn, never break the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enter: Vec<HookCommand>,
+    /// Run when the shell hook deactivates this project's directory (mise
+    /// `leave` hook). Same execution model as `enter`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leave: Vec<HookCommand>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,6 +275,40 @@ pub struct EnvConfig {
     pub files: Vec<String>,
     /// Reserved `_path`: directories to prepend to PATH (project-relative).
     pub path_add: Vec<String>,
+    /// Reserved `_venv`: Python virtualenv to (create and) activate on entry.
+    pub venv: Option<VenvConfig>,
+}
+
+/// `[env]._venv` — auto-venv declaration (mise `_.python.venv` model):
+///
+/// ```toml
+/// [env]
+/// _venv = ".venv"                                   # activate-only shorthand
+/// _venv = { path = ".venv", create = true, python = "3.12", uv_args = ["--seed"] }
+/// ```
+///
+/// On activation the venv's bin dir is prepended to PATH (ahead of runtime
+/// bins) and `VIRTUAL_ENV` is set. With `create = true` a missing venv is
+/// created via `uv venv` when uv is installed, else `python -m venv`.
+/// Creation runs commands with user-controlled arguments, so `_venv` is part
+/// of the manifest security surface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VenvConfig {
+    /// Venv directory, resolved against the declaring layer's directory.
+    pub path: String,
+    /// Create the venv when missing (default false: activate-only).
+    #[serde(default)]
+    pub create: bool,
+    /// Python version/interpreter hint passed to the creator
+    /// (`uv venv --python X` / used to pick the interpreter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<String>,
+    /// Extra arguments for `uv venv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uv_args: Vec<String>,
+    /// Extra arguments for `python -m venv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub python_args: Vec<String>,
 }
 
 /// A single `[env]` variable directive: set to a (possibly templated) string,
@@ -290,31 +338,58 @@ impl PartialEq<str> for EnvVar {
 
 impl EnvConfig {
     pub fn is_empty(&self) -> bool {
-        self.vars.is_empty() && self.files.is_empty() && self.path_add.is_empty()
+        self.vars.is_empty()
+            && self.files.is_empty()
+            && self.path_add.is_empty()
+            && self.venv.is_none()
     }
 
     /// Layer `other` on top of `self` (later layer wins): vars override per-key
     /// (an overlay `Unset` overrides a base `Set` and vice-versa, preserving
-    /// declaration order), files and path additions concatenate (other last).
+    /// declaration order), files and path additions concatenate (other last),
+    /// and an overlay `_venv` replaces the base one wholesale.
     pub fn merge(&mut self, other: &EnvConfig) {
         for (key, value) in &other.vars {
             self.vars.insert(key.clone(), value.clone());
         }
         self.files.extend(other.files.iter().cloned());
         self.path_add.extend(other.path_add.iter().cloned());
+        if other.venv.is_some() {
+            self.venv = other.venv.clone();
+        }
     }
 }
 
 /// A single `[env]` value: a string (static var / single file or path), a list
-/// of strings (the usual form for `_files` / `_path`), or a bool (`false`
-/// unsets a variable; `true` is ignored).
+/// of strings (the usual form for `_files` / `_path`), a bool (`false` unsets
+/// a variable; `true` is ignored), or a table (only meaningful for `_venv`).
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EnvValue {
     Bool(bool),
     Str(String),
     List(Vec<String>),
+    Table(VenvTable),
 }
+
+/// Raw `_venv` table shape (untagged fallback; unknown fields ignored so a
+/// stray table on a non-reserved key parses and is dropped).
+#[derive(Deserialize, Default)]
+struct VenvTable {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    create: bool,
+    #[serde(default)]
+    python: Option<String>,
+    #[serde(default)]
+    uv_args: Vec<String>,
+    #[serde(default)]
+    python_args: Vec<String>,
+}
+
+/// Default venv directory when `_venv` omits `path`.
+const DEFAULT_VENV_PATH: &str = ".venv";
 
 impl<'de> Deserialize<'de> for EnvConfig {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -330,19 +405,41 @@ impl<'de> Deserialize<'de> for EnvConfig {
                     config.files = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
-                        EnvValue::Bool(_) => Vec::new(),
+                        EnvValue::Bool(_) | EnvValue::Table(_) => Vec::new(),
                     };
                 }
                 ENV_PATH_KEY => {
                     config.path_add = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
-                        EnvValue::Bool(_) => Vec::new(),
+                        EnvValue::Bool(_) | EnvValue::Table(_) => Vec::new(),
+                    };
+                }
+                ENV_VENV_KEY => {
+                    config.venv = match value {
+                        // `_venv = ".venv"` — activate-only shorthand.
+                        EnvValue::Str(path) => Some(VenvConfig {
+                            path,
+                            create: false,
+                            python: None,
+                            uv_args: Vec::new(),
+                            python_args: Vec::new(),
+                        }),
+                        EnvValue::Table(table) => Some(VenvConfig {
+                            path: table
+                                .path
+                                .unwrap_or_else(|| DEFAULT_VENV_PATH.to_string()),
+                            create: table.create,
+                            python: table.python,
+                            uv_args: table.uv_args,
+                            python_args: table.python_args,
+                        }),
+                        EnvValue::Bool(_) | EnvValue::List(_) => None,
                     };
                 }
                 // Static vars: a string sets the value, `false` unsets it;
-                // `true` and list-typed non-reserved keys are ignored (TOML has
-                // no env-var array semantics).
+                // `true`, list- and table-typed non-reserved keys are ignored
+                // (TOML has no env-var array/table semantics).
                 _ => match value {
                     EnvValue::Str(single) => {
                         config.vars.insert(key, EnvVar::Set(single));
@@ -350,7 +447,7 @@ impl<'de> Deserialize<'de> for EnvConfig {
                     EnvValue::Bool(false) => {
                         config.vars.insert(key, EnvVar::Unset);
                     }
-                    EnvValue::Bool(true) | EnvValue::List(_) => {}
+                    EnvValue::Bool(true) | EnvValue::List(_) | EnvValue::Table(_) => {}
                 },
             }
         }
@@ -372,6 +469,9 @@ impl Serialize for EnvConfig {
         if !self.path_add.is_empty() {
             len += 1;
         }
+        if self.venv.is_some() {
+            len += 1;
+        }
         let mut map = serializer.serialize_map(Some(len))?;
         // Preserve declaration order for lossless round-trips (the security
         // hash sorts keys independently, so determinism there is unaffected).
@@ -386,6 +486,9 @@ impl Serialize for EnvConfig {
         }
         if !self.path_add.is_empty() {
             map.serialize_entry(ENV_PATH_KEY, &self.path_add)?;
+        }
+        if let Some(venv) = &self.venv {
+            map.serialize_entry(ENV_VENV_KEY, venv)?;
         }
         map.end()
     }

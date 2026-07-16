@@ -41,6 +41,9 @@ pub struct HookContext<'a> {
     pub installed_specs: &'a [String],
     /// Platform key matching manifest platform filters (e.g. "windows").
     pub platform: &'a str,
+    /// Extra environment for the hook process (e.g. the activated PATH and
+    /// `[env]` vars for enter hooks). Context/guard vars always win over it.
+    pub extra_env: &'a HashMap<String, String>,
 }
 
 /// Outcome of one hook command.
@@ -100,7 +103,7 @@ fn hook_matches_platform(hook: &HookCommand, platform: &str) -> bool {
 }
 
 fn hook_env(ctx: &HookContext<'_>) -> HashMap<String, String> {
-    let mut env = HashMap::new();
+    let mut env = ctx.extra_env.clone();
     env.insert(NO_HOOKS_ENV.to_string(), "1".to_string());
     env.insert(
         MANIFEST_PATH_ENV.to_string(),
@@ -247,11 +250,15 @@ mod tests {
         }
     }
 
+    static EMPTY_EXTRA_ENV: once_cell::sync::Lazy<HashMap<String, String>> =
+        once_cell::sync::Lazy::new(HashMap::new);
+
     fn ctx<'a>(manifest_path: &'a Path, specs: &'a [String]) -> HookContext<'a> {
         HookContext {
             manifest_path,
             installed_specs: specs,
             platform: "windows",
+            extra_env: &EMPTY_EXTRA_ENV,
         }
     }
 

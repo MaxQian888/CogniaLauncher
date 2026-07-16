@@ -23,8 +23,8 @@ use crate::config::lockfile::{
     Lockfile, LockedPackage, GLOBAL_LOCKFILE_FILENAME, LOCKFILE_FILENAME,
 };
 use crate::config::manifest::{
-    DetailedPackageDep, Manifest, ManifestMeta, PackageDep, GLOBAL_MANIFEST_FILENAME,
-    MANIFEST_FILENAME,
+    DetailedPackageDep, HookCommand, Manifest, ManifestChain, ManifestMeta, PackageDep,
+    GLOBAL_MANIFEST_FILENAME, MANIFEST_FILENAME,
 };
 use crate::config::Settings;
 use crate::core::batch::{BatchManager, BatchResult};
@@ -110,6 +110,30 @@ pub async fn resolve_scope(
         manifest_path: manifest_path.to_string_lossy().to_string(),
         lock_path: lock_path.to_string_lossy().to_string(),
     })
+}
+
+/// Load the manifest chain for a scope: the full `cognia.toml` /
+/// `cognia.local.toml` ancestor chain for project scope, a single synthetic
+/// layer for global/custom scopes (empty chain when the file is absent).
+pub async fn load_scope_chain(
+    scope: &ManifestScope,
+    paths: &ManifestPaths,
+) -> CogniaResult<ManifestChain> {
+    match scope {
+        ManifestScope::Project { dir } => Ok(ManifestChain::discover(Path::new(dir)).await),
+        _ => {
+            if !paths.manifest_exists {
+                return Ok(ManifestChain::default());
+            }
+            let path = PathBuf::from(&paths.manifest_path);
+            let manifest = Manifest::load(&path).await?;
+            Ok(ManifestChain::single(
+                path,
+                crate::config::manifest::ManifestLayerKind::Project,
+                manifest,
+            ))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -677,42 +701,45 @@ impl ManifestEngine {
 
     /// Install missing/outdated manifest entries and (re)write the lock.
     ///
-    /// `manifest_path` locates the manifest on disk (hook cwd + trust key);
+    /// `chain` carries every manifest layer governing the scope — the full
+    /// `cognia.toml` / `cognia.local.toml` ancestor chain for project scope,
+    /// or a single synthetic layer ([`ManifestChain::single`]) for global /
+    /// custom scopes. Planning runs over the merged effective view; trust is
+    /// evaluated PER LAYER and hooks execute per layer in their own directory.
     /// `default_trusted` is set for global-scope manifests (authored locally,
     /// never prompted). `lock_present` reflects whether the lockfile existed
     /// on disk (frozen mode refuses to apply without one).
     pub async fn apply(
         &self,
-        manifest: &Manifest,
+        chain: &ManifestChain,
         lock: &mut Lockfile,
         options: ApplyOptions,
-        manifest_path: &Path,
         default_trusted: bool,
         lock_present: bool,
     ) -> CogniaResult<ApplyReport> {
-        // Trust gate: an untrusted (or changed) manifest with any security
+        let merged = chain.merged();
+        let manifest = &merged;
+        // Anchor for env pinning, custom-package hook context and the lock:
+        // the nearest project layer (falling back to the nearest layer).
+        let manifest_path: PathBuf = chain
+            .nearest_project()
+            .or_else(|| chain.nearest())
+            .map(|layer| layer.path.clone())
+            .unwrap_or_else(|| PathBuf::from(MANIFEST_FILENAME));
+        let manifest_path = manifest_path.as_path();
+
+        // Trust gate: an untrusted (or changed) LAYER with any security
         // surface (hooks OR an `[env]` block) stops the whole apply BEFORE any
-        // side effects. One project trust grant covers both apply and shell-
-        // hook activation. Dry runs never execute side effects, so planning
-        // stays available without a grant.
-        if manifest_has_security_content(manifest) && !options.dry_run {
-            let registry = TrustRegistry::load().await?;
-            let canonical_path = canonical_manifest_path(manifest_path);
-            match registry.evaluate(&canonical_path, manifest, default_trusted) {
-                TrustStatus::Trusted => {}
-                status => {
-                    let mut report = ApplyReport::empty(false);
-                    report.trust_required = Some(TrustPrompt {
-                        hooks_hash: manifest_security_hash(manifest),
-                        commands: manifest_security_lines(manifest),
-                        reason: match status {
-                            TrustStatus::Changed => "changed".to_string(),
-                            _ => "untrusted".to_string(),
-                        },
-                        manifest_path: canonical_path,
-                    });
-                    return Ok(report);
-                }
+        // side effects — apply is an explicit action, so unlike shell-hook
+        // activation it fails fast instead of skipping the layer. One trust
+        // grant per layer covers both apply and shell-hook activation. Dry
+        // runs never execute side effects, so planning stays available
+        // without a grant.
+        if !options.dry_run {
+            if let Some(prompt) = evaluate_chain_trust(chain, default_trusted).await? {
+                let mut report = ApplyReport::empty(false);
+                report.trust_required = Some(prompt);
+                return Ok(report);
             }
         }
 
@@ -952,6 +979,7 @@ impl ManifestEngine {
                                     manifest_path,
                                     installed_specs: &spec,
                                     platform: &platform,
+                                    extra_env: &HashMap::new(),
                                 },
                             )
                             .await;
@@ -976,7 +1004,8 @@ impl ManifestEngine {
         lock.set_config_hash(manifest_hash.clone());
 
         // Global post_install hooks run after ALL installs succeeded and the
-        // lock reflects reality. A non-downgraded failure aborts the apply
+        // lock reflects reality — per layer, parent→child, each in its own
+        // layer's directory. A non-downgraded failure aborts the apply
         // (reported via hook_failure; remaining hooks were not run).
         if hook_failure.is_none()
             && !manifest.hooks.post_install.is_empty()
@@ -987,17 +1016,10 @@ impl ManifestEngine {
                 .map(|item| format!("{}:{}@{}", item.provider, item.name, item.version))
                 .collect();
             installed_specs.extend(custom_installed.iter().map(|entry| format!("custom:{}", entry)));
-            let hook_report = run_hooks(
-                &manifest.hooks.post_install,
-                &HookContext {
-                    manifest_path,
-                    installed_specs: &installed_specs,
-                    platform: &platform,
-                },
-            )
-            .await;
-            hook_failure = hook_report.failure_summary();
-            hook_outcomes.extend(hook_report.outcomes);
+            let (outcomes, failure) =
+                run_chain_hooks(chain, post_install_hooks, &installed_specs, &platform).await;
+            hook_failure = failure;
+            hook_outcomes.extend(outcomes);
         }
 
         Ok(ApplyReport {
@@ -1087,40 +1109,32 @@ impl ManifestEngine {
 
     /// Update manifest packages: stay-in-range by default (rewrite lock only);
     /// `bump = true` also rewrites exact manifest pins to the realized versions
-    /// (mise --bump semantics).
+    /// (mise --bump semantics), each pin in the chain layer file that defines
+    /// it — a `cognia.local.toml` pin is bumped in the local overlay, never
+    /// materialized into the committed project file.
     ///
-    /// `manifest_path` / `default_trusted`: see [`Self::apply`].
+    /// `chain` / `default_trusted`: see [`Self::apply`]. The caller persists
+    /// every file listed in [`UpdateOutcome::bumped_files`].
     pub async fn update(
         &self,
-        manifest: &mut Manifest,
+        chain: &mut ManifestChain,
         lock: &mut Lockfile,
         bump: bool,
         packages: Option<Vec<String>>,
-        manifest_path: &Path,
         default_trusted: bool,
-    ) -> CogniaResult<ApplyReport> {
+    ) -> CogniaResult<UpdateOutcome> {
         // Same trust gate as apply(): a security surface never runs without a grant.
-        if manifest_has_security_content(manifest) {
-            let registry = TrustRegistry::load().await?;
-            let canonical_path = canonical_manifest_path(manifest_path);
-            match registry.evaluate(&canonical_path, manifest, default_trusted) {
-                TrustStatus::Trusted => {}
-                status => {
-                    let mut report = ApplyReport::empty(false);
-                    report.trust_required = Some(TrustPrompt {
-                        hooks_hash: manifest_security_hash(manifest),
-                        commands: manifest_security_lines(manifest),
-                        reason: match status {
-                            TrustStatus::Changed => "changed".to_string(),
-                            _ => "untrusted".to_string(),
-                        },
-                        manifest_path: canonical_path,
-                    });
-                    return Ok(report);
-                }
-            }
+        if let Some(prompt) = evaluate_chain_trust(chain, default_trusted).await? {
+            let mut report = ApplyReport::empty(false);
+            report.trust_required = Some(prompt);
+            return Ok(UpdateOutcome {
+                report,
+                bumped_files: Vec::new(),
+            });
         }
 
+        let merged = chain.merged();
+        let manifest = &merged;
         let platform = current_platform_key();
         let deps = manifest.get_effective_packages(&platform, None);
 
@@ -1155,33 +1169,31 @@ impl ManifestEngine {
         }
 
         if planned.is_empty() {
-            return Ok(ApplyReport {
-                planned,
-                ..ApplyReport::empty(false)
+            return Ok(UpdateOutcome {
+                report: ApplyReport {
+                    planned,
+                    ..ApplyReport::empty(false)
+                },
+                bumped_files: Vec::new(),
             });
         }
 
-        // pre_update hooks run BEFORE the batch; a non-downgraded failure
-        // aborts the update entirely (nothing is touched).
+        // pre_update hooks run BEFORE the batch — per layer, parent→child; a
+        // non-downgraded failure aborts the update entirely (nothing is touched).
         let mut hook_outcomes = Vec::new();
         if !manifest.hooks.pre_update.is_empty() {
-            let hook_report = run_hooks(
-                &manifest.hooks.pre_update,
-                &HookContext {
-                    manifest_path,
-                    installed_specs: &[],
-                    platform: &platform,
-                },
-            )
-            .await;
-            let failure = hook_report.failure_summary();
-            hook_outcomes.extend(hook_report.outcomes);
+            let (outcomes, failure) =
+                run_chain_hooks(chain, pre_update_hooks, &[], &platform).await;
+            hook_outcomes.extend(outcomes);
             if let Some(failure) = failure {
-                return Ok(ApplyReport {
-                    planned,
-                    hook_outcomes,
-                    hook_failure: Some(failure),
-                    ..ApplyReport::empty(false)
+                return Ok(UpdateOutcome {
+                    report: ApplyReport {
+                        planned,
+                        hook_outcomes,
+                        hook_failure: Some(failure),
+                        ..ApplyReport::empty(false)
+                    },
+                    bumped_files: Vec::new(),
                 });
             }
         }
@@ -1189,6 +1201,7 @@ impl ManifestEngine {
         let manager = BatchManager::new(self.registry.clone(), self.settings.clone());
         let result = manager.batch_update(Some(planned.clone()), |_| {}).await?;
 
+        let mut bumped_files: Vec<PathBuf> = Vec::new();
         for item in &result.successful {
             lock.lock_package(LockedPackage::new(
                 &item.name,
@@ -1196,9 +1209,17 @@ impl ManifestEngine {
                 &item.provider,
             ));
             if bump {
-                // Rewrite exact manifest pins to the realized version.
-                for dep in manifest.packages.iter_mut() {
-                    if dep.name().eq_ignore_ascii_case(&item.name) {
+                // Rewrite exact pins to the realized version IN THE LAYER THAT
+                // DEFINES THEM (nearest defining layer wins, matching the
+                // effective-view precedence).
+                for layer in chain.layers.iter_mut().rev() {
+                    let mut layer_touched = false;
+                    let mut layer_defines = false;
+                    for dep in layer.manifest.packages.iter_mut() {
+                        if !dep.name().eq_ignore_ascii_case(&item.name) {
+                            continue;
+                        }
+                        layer_defines = true;
                         if let PackageDep::Detailed(detailed) = dep {
                             if detailed
                                 .version
@@ -1207,14 +1228,23 @@ impl ManifestEngine {
                                 .unwrap_or(false)
                             {
                                 detailed.version = Some(item.version.clone());
+                                layer_touched = true;
                             }
                         }
+                    }
+                    if layer_touched && !bumped_files.contains(&layer.path) {
+                        bumped_files.push(layer.path.clone());
+                    }
+                    if layer_defines {
+                        break;
                     }
                 }
             }
         }
         lock.update_hash();
-        lock.set_config_hash(manifest.config_hash());
+        // Bump mutated layer pins — recompute the effective hash from the
+        // mutated chain so the lock records what will be on disk.
+        lock.set_config_hash(chain.merged().config_hash());
 
         // post_update hooks run after the lock reflects the realized
         // versions; a non-downgraded failure aborts (reported, lock kept).
@@ -1225,37 +1255,127 @@ impl ManifestEngine {
                 .iter()
                 .map(|item| format!("{}:{}@{}", item.provider, item.name, item.version))
                 .collect();
-            let hook_report = run_hooks(
-                &manifest.hooks.post_update,
-                &HookContext {
-                    manifest_path,
-                    installed_specs: &updated_specs,
-                    platform: &platform,
-                },
-            )
-            .await;
-            hook_failure = hook_report.failure_summary();
-            hook_outcomes.extend(hook_report.outcomes);
+            let (outcomes, failure) =
+                run_chain_hooks(chain, post_update_hooks, &updated_specs, &platform).await;
+            hook_failure = failure;
+            hook_outcomes.extend(outcomes);
         }
 
-        Ok(ApplyReport {
-            planned,
-            result: Some(result),
-            environments_applied: Vec::new(),
-            environment_errors: Vec::new(),
-            environments_skipped: Vec::new(),
-            trust_required: None,
-            hook_outcomes,
-            hook_failure,
-            custom_installed: Vec::new(),
-            custom_errors: Vec::new(),
-            config_hash_matched: None,
-            verifications: Vec::new(),
-            frozen: false,
-            lock_written: true,
-            dry_run: false,
+        Ok(UpdateOutcome {
+            report: ApplyReport {
+                planned,
+                result: Some(result),
+                environments_applied: Vec::new(),
+                environment_errors: Vec::new(),
+                environments_skipped: Vec::new(),
+                trust_required: None,
+                hook_outcomes,
+                hook_failure,
+                custom_installed: Vec::new(),
+                custom_errors: Vec::new(),
+                config_hash_matched: None,
+                verifications: Vec::new(),
+                frozen: false,
+                lock_written: true,
+                dry_run: false,
+            },
+            bumped_files,
         })
     }
+}
+
+/// Result of [`ManifestEngine::update`]: the apply-style report plus the layer
+/// manifest files whose exact pins were rewritten by `--bump` (the caller
+/// persists each one back to its own path).
+#[derive(Debug)]
+pub struct UpdateOutcome {
+    pub report: ApplyReport,
+    pub bumped_files: Vec<PathBuf>,
+}
+
+/// Evaluate trust for every chain layer with a security surface. Returns the
+/// prompt for the NEAREST untrusted layer (the most actionable one), or `None`
+/// when every layer may run. `default_trusted` covers single-layer global-
+/// scope chains (authored locally in the app state dir, never prompted).
+async fn evaluate_chain_trust(
+    chain: &ManifestChain,
+    default_trusted: bool,
+) -> CogniaResult<Option<TrustPrompt>> {
+    if !chain
+        .layers
+        .iter()
+        .any(|layer| manifest_has_security_content(&layer.manifest))
+    {
+        return Ok(None);
+    }
+    let registry = TrustRegistry::load().await?;
+    for layer in chain.layers.iter().rev() {
+        if !manifest_has_security_content(&layer.manifest) {
+            continue;
+        }
+        let canonical_path = canonical_manifest_path(&layer.path);
+        match registry.evaluate(&canonical_path, &layer.manifest, default_trusted) {
+            TrustStatus::Trusted => {}
+            status => {
+                return Ok(Some(TrustPrompt {
+                    hooks_hash: manifest_security_hash(&layer.manifest),
+                    commands: manifest_security_lines(&layer.manifest),
+                    reason: match status {
+                        TrustStatus::Changed => "changed".to_string(),
+                        _ => "untrusted".to_string(),
+                    },
+                    manifest_path: canonical_path,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn post_install_hooks(manifest: &Manifest) -> &[HookCommand] {
+    &manifest.hooks.post_install
+}
+
+fn pre_update_hooks(manifest: &Manifest) -> &[HookCommand] {
+    &manifest.hooks.pre_update
+}
+
+fn post_update_hooks(manifest: &Manifest) -> &[HookCommand] {
+    &manifest.hooks.post_update
+}
+
+/// Run one hook kind across every chain layer, parent→child, each hook with
+/// its OWN layer's manifest path as context (cwd + `COGNIA_MANIFEST_PATH`).
+/// Stops at the first non-downgraded failure.
+async fn run_chain_hooks(
+    chain: &ManifestChain,
+    select: fn(&Manifest) -> &[HookCommand],
+    installed_specs: &[String],
+    platform: &str,
+) -> (Vec<HookOutcome>, Option<String>) {
+    let mut outcomes = Vec::new();
+    for layer in &chain.layers {
+        let hooks = select(&layer.manifest);
+        if hooks.is_empty() {
+            continue;
+        }
+        let report = run_hooks(
+            hooks,
+            &HookContext {
+                manifest_path: &layer.path,
+                installed_specs,
+                platform,
+                extra_env: &HashMap::new(),
+            },
+        )
+        .await;
+        let failure = report.failure_summary();
+        outcomes.extend(report.outcomes);
+        if failure.is_some() {
+            return (outcomes, failure);
+        }
+    }
+    (outcomes, None)
 }
 
 /// GitHub provider configured the same way the registry configures it
@@ -1522,15 +1642,13 @@ mod tests {
         let mut lock = Lockfile::new();
 
         // Untrusted project manifest with hooks → prompt, no side effects.
+        let chain = ManifestChain::single(
+            manifest_path.clone(),
+            crate::config::manifest::ManifestLayerKind::Project,
+            manifest.clone(),
+        );
         let report = engine
-            .apply(
-                &manifest,
-                &mut lock,
-                ApplyOptions::default(),
-                &manifest_path,
-                false,
-                false,
-            )
+            .apply(&chain, &mut lock, ApplyOptions::default(), false, false)
             .await
             .unwrap();
         let prompt = report.trust_required.expect("trust prompt expected");
@@ -1543,13 +1661,12 @@ mod tests {
         // Dry runs stay available without a grant (hooks never execute).
         let dry = engine
             .apply(
-                &manifest,
+                &chain,
                 &mut lock,
                 ApplyOptions {
                     dry_run: true,
                     ..Default::default()
                 },
-                &manifest_path,
                 false,
                 false,
             )
@@ -1564,18 +1681,111 @@ mod tests {
             hooks: manifest.hooks.clone(),
             ..Default::default()
         };
+        let global_chain = ManifestChain::single(
+            manifest_path.clone(),
+            crate::config::manifest::ManifestLayerKind::Project,
+            hooks_only,
+        );
         let trusted = engine
-            .apply(
-                &hooks_only,
-                &mut lock,
-                ApplyOptions::default(),
-                &manifest_path,
-                true,
-                false,
-            )
+            .apply(&global_chain, &mut lock, ApplyOptions::default(), true, false)
             .await
             .unwrap();
         assert!(trusted.trust_required.is_none());
+    }
+
+    #[tokio::test]
+    async fn apply_prompts_for_nearest_untrusted_chain_layer() {
+        use crate::config::manifest::{
+            EnvConfig, EnvVar, HookCommand, HooksConfig, ManifestLayer, ManifestLayerKind,
+        };
+        use indexmap::IndexMap;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let child = root.join("app");
+
+        // Ancestor layer with hooks; child layer with an [env] surface. Both
+        // untrusted — the prompt must reference the NEAREST (child) layer.
+        let ancestor = Manifest {
+            hooks: HooksConfig {
+                post_install: vec![HookCommand {
+                    run: "echo ancestor".to_string(),
+                    platforms: Vec::new(),
+                    on_failure: None,
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let child_manifest = Manifest {
+            env: EnvConfig {
+                vars: IndexMap::from([("FOO".to_string(), EnvVar::Set("bar".to_string()))]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let chain = ManifestChain {
+            layers: vec![
+                ManifestLayer {
+                    path: root.join("cognia.toml"),
+                    dir: root.clone(),
+                    kind: ManifestLayerKind::Project,
+                    manifest: ancestor,
+                },
+                ManifestLayer {
+                    path: child.join("cognia.toml"),
+                    dir: child.clone(),
+                    kind: ManifestLayerKind::Project,
+                    manifest: child_manifest,
+                },
+            ],
+            errors: Vec::new(),
+        };
+
+        let engine = ManifestEngine::new(
+            Arc::new(RwLock::new(crate::provider::ProviderRegistry::new())),
+            Settings::default(),
+        );
+        let mut lock = Lockfile::new();
+        let report = engine
+            .apply(&chain, &mut lock, ApplyOptions::default(), false, false)
+            .await
+            .unwrap();
+        let prompt = report.trust_required.expect("trust prompt expected");
+        assert!(
+            prompt.manifest_path.ends_with("cognia.toml")
+                && prompt.manifest_path.contains("app"),
+            "prompt should reference the nearest untrusted layer, got {}",
+            prompt.manifest_path
+        );
+        assert!(!report.lock_written);
+    }
+
+    #[test]
+    fn chain_merged_config_hash_matches_single_manifest_hash() {
+        use crate::config::manifest::ManifestLayerKind;
+
+        // Single-layer chains must hash identically to the raw manifest so
+        // pre-chain lockfiles stay valid (no spurious frozen drift).
+        let manifest = Manifest {
+            environments: HashMap::from([(
+                "node".to_string(),
+                crate::config::manifest::EnvironmentSpec {
+                    version: "20".to_string(),
+                    provider: None,
+                    components: Vec::new(),
+                    targets: Vec::new(),
+                },
+            )]),
+            ..Default::default()
+        };
+        let chain = ManifestChain::single(
+            PathBuf::from("/p/cognia.toml"),
+            ManifestLayerKind::Project,
+            manifest.clone(),
+        );
+        assert_eq!(chain.merged().config_hash(), manifest.config_hash());
     }
 
     #[test]

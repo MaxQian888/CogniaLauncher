@@ -33,6 +33,19 @@ use std::process::Command;
 static EXEC_CALL_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"\bexec\s*\(").expect("valid exec regex"));
 
+/// A resolved tool exposed to templates as `tools.<env_type>` (mise
+/// `{{ tools.node.version }}` parity). Built after environment resolution so
+/// `[env]` values can reference the runtimes activated alongside them.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ToolTemplateInfo {
+    /// The installed version the activation resolved to (falls back to the
+    /// pin spec when the provider cannot enumerate installed versions).
+    pub version: String,
+    /// The tool's bin directory (its first PATH prepend), when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bin: Option<String>,
+}
+
 /// Inputs available to a rendered `[env]` value.
 pub struct EnvTemplateContext<'a> {
     /// Directory containing the active `cognia.toml`.
@@ -42,6 +55,9 @@ pub struct EnvTemplateContext<'a> {
     /// Process env plus every `[env]` var resolved so far (declaration order),
     /// exposed as `env.<NAME>`.
     pub env: &'a IndexMap<String, String>,
+    /// Runtimes resolved for the directory, exposed as `tools.<env_type>`
+    /// (`.version` / `.bin`).
+    pub tools: &'a IndexMap<String, ToolTemplateInfo>,
     /// Whether `exec()` may run (true only after the trust gate passes).
     pub allow_exec: bool,
 }
@@ -96,6 +112,7 @@ pub fn render_env_value(raw: &str, ctx: &EnvTemplateContext) -> Result<String, S
         arch => std::env::consts::ARCH,
         os_family => std::env::consts::FAMILY,
         env => Value::from_serialize(ctx.env),
+        tools => Value::from_serialize(ctx.tools),
     };
 
     env.render_str(raw, render_ctx)
@@ -130,11 +147,14 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    static EMPTY_TOOLS: Lazy<IndexMap<String, ToolTemplateInfo>> = Lazy::new(IndexMap::new);
+
     fn ctx<'a>(root: &'a Path, env: &'a IndexMap<String, String>, allow_exec: bool) -> EnvTemplateContext<'a> {
         EnvTemplateContext {
             config_root: root,
             cwd: root,
             env,
+            tools: &EMPTY_TOOLS,
             allow_exec,
         }
     }
@@ -194,6 +214,39 @@ mod tests {
         assert!(uses_exec("{{ exec(command='ls') }}"));
         assert!(uses_exec("{{ exec ('ls') }}"));
         assert!(!uses_exec("{{ config_root }}"));
+    }
+
+    #[test]
+    fn references_resolved_tools() {
+        let root = PathBuf::from("/proj");
+        let env = IndexMap::new();
+        let mut tools = IndexMap::new();
+        tools.insert(
+            "node".to_string(),
+            ToolTemplateInfo {
+                version: "20.11.0".to_string(),
+                bin: Some("/versions/node/20.11.0/bin".to_string()),
+            },
+        );
+        let ctx = EnvTemplateContext {
+            config_root: &root,
+            cwd: &root,
+            env: &env,
+            tools: &tools,
+            allow_exec: false,
+        };
+        assert_eq!(
+            render_env_value("{{ tools.node.version }}", &ctx).unwrap(),
+            "20.11.0"
+        );
+        assert_eq!(
+            render_env_value("{{ tools.node.bin }}/node", &ctx).unwrap(),
+            "/versions/node/20.11.0/bin/node"
+        );
+        // An unknown tool renders like any undefined template value (empty
+        // under minijinja's lenient default, matching `env.<MISSING>`).
+        let missing = render_env_value("{{ tools.python.version }}", &ctx);
+        assert!(matches!(missing.as_deref(), Ok("")) || missing.is_err());
     }
 
     #[test]

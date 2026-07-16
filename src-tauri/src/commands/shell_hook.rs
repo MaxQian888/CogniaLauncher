@@ -1,5 +1,5 @@
 use crate::commands::package::{SharedRegistry, SharedSettings};
-use crate::config::manifest::Manifest;
+use crate::config::manifest::ManifestChain;
 use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_trust::{
     canonical_manifest_path, manifest_has_security_content, TrustRegistry, TrustStatus,
@@ -83,26 +83,38 @@ pub async fn shell_integration_doctor(
         Err(_) => (0, false),
     };
 
-    // 3. Tracked-project trust evaluation.
+    // 3. Tracked-project trust evaluation — over the full manifest chain
+    //    (cognia.toml + cognia.local.toml ancestor layers), so an untrusted
+    //    overlay or ancestor layer flags the project too.
     let projects = { project_registry.read().await.list() };
     let trust_registry = TrustRegistry::load().await.unwrap_or_default();
     let mut untrusted_projects = Vec::new();
     let mut changed_projects = Vec::new();
     for project in projects {
-        let Some(manifest_path) = Manifest::find_manifest(Path::new(&project.path)) else {
-            continue;
-        };
-        let Ok(manifest) = Manifest::load(&manifest_path).await else {
-            continue;
-        };
-        if !manifest_has_security_content(&manifest) {
-            continue;
+        let chain = ManifestChain::discover(Path::new(&project.path)).await;
+        let mut worst: Option<TrustStatus> = None;
+        for layer in &chain.layers {
+            if !manifest_has_security_content(&layer.manifest) {
+                continue;
+            }
+            let canonical = canonical_manifest_path(&layer.path);
+            match trust_registry.evaluate(&canonical, &layer.manifest, false) {
+                TrustStatus::Trusted => {}
+                status => {
+                    // Changed outranks NeedsConfirm for the project-level flag.
+                    worst = Some(match (worst, status) {
+                        (Some(TrustStatus::Changed), _) | (_, TrustStatus::Changed) => {
+                            TrustStatus::Changed
+                        }
+                        _ => status,
+                    });
+                }
+            }
         }
-        let canonical = canonical_manifest_path(&manifest_path);
-        match trust_registry.evaluate(&canonical, &manifest, false) {
-            TrustStatus::Trusted => {}
-            TrustStatus::Changed => changed_projects.push(project.path.clone()),
-            TrustStatus::NeedsConfirm => untrusted_projects.push(project.path.clone()),
+        match worst {
+            Some(TrustStatus::Changed) => changed_projects.push(project.path.clone()),
+            Some(_) => untrusted_projects.push(project.path.clone()),
+            None => {}
         }
     }
 

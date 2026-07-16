@@ -5118,7 +5118,8 @@ async fn cmd_manifest(
     json_mode: bool,
 ) -> i32 {
     use crate::core::manifest_engine::{
-        resolve_scope, ApplyOptions, CleanupOptions, DumpOptions, ManifestEngine, ManifestScope,
+        load_scope_chain, resolve_scope, ApplyOptions, CleanupOptions, DumpOptions,
+        ManifestEngine, ManifestScope,
     };
 
     const COMMAND: &str = "manifest";
@@ -5154,6 +5155,9 @@ async fn cmd_manifest(
     let load_manifest = || async {
         crate::config::manifest::Manifest::load(std::path::Path::new(&paths.manifest_path)).await
     };
+    // Full layer chain (cognia.toml + cognia.local.toml ancestors) — empty
+    // when no layer exists for the scope.
+    let load_chain = || async { load_scope_chain(&scope, &paths).await };
     let load_lock = || async {
         if paths.lock_exists {
             crate::config::lockfile::Lockfile::load(std::path::Path::new(&paths.lock_path)).await
@@ -5206,17 +5210,18 @@ async fn cmd_manifest(
             EXIT_OK
         }
         "check" => {
-            if !paths.manifest_exists {
+            let chain = match load_chain().await {
+                Ok(chain) => chain,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if chain.is_empty() {
                 return runtime_error(
                     COMMAND,
                     json_mode,
                     format!("Manifest not found at {}", paths.manifest_path),
                 );
             }
-            let manifest = match load_manifest().await {
-                Ok(manifest) => manifest,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
+            let merged = chain.merged();
             let lock = if paths.lock_exists {
                 match load_lock().await {
                     Ok(lock) => Some(lock),
@@ -5227,7 +5232,7 @@ async fn cmd_manifest(
             };
             let profile = get_string(args, "profile");
             let report = engine
-                .check(&manifest, lock.as_ref(), profile.as_deref())
+                .check(&merged, lock.as_ref(), profile.as_deref())
                 .await;
 
             if json_mode {
@@ -5267,17 +5272,17 @@ async fn cmd_manifest(
             }
         }
         "apply" => {
-            if !paths.manifest_exists {
+            let chain = match load_chain().await {
+                Ok(chain) => chain,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if chain.is_empty() {
                 return runtime_error(
                     COMMAND,
                     json_mode,
                     format!("Manifest not found at {}", paths.manifest_path),
                 );
             }
-            let manifest = match load_manifest().await {
-                Ok(manifest) => manifest,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
             let mut lock = match load_lock().await {
                 Ok(lock) => lock,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
@@ -5289,7 +5294,7 @@ async fn cmd_manifest(
             );
             let report = match engine
                 .apply(
-                    &manifest,
+                    &chain,
                     &mut lock,
                     ApplyOptions {
                         // Frozen forbids re-resolution; CI=true must not turn
@@ -5301,7 +5306,6 @@ async fn cmd_manifest(
                         frozen,
                         ..Default::default()
                     },
-                    std::path::Path::new(&paths.manifest_path),
                     matches!(scope, ManifestScope::Global),
                     paths.lock_exists,
                 )
@@ -5372,20 +5376,21 @@ async fn cmd_manifest(
             }
         }
         "cleanup" => {
-            if !paths.manifest_exists {
+            let chain = match load_chain().await {
+                Ok(chain) => chain,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if chain.is_empty() {
                 return runtime_error(
                     COMMAND,
                     json_mode,
                     format!("Manifest not found at {}", paths.manifest_path),
                 );
             }
-            let manifest = match load_manifest().await {
-                Ok(manifest) => manifest,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
+            let merged = chain.merged();
             let report = match engine
                 .cleanup(
-                    &manifest,
+                    &merged,
                     CleanupOptions {
                         force: get_flag(args, "force"),
                         profile: get_string(args, "profile"),
@@ -5425,36 +5430,36 @@ async fn cmd_manifest(
             }
         }
         "update" => {
-            if !paths.manifest_exists {
+            let mut chain = match load_chain().await {
+                Ok(chain) => chain,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if chain.is_empty() {
                 return runtime_error(
                     COMMAND,
                     json_mode,
                     format!("Manifest not found at {}", paths.manifest_path),
                 );
             }
-            let mut manifest = match load_manifest().await {
-                Ok(manifest) => manifest,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
             let mut lock = match load_lock().await {
                 Ok(lock) => lock,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
             let bump = get_flag(args, "bump");
-            let report = match engine
+            let outcome = match engine
                 .update(
-                    &mut manifest,
+                    &mut chain,
                     &mut lock,
                     bump,
                     None,
-                    std::path::Path::new(&paths.manifest_path),
                     matches!(scope, ManifestScope::Global),
                 )
                 .await
             {
-                Ok(report) => report,
+                Ok(outcome) => outcome,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
+            let report = outcome.report;
             if let Some(code) = manifest_trust_exit(COMMAND, json_mode, &report) {
                 return code;
             }
@@ -5462,12 +5467,12 @@ async fn cmd_manifest(
                 if let Err(err) = lock.save(std::path::Path::new(&paths.lock_path)).await {
                     return runtime_error(COMMAND, json_mode, err.to_string());
                 }
-                if bump {
-                    if let Err(err) = manifest
-                        .save(std::path::Path::new(&paths.manifest_path))
-                        .await
-                    {
-                        return runtime_error(COMMAND, json_mode, err.to_string());
+                // Bumped pins go back to the layer file that defines each one.
+                for path in &outcome.bumped_files {
+                    if let Some(layer) = chain.layers.iter().find(|layer| &layer.path == path) {
+                        if let Err(err) = layer.manifest.save(path).await {
+                            return runtime_error(COMMAND, json_mode, err.to_string());
+                        }
                     }
                 }
             }
@@ -5499,75 +5504,95 @@ async fn cmd_manifest(
             }
         }
         "trust" => {
-            if !paths.manifest_exists {
+            let chain = match load_chain().await {
+                Ok(chain) => chain,
+                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
+            };
+            if chain.is_empty() {
                 return runtime_error(
                     COMMAND,
                     json_mode,
                     format!("Manifest not found at {}", paths.manifest_path),
                 );
             }
-            let manifest = match load_manifest().await {
-                Ok(manifest) => manifest,
-                Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
-            };
             use crate::core::manifest_trust::{
                 canonical_manifest_path, manifest_has_security_content, manifest_security_hash,
                 manifest_security_lines, TrustRegistry,
             };
             if get_flag(args, "revoke") {
-                let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
                 let mut registry = match TrustRegistry::load().await {
                     Ok(registry) => registry,
                     Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
                 };
-                let removed = registry.revoke(&canonical);
+                let mut revoked: Vec<String> = Vec::new();
+                for layer in &chain.layers {
+                    let canonical = canonical_manifest_path(&layer.path);
+                    if registry.revoke(&canonical) {
+                        revoked.push(canonical);
+                    }
+                }
                 if let Err(err) = registry.save().await {
                     return runtime_error(COMMAND, json_mode, err.to_string());
                 }
                 if json_mode {
                     print_json(&cli_success_envelope(
                         COMMAND,
-                        json!({ "revoked": removed, "manifest_path": canonical }),
+                        json!({ "revoked": !revoked.is_empty(), "manifest_paths": revoked }),
                     ));
-                } else if removed {
-                    println!("Trust revoked for {}", canonical);
+                } else if revoked.is_empty() {
+                    println!("No trust entries for this manifest chain");
                 } else {
-                    println!("No trust entry for {}", canonical);
+                    for canonical in &revoked {
+                        println!("Trust revoked for {}", canonical);
+                    }
                 }
                 return EXIT_OK;
             }
-            if !manifest_has_security_content(&manifest) {
+            // Grant every layer with a security surface, printing each layer's
+            // full surface first (the CLI trust flow is review-by-output).
+            let security_layers: Vec<_> = chain
+                .layers
+                .iter()
+                .filter(|layer| manifest_has_security_content(&layer.manifest))
+                .collect();
+            if security_layers.is_empty() {
                 if json_mode {
                     print_json(&cli_success_envelope(
                         COMMAND,
                         json!({ "trusted": true, "hooks": [] }),
                     ));
                 } else {
-                    println!("Manifest declares no hooks or [env] block; nothing to trust.");
+                    println!("Manifest chain declares no hooks or [env] block; nothing to trust.");
                 }
                 return EXIT_OK;
-            }
-            let canonical = canonical_manifest_path(std::path::Path::new(&paths.manifest_path));
-            let hash = manifest_security_hash(&manifest);
-            let commands = manifest_security_lines(&manifest);
-            if !json_mode {
-                println!("Trusting the security surface declared by {}:", canonical);
-                for command in &commands {
-                    println!("  {}", command);
-                }
             }
             let mut registry = match TrustRegistry::load().await {
                 Ok(registry) => registry,
                 Err(err) => return runtime_error(COMMAND, json_mode, err.to_string()),
             };
-            registry.grant(&canonical, &hash);
+            let mut granted = Vec::new();
+            let mut all_lines = Vec::new();
+            for layer in security_layers {
+                let canonical = canonical_manifest_path(&layer.path);
+                let hash = manifest_security_hash(&layer.manifest);
+                let commands = manifest_security_lines(&layer.manifest);
+                if !json_mode {
+                    println!("Trusting the security surface declared by {}:", canonical);
+                    for command in &commands {
+                        println!("  {}", command);
+                    }
+                }
+                registry.grant(&canonical, &hash);
+                all_lines.extend(commands);
+                granted.push(canonical);
+            }
             if let Err(err) = registry.save().await {
                 return runtime_error(COMMAND, json_mode, err.to_string());
             }
             if json_mode {
                 print_json(&cli_success_envelope(
                     COMMAND,
-                    json!({ "trusted": true, "manifest_path": canonical, "hooks": commands }),
+                    json!({ "trusted": true, "manifest_paths": granted, "hooks": all_lines }),
                 ));
             } else {
                 println!("Trusted. Hooks will run on the next apply/update.");

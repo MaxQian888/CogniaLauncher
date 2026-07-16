@@ -51,14 +51,34 @@ export type ManifestPackageDep = string | ManifestDetailedPackageDep;
  * Serialized cognia.toml `[env]` block. Mirrors the backend's TOML-shaped
  * encoding: static `KEY = "value"` entries (string), an explicit unset as
  * `KEY = false` (boolean), plus reserved `_files` (dotenv files) and `_path`
- * (PATH additions) as string arrays.
+ * (PATH additions) as string arrays, and `_venv` (auto-venv declaration) as a
+ * string shorthand or a {@link ManifestVenvConfig} table.
  */
-export type ManifestEnvConfig = Record<string, string | string[] | boolean>;
+export type ManifestEnvConfig = Record<
+  string,
+  string | string[] | boolean | ManifestVenvConfig
+>;
+
+/** `[env]._venv` table shape (mise `_.python.venv` parity). */
+export interface ManifestVenvConfig {
+  /** Venv directory, resolved against the declaring layer's directory. */
+  path: string;
+  /** Create the venv when missing (default false: activate-only). */
+  create?: boolean;
+  /** Python version/interpreter hint (`uv venv --python X`). */
+  python?: string | null;
+  /** Extra arguments for `uv venv`. */
+  uv_args?: string[];
+  /** Extra arguments for `python -m venv`. */
+  python_args?: string[];
+}
 
 /** Reserved `[env]` key for dotenv files. */
 export const MANIFEST_ENV_FILES_KEY = '_files';
 /** Reserved `[env]` key for PATH additions. */
 export const MANIFEST_ENV_PATH_KEY = '_path';
+/** Reserved `[env]` key for the auto-venv declaration. */
+export const MANIFEST_ENV_VENV_KEY = '_venv';
 
 export interface ManifestDocument {
   manifest_version: number;

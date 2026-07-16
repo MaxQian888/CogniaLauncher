@@ -1731,14 +1731,15 @@ fn merge_alias_tables(
 }
 
 /// Load the merged version-alias table for spec resolution: the global
-/// `cognia.global.toml` `[alias]` table overlaid by the nearest project
-/// `cognia.toml` `[alias]` table (project wins). Missing manifests contribute
+/// `cognia.global.toml` `[alias]` table overlaid by every project-chain layer
+/// (`cognia.toml` + `cognia.local.toml` up the ancestor tree; nearer layer
+/// wins per alias name, local over project). Missing manifests contribute
 /// nothing.
 pub(crate) async fn load_merged_aliases(
     project_path: Option<&str>,
     config: &crate::commands::config::SharedSettings,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
-    use crate::config::manifest::{Manifest, GLOBAL_MANIFEST_FILENAME};
+    use crate::config::manifest::{Manifest, ManifestChain, GLOBAL_MANIFEST_FILENAME};
     let mut merged = std::collections::HashMap::new();
 
     let state_dir = config.read().await.get_state_dir();
@@ -1750,10 +1751,9 @@ pub(crate) async fn load_merged_aliases(
     }
 
     if let Some(path) = project_path {
-        if let Some(manifest_path) = Manifest::find_manifest(std::path::Path::new(path)) {
-            if let Ok(project) = Manifest::load(&manifest_path).await {
-                merge_alias_tables(&mut merged, &project.get_effective_aliases());
-            }
+        let chain = ManifestChain::discover(std::path::Path::new(path)).await;
+        for layer in &chain.layers {
+            merge_alias_tables(&mut merged, &layer.manifest.get_effective_aliases());
         }
     }
     merged

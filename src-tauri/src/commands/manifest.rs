@@ -7,12 +7,12 @@
 
 use crate::commands::package::{SharedRegistry, SharedSettings};
 use crate::config::lockfile::Lockfile;
-use crate::config::manifest::Manifest;
+use crate::config::manifest::{Manifest, ManifestChain};
 use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_engine::{
-    exported_list_to_manifest, manifest_to_exported_list, resolve_scope, ApplyOptions,
-    ApplyReport, CheckReport, CleanupOptions, CleanupReport, DumpOptions, ExportedPackageList,
-    ManifestEngine, ManifestPaths, ManifestScope,
+    exported_list_to_manifest, load_scope_chain, manifest_to_exported_list, resolve_scope,
+    ApplyOptions, ApplyReport, CheckReport, CleanupOptions, CleanupReport, DumpOptions,
+    ExportedPackageList, ManifestEngine, ManifestPaths, ManifestScope,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -79,6 +79,20 @@ async fn load_manifest_at(path: &str) -> Result<Manifest, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Load the scope's manifest chain, erroring when no layer exists at all.
+async fn load_chain_required(
+    scope: &ManifestScope,
+    paths: &ManifestPaths,
+) -> Result<ManifestChain, String> {
+    let chain = load_scope_chain(scope, paths)
+        .await
+        .map_err(|e| e.to_string())?;
+    if chain.is_empty() {
+        return Err(format!("Manifest not found at {}", paths.manifest_path));
+    }
+    Ok(chain)
+}
+
 async fn load_lock_at(paths: &ManifestPaths) -> Result<Lockfile, String> {
     if paths.lock_exists {
         Lockfile::load(Path::new(&paths.lock_path))
@@ -89,31 +103,32 @@ async fn load_lock_at(paths: &ManifestPaths) -> Result<Lockfile, String> {
     }
 }
 
-/// Read the project manifest (legacy `ManifestInfo` shape preserved).
+/// Read the project manifest (legacy `ManifestInfo` shape preserved). The
+/// content reflects the merged layer chain (ancestors + local overlay); the
+/// path points at the nearest project layer.
 #[tauri::command]
 pub async fn manifest_read(project_path: Option<String>) -> Result<Option<ManifestInfo>, String> {
     let search_path = project_path
         .map(PathBuf::from)
         .unwrap_or_else(get_default_project_path);
 
-    let Some(manifest_path) = Manifest::find_manifest(&search_path) else {
+    let chain = ManifestChain::discover(&search_path).await;
+    let Some(anchor) = chain.nearest_project().or_else(|| chain.nearest()) else {
         return Ok(None);
     };
-
-    let manifest = Manifest::load(&manifest_path)
-        .await
-        .map_err(|e| e.to_string())?;
+    let path = anchor.path.to_string_lossy().to_string();
+    let merged = chain.merged();
 
     Ok(Some(ManifestInfo {
-        project_name: manifest.project.name.clone(),
-        project_version: manifest.project.version.clone(),
-        environments: manifest
+        project_name: merged.project.name.clone(),
+        project_version: merged.project.version.clone(),
+        environments: merged
             .environments
             .iter()
             .map(|(env_type, spec)| (env_type.clone(), spec.version.clone()))
             .collect(),
-        packages: manifest.packages.iter().map(dep_display_spec).collect(),
-        path: manifest_path.to_string_lossy().to_string(),
+        packages: merged.packages.iter().map(dep_display_spec).collect(),
+        path,
     }))
 }
 
@@ -135,6 +150,10 @@ pub async fn manifest_init(project_path: Option<String>) -> Result<(), String> {
     let default_manifest = r#"# Cognia Project Manifest
 # Declares the project's environments and packages.
 # Lifecycle: dump / check / apply / cleanup (see the Packages page).
+#
+# Personal per-machine overrides go in `cognia.local.toml` next to this file
+# (same schema, wins over this file, keep it out of version control — add
+# `cognia.local.toml` to your .gitignore).
 
 manifest_version = 1
 
@@ -207,11 +226,8 @@ pub async fn manifest_check(
     let paths = resolve_scope(&scope, &settings_snapshot)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let chain = load_chain_required(&scope, &paths).await?;
+    let merged = chain.merged();
     let lock = if paths.lock_exists {
         Some(load_lock_at(&paths).await?)
     } else {
@@ -219,7 +235,7 @@ pub async fn manifest_check(
     };
 
     let engine = ManifestEngine::new(registry.inner().clone(), settings_snapshot);
-    Ok(engine.check(&manifest, lock.as_ref(), profile.as_deref()).await)
+    Ok(engine.check(&merged, lock.as_ref(), profile.as_deref()).await)
 }
 
 /// Install missing manifest entries (respecting the lock unless updating),
@@ -236,20 +252,15 @@ pub async fn manifest_apply(
     let paths = resolve_scope(&scope, &settings_snapshot)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let chain = load_chain_required(&scope, &paths).await?;
     let mut lock = load_lock_at(&paths).await?;
 
     let engine = ManifestEngine::new(registry.inner().clone(), settings_snapshot);
     let report = engine
         .apply(
-            &manifest,
+            &chain,
             &mut lock,
             options.unwrap_or_default(),
-            Path::new(&paths.manifest_path),
             matches!(scope, ManifestScope::Global),
             paths.lock_exists,
         )
@@ -383,36 +394,37 @@ pub async fn manifest_update(
     let paths = resolve_scope(&scope, &settings_snapshot)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-
-    let mut manifest = load_manifest_at(&paths.manifest_path).await?;
+    let mut chain = load_chain_required(&scope, &paths).await?;
     let mut lock = load_lock_at(&paths).await?;
     let bump = bump.unwrap_or(false);
 
     let engine = ManifestEngine::new(registry.inner().clone(), settings_snapshot);
-    let report = engine
+    let outcome = engine
         .update(
-            &mut manifest,
+            &mut chain,
             &mut lock,
             bump,
             packages,
-            Path::new(&paths.manifest_path),
             matches!(scope, ManifestScope::Global),
         )
         .await
         .map_err(|e| e.to_string())?;
+    let report = outcome.report;
 
     if report.lock_written {
         lock.save(Path::new(&paths.lock_path))
             .await
             .map_err(|e| e.to_string())?;
-        if bump {
-            manifest
-                .save(Path::new(&paths.manifest_path))
-                .await
-                .map_err(|e| e.to_string())?;
+        // Bumped pins are written back to the layer file that defines each of
+        // them (a cognia.local.toml pin stays in the local overlay).
+        for path in &outcome.bumped_files {
+            if let Some(layer) = chain.layers.iter().find(|layer| &layer.path == path) {
+                layer
+                    .manifest
+                    .save(path)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
         }
         crate::commands::invalidation::invalidate_package_caches_and_emit(
             settings.inner(),
@@ -427,77 +439,110 @@ pub async fn manifest_update(
     Ok(report)
 }
 
-/// Trust status of a manifest's hooks (for the GUI trust dialog).
+/// Trust status of a manifest's security surface (for the GUI trust dialog).
 #[derive(Debug, Serialize)]
 pub struct TrustStatusReport {
     pub manifest_path: String,
     pub hooks_present: bool,
+    /// The layer's CURRENT security hash (hooks + `[env]` surface) — the same
+    /// hash [`TrustRegistry::evaluate`] compares against, and the value to
+    /// pass back to `manifest_trust_grant`. (Field name kept for the existing
+    /// frontend contract.)
     pub hooks_hash: String,
     pub commands: Vec<String>,
     pub status: crate::core::manifest_trust::TrustStatus,
 }
 
-/// Read the trust status of the scope's manifest hooks.
+/// Read the trust status of the scope's manifest security surface, evaluated
+/// over the full layer chain. Reports the NEAREST UNTRUSTED layer when one
+/// exists (the actionable one); otherwise the nearest layer with security
+/// content; otherwise the nearest layer.
 #[tauri::command]
 pub async fn manifest_trust_status(
     scope: ManifestScope,
     settings: State<'_, SharedSettings>,
 ) -> Result<TrustStatusReport, String> {
     use crate::core::manifest_trust::{
-        canonical_manifest_path, hooks_content_hash, manifest_has_hooks, manifest_hook_commands,
-        TrustRegistry,
+        canonical_manifest_path, manifest_has_hooks, manifest_has_security_content,
+        manifest_security_hash, manifest_security_lines, TrustRegistry, TrustStatus,
     };
     let settings = settings.read().await;
     let paths = resolve_scope(&scope, &settings)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let chain = load_chain_required(&scope, &paths).await?;
     let registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
-    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
-    let status = registry.evaluate(&canonical, &manifest, matches!(scope, ManifestScope::Global));
+    let default_trusted = matches!(scope, ManifestScope::Global);
+
+    // Nearest-first: the first untrusted layer wins the report.
+    let mut fallback: Option<(&crate::config::manifest::ManifestLayer, TrustStatus)> = None;
+    for layer in chain.layers.iter().rev() {
+        let canonical = canonical_manifest_path(&layer.path);
+        let status = registry.evaluate(&canonical, &layer.manifest, default_trusted);
+        if status != TrustStatus::Trusted {
+            return Ok(TrustStatusReport {
+                manifest_path: canonical,
+                hooks_present: manifest_has_hooks(&layer.manifest),
+                hooks_hash: manifest_security_hash(&layer.manifest),
+                commands: manifest_security_lines(&layer.manifest),
+                status,
+            });
+        }
+        let prefer = manifest_has_security_content(&layer.manifest)
+            && !fallback
+                .as_ref()
+                .map(|(l, _)| manifest_has_security_content(&l.manifest))
+                .unwrap_or(false);
+        if fallback.is_none() || prefer {
+            fallback = Some((layer, status));
+        }
+    }
+    let (layer, status) = fallback.ok_or_else(|| "Manifest chain is empty".to_string())?;
     Ok(TrustStatusReport {
-        manifest_path: canonical,
-        hooks_present: manifest_has_hooks(&manifest),
-        hooks_hash: hooks_content_hash(&manifest),
-        commands: manifest_hook_commands(&manifest),
+        manifest_path: canonical_manifest_path(&layer.path),
+        hooks_present: manifest_has_hooks(&layer.manifest),
+        hooks_hash: manifest_security_hash(&layer.manifest),
+        commands: manifest_security_lines(&layer.manifest),
         status,
     })
 }
 
-/// Grant trust for the manifest's CURRENT hooks content. `hooks_hash` must
-/// match what the manifest hashes to right now — a stale hash (file edited
-/// between prompt and confirm) is rejected so the user re-reviews.
+/// Grant trust for the layer whose CURRENT security surface hashes to
+/// `hooks_hash` — the hash identifies the layer, so the grant lands on
+/// exactly the surface the user reviewed. A stale hash (file edited between
+/// prompt and confirm) matches no layer and is rejected so the user
+/// re-reviews.
 #[tauri::command]
 pub async fn manifest_trust_grant(
     scope: ManifestScope,
     hooks_hash: String,
     settings: State<'_, SharedSettings>,
 ) -> Result<(), String> {
-    use crate::core::manifest_trust::{canonical_manifest_path, hooks_content_hash, TrustRegistry};
+    use crate::core::manifest_trust::{
+        canonical_manifest_path, manifest_security_hash, TrustRegistry,
+    };
     let settings = settings.read().await;
     let paths = resolve_scope(&scope, &settings)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
-    let current_hash = hooks_content_hash(&manifest);
-    if current_hash != hooks_hash {
+    let chain = load_chain_required(&scope, &paths).await?;
+    let Some(layer) = chain
+        .layers
+        .iter()
+        .find(|layer| manifest_security_hash(&layer.manifest) == hooks_hash)
+    else {
         return Err(
-            "Manifest hooks changed since the prompt was shown; review them again".to_string(),
+            "Manifest security surface changed since the prompt was shown; review it again"
+                .to_string(),
         );
-    }
-    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
+    };
+    let canonical = canonical_manifest_path(&layer.path);
     let mut registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
-    registry.grant(&canonical, &current_hash);
+    registry.grant(&canonical, &hooks_hash);
     registry.save().await.map_err(|e| e.to_string())
 }
 
-/// Revoke a manifest's trust grant.
+/// Revoke the trust grants of every layer in the scope's chain.
 #[tauri::command]
 pub async fn manifest_trust_revoke(
     scope: ManifestScope,
@@ -508,9 +553,16 @@ pub async fn manifest_trust_revoke(
     let paths = resolve_scope(&scope, &settings)
         .await
         .map_err(|e| e.to_string())?;
-    let canonical = canonical_manifest_path(Path::new(&paths.manifest_path));
+    let chain = load_scope_chain(&scope, &paths)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut registry = TrustRegistry::load().await.map_err(|e| e.to_string())?;
-    let removed = registry.revoke(&canonical);
+    let mut removed = false;
+    // Cover the resolved scope path too (an entry may outlive its file).
+    removed |= registry.revoke(&canonical_manifest_path(Path::new(&paths.manifest_path)));
+    for layer in &chain.layers {
+        removed |= registry.revoke(&canonical_manifest_path(&layer.path));
+    }
     registry.save().await.map_err(|e| e.to_string())?;
     Ok(removed)
 }
@@ -525,11 +577,13 @@ pub async fn manifest_list_profiles(
     let paths = resolve_scope(&scope, &settings)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
+    let chain = load_scope_chain(&scope, &paths)
+        .await
+        .map_err(|e| e.to_string())?;
+    if chain.is_empty() {
         return Ok(Vec::new());
     }
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
-    let mut profiles: Vec<String> = manifest.profiles.keys().cloned().collect();
+    let mut profiles: Vec<String> = chain.merged().profiles.keys().cloned().collect();
     profiles.sort();
     Ok(profiles)
 }
@@ -563,12 +617,9 @@ pub async fn manifest_export_classic(
     let paths = resolve_scope(&scope, &settings)
         .await
         .map_err(|e| e.to_string())?;
-    if !paths.manifest_exists {
-        return Err(format!("Manifest not found at {}", paths.manifest_path));
-    }
-    let manifest = load_manifest_at(&paths.manifest_path).await?;
+    let chain = load_chain_required(&scope, &paths).await?;
     Ok(manifest_to_exported_list(
-        &manifest,
+        &chain.merged(),
         &chrono::Utc::now().to_rfc3339(),
     ))
 }

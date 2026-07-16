@@ -1940,8 +1940,11 @@ export const projectTrustStatus = (path: string) =>
     path,
   });
 
-export const projectTrust = (path: string) =>
-  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust", { path });
+export const projectTrust = (path: string, manifestPath?: string) =>
+  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust", {
+    path,
+    manifestPath: manifestPath ?? null,
+  });
 
 export const projectRevokeTrust = (path: string) =>
   invoke<boolean>("project_revoke_trust", { path });

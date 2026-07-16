@@ -98,6 +98,8 @@ export interface ProjectTrustPrompt {
   dotenvFiles: string[];
   /** Directories the `[env]` block would prepend to PATH. */
   pathAdditions: string[];
+  /** `[env]._venv` declarations (human-readable), e.g. `.venv (create, python 3.12)`. */
+  venvs?: string[];
 }
 
 /**
