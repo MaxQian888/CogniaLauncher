@@ -20,7 +20,10 @@ export function useClipboardDetect(enabled: boolean, tools: readonly UnifiedTool
   // Last content we acted on (suggested OR dismissed) — never re-suggest it.
   const seenContentRef = useRef<string | null>(null);
   const toolsRef = useRef(tools);
-  toolsRef.current = tools;
+
+  useEffect(() => {
+    toolsRef.current = tools;
+  }, [tools]);
 
   const dismiss = useCallback(() => {
     setSuggestion(null);
@@ -28,8 +31,9 @@ export function useClipboardDetect(enabled: boolean, tools: readonly UnifiedTool
 
   useEffect(() => {
     if (!enabled) {
-      setSuggestion(null);
-      return;
+      // Deferred so the effect body performs no synchronous state update.
+      const timer = setTimeout(() => setSuggestion(null), 0);
+      return () => clearTimeout(timer);
     }
 
     let cancelled = false;

@@ -101,7 +101,9 @@ export default function QrScanner({ className }: ToolComponentProps) {
         setStatus('error');
         return;
       }
-      const blob = new Blob([bytes], { type: 'image/png' });
+      // Copy into a fresh Uint8Array so the backing buffer is a plain
+      // ArrayBuffer (BlobPart rejects ArrayBufferLike-backed views).
+      const blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
       decodeFromUrl(URL.createObjectURL(blob));
     } catch {
       setDecoded(null);

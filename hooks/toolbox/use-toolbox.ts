@@ -185,36 +185,44 @@ export function useToolbox() {
     return map;
   }, [recentToolEntries]);
 
+  // Narrow store reads to locals so the compiler tracks exact property deps
+  // (whole-`store` inference would defeat the manual memoization below).
+  const selectedCategory = store.selectedCategory;
+  const chipFilter = store.chipFilter;
+  const searchQuery = store.searchQuery;
+  const favorites = store.favorites;
+  const toolUseCounts = store.toolUseCounts;
+
   const filteredTools = useMemo(() => {
     let tools = allTools;
 
     // Category filter (special: favorites/recent/most-used/all + concrete category id)
-    if (store.selectedCategory === 'favorites') {
+    if (selectedCategory === 'favorites') {
       // Favorites keep the user's explicit (drag-reorderable) array order.
-      const favoriteIndex = new Map(store.favorites.map((id, idx) => [id, idx]));
+      const favoriteIndex = new Map(favorites.map((id, idx) => [id, idx]));
       tools = tools
         .filter((tool) => favoriteIndex.has(tool.id))
         .sort((a, b) => (favoriteIndex.get(a.id) ?? 0) - (favoriteIndex.get(b.id) ?? 0));
-    } else if (store.selectedCategory === 'recent') {
+    } else if (selectedCategory === 'recent') {
       const recentIndex = new Map(recentTools.map((id, idx) => [id, idx]));
       tools = tools
         .filter((tool) => recentIndex.has(tool.id))
         .sort((a, b) => (recentIndex.get(a.id) ?? 0) - (recentIndex.get(b.id) ?? 0));
-    } else if (store.selectedCategory === 'most-used') {
+    } else if (selectedCategory === 'most-used') {
       tools = tools
-        .filter((tool) => (store.toolUseCounts[tool.id] ?? 0) > 0)
-        .sort((a, b) => (store.toolUseCounts[b.id] ?? 0) - (store.toolUseCounts[a.id] ?? 0));
-    } else if (store.selectedCategory !== 'all') {
-      tools = tools.filter((tool) => tool.category === store.selectedCategory);
+        .filter((tool) => (toolUseCounts[tool.id] ?? 0) > 0)
+        .sort((a, b) => (toolUseCounts[b.id] ?? 0) - (toolUseCounts[a.id] ?? 0));
+    } else if (selectedCategory !== 'all') {
+      tools = tools.filter((tool) => tool.category === selectedCategory);
     }
 
     // Chip filter (NEW / BETA / built-in / plugin) — AND with category
-    if (store.chipFilter !== 'all') {
-      tools = tools.filter((tool) => passesChipFilter(tool, store.chipFilter));
+    if (chipFilter !== 'all') {
+      tools = tools.filter((tool) => passesChipFilter(tool, chipFilter));
     }
 
     // Search filter (3-tier: name > keywords > description)
-    const q = store.searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     if (q) {
       const scored: { tool: UnifiedTool; score: number }[] = [];
       for (const tool of tools) {
@@ -234,7 +242,7 @@ export function useToolbox() {
       scored.sort(
         (a, b) =>
           b.score - a.score
-          || (store.toolUseCounts[b.tool.id] ?? 0) - (store.toolUseCounts[a.tool.id] ?? 0)
+          || (toolUseCounts[b.tool.id] ?? 0) - (toolUseCounts[a.tool.id] ?? 0)
           || a.tool.name.localeCompare(b.tool.name),
       );
       tools = scored.map((s) => s.tool);
@@ -243,12 +251,12 @@ export function useToolbox() {
     return tools;
   }, [
     allTools,
-    store.selectedCategory,
-    store.chipFilter,
-    store.searchQuery,
-    store.favorites,
+    selectedCategory,
+    chipFilter,
+    searchQuery,
+    favorites,
     recentTools,
-    store.toolUseCounts,
+    toolUseCounts,
   ]);
 
   const knownCategoryIds = useMemo(() => new Set<string>(TOOL_CATEGORIES.map((c) => c.id)), []);

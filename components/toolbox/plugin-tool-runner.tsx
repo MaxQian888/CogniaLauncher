@@ -94,10 +94,14 @@ function TextToolRunner({ tool, className }: PluginToolRunnerProps) {
 
   // Consume forwarded ("send to...") / deep-link input addressed to this tool —
   // plugin tools render outside ToolShell, so they take the payload directly.
+  // Deferred to a task so the effect body performs no synchronous state update.
   const consumePendingToolInput = useToolboxStore((state) => state.consumePendingToolInput);
   useEffect(() => {
-    const pending = consumePendingToolInput(unifiedToolId);
-    if (pending) setInput(pending.payload);
+    const timer = setTimeout(() => {
+      const pending = consumePendingToolInput(unifiedToolId);
+      if (pending) setInput(pending.payload);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [consumePendingToolInput, unifiedToolId]);
 
   useEffect(() => {
