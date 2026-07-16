@@ -80,6 +80,31 @@ describe('useToolboxStore', () => {
     expect(result.current.favorites).toEqual([]);
   });
 
+  it('reorderFavorites moves the active id to the over position', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.toggleFavorite('a');
+      result.current.toggleFavorite('b');
+      result.current.toggleFavorite('c');
+    });
+    act(() => {
+      result.current.reorderFavorites('c', 'a');
+    });
+    expect(result.current.favorites).toEqual(['c', 'a', 'b']);
+  });
+
+  it('reorderFavorites ignores unknown ids', () => {
+    const { result } = renderHook(() => useToolboxStore());
+    act(() => {
+      result.current.toggleFavorite('a');
+      result.current.toggleFavorite('b');
+    });
+    act(() => {
+      result.current.reorderFavorites('missing', 'a');
+    });
+    expect(result.current.favorites).toEqual(['a', 'b']);
+  });
+
   it('bulkSetFavorites adds and removes ids in batch', () => {
     const { result } = renderHook(() => useToolboxStore());
     act(() => {

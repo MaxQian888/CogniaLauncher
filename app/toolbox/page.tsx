@@ -91,6 +91,7 @@ export default function ToolboxPage() {
     searchQuery,
     activeToolId,
     toggleFavorite,
+    reorderFavorites,
     clearRecentTools,
     clearFavorites,
     setViewMode,
@@ -271,6 +272,14 @@ export default function ToolboxPage() {
       : selectedCategory === 'recent'
         ? 'no-recent'
         : 'no-results';
+
+  // Drag reorder only applies to the plain favorites view — a search/chip
+  // narrowed or multi-select grid must not silently rewrite the saved order.
+  const canReorderFavorites =
+    selectedCategory === 'favorites'
+    && chipFilter === 'all'
+    && searchQuery.trim().length === 0
+    && !isSelecting;
 
   const emptyRecommendations = useMemo(() => {
     if (emptyType === 'no-favorites') return mostUsed();
@@ -570,6 +579,7 @@ export default function ToolboxPage() {
                 isSelecting={isSelecting}
                 selectedToolIds={selectedToolIds}
                 onToggleSelected={toggleSelected}
+                onReorder={canReorderFavorites ? reorderFavorites : undefined}
               />
             ) : (
               <ToolEmptyState

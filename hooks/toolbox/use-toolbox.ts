@@ -184,7 +184,11 @@ export function useToolbox() {
 
     // Category filter (special: favorites/recent/most-used/all + concrete category id)
     if (store.selectedCategory === 'favorites') {
-      tools = tools.filter((tool) => store.favorites.includes(tool.id));
+      // Favorites keep the user's explicit (drag-reorderable) array order.
+      const favoriteIndex = new Map(store.favorites.map((id, idx) => [id, idx]));
+      tools = tools
+        .filter((tool) => favoriteIndex.has(tool.id))
+        .sort((a, b) => (favoriteIndex.get(a.id) ?? 0) - (favoriteIndex.get(b.id) ?? 0));
     } else if (store.selectedCategory === 'recent') {
       const recentIndex = new Map(recentTools.map((id, idx) => [id, idx]));
       tools = tools
@@ -317,6 +321,7 @@ export function useToolbox() {
     isSelecting: store.isSelecting,
     selectedToolIds: store.selectedToolIds,
     toggleFavorite: store.toggleFavorite,
+    reorderFavorites: store.reorderFavorites,
     addRecent: store.addRecent,
     clearRecentTools: store.clearRecentTools,
     clearFavorites: store.clearFavorites,

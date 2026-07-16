@@ -136,6 +136,8 @@ interface ToolboxState {
   clearSelection: () => void;
 
   bulkSetFavorites: (toolIds: string[], favorited: boolean) => void;
+  /** Move favorite `activeId` to the position of `overId` (drag reorder). */
+  reorderFavorites: (activeId: string, overId: string) => void;
   replaceFavorites: (next: string[]) => void;
   replaceRecentTools: (next: RecentToolEntry[]) => void;
   replaceToolPreferences: (next: Record<string, ToolPreferenceRecord>) => void;
@@ -267,6 +269,15 @@ export const useToolboxStore = create<ToolboxState>()(
             }
           }
           return { favorites: [...next] };
+        }),
+      reorderFavorites: (activeId, overId) =>
+        set((state) => {
+          const from = state.favorites.indexOf(activeId);
+          const to = state.favorites.indexOf(overId);
+          if (from === -1 || to === -1 || from === to) return state;
+          const next = [...state.favorites];
+          next.splice(to, 0, ...next.splice(from, 1));
+          return { favorites: next };
         }),
       replaceFavorites: (next) => set({ favorites: sanitizeStringArray(next) }),
       replaceRecentTools: (next) => set({ recentTools: sanitizeRecentTools(next) }),
