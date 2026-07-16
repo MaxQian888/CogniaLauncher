@@ -295,7 +295,7 @@ export function ToolboxImportExportDialog({
             <Textarea
               value={importText}
               onChange={(event) => validateText(event.target.value)}
-              placeholder='{"version":1,"exportedAt":"..."}'
+              placeholder='{"version":2,"exportedAt":"..."}'
               data-testid="toolbox-import-textarea"
               className="min-h-36 font-mono text-xs"
             />

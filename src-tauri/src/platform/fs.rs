@@ -1,6 +1,6 @@
 use md5::Md5;
 use sha1::Sha1;
-use sha2::{Digest, Sha256, Sha512};
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::io;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -19,6 +19,8 @@ pub enum FsError {
     AlreadyExists(PathBuf),
     #[error("Invalid path: {0}")]
     InvalidPath(String),
+    #[error("Unsupported checksum algorithm: {0}")]
+    UnsupportedAlgorithm(String),
 }
 
 pub type FsResult<T> = Result<T, FsError>;
@@ -321,10 +323,24 @@ pub async fn calculate_sha256(path: impl AsRef<Path>) -> FsResult<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+async fn hash_file_contents<D: Digest>(file: &mut tokio::fs::File) -> FsResult<String> {
+    let mut hasher = D::new();
+    let mut buffer = vec![0u8; 8192];
+    loop {
+        let n = file.read(&mut buffer).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
 /// Calculate a checksum using the specified algorithm.
 ///
-/// Supported algorithms: "md5", "sha1", "sha256", "sha512".
-/// Falls back to SHA256 for unrecognized algorithms.
+/// Supported algorithms: "md5", "sha1", "sha256", "sha384", "sha512".
+/// Unrecognized algorithms return `FsError::UnsupportedAlgorithm` — a
+/// silently substituted digest would be wrong-but-plausible.
 pub async fn calculate_checksum(path: impl AsRef<Path>, algorithm: &str) -> FsResult<String> {
     let path = path.as_ref();
     let mut file = tokio::fs::File::open(path)
@@ -334,65 +350,25 @@ pub async fn calculate_checksum(path: impl AsRef<Path>, algorithm: &str) -> FsRe
             _ => FsError::Io(e),
         })?;
 
-    let mut buffer = vec![0u8; 8192];
-
     match algorithm.to_lowercase().as_str() {
-        "md5" => {
-            let mut hasher = Md5::new();
-            loop {
-                let n = file.read(&mut buffer).await?;
-                if n == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..n]);
-            }
-            Ok(hex::encode(hasher.finalize()))
-        }
-        "sha1" => {
-            let mut hasher = Sha1::new();
-            loop {
-                let n = file.read(&mut buffer).await?;
-                if n == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..n]);
-            }
-            Ok(hex::encode(hasher.finalize()))
-        }
-        "sha512" => {
-            let mut hasher = Sha512::new();
-            loop {
-                let n = file.read(&mut buffer).await?;
-                if n == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..n]);
-            }
-            Ok(hex::encode(hasher.finalize()))
-        }
-        _ => {
-            // Default to SHA256
-            let mut hasher = Sha256::new();
-            loop {
-                let n = file.read(&mut buffer).await?;
-                if n == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..n]);
-            }
-            Ok(hex::encode(hasher.finalize()))
-        }
+        "md5" => hash_file_contents::<Md5>(&mut file).await,
+        "sha1" => hash_file_contents::<Sha1>(&mut file).await,
+        "sha256" => hash_file_contents::<Sha256>(&mut file).await,
+        "sha384" => hash_file_contents::<Sha384>(&mut file).await,
+        "sha512" => hash_file_contents::<Sha512>(&mut file).await,
+        other => Err(FsError::UnsupportedAlgorithm(other.to_string())),
     }
 }
 
 /// Infer the checksum algorithm from the hex string length.
 ///
-/// Returns "md5", "sha1", "sha256", or "sha512".
+/// Returns "md5", "sha1", "sha256", "sha384", or "sha512".
 pub fn infer_checksum_algorithm(hex_str: &str) -> &'static str {
     match hex_str.len() {
         32 => "md5",
         40 => "sha1",
         64 => "sha256",
+        96 => "sha384",
         128 => "sha512",
         _ => "sha256",
     }
@@ -839,16 +815,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_calculate_checksum_unknown_defaults_to_sha256() {
+    async fn test_calculate_checksum_sha384() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("check.txt");
         write_file_string(&path, "hello").await.unwrap();
-        let hash = calculate_checksum(&path, "unknown_algo").await.unwrap();
-        // Should fall back to SHA256
+        let hash = calculate_checksum(&path, "sha384").await.unwrap();
         assert_eq!(
             hash,
-            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+            "59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f"
         );
+    }
+
+    #[tokio::test]
+    async fn test_calculate_checksum_unknown_algorithm_errors() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("check.txt");
+        write_file_string(&path, "hello").await.unwrap();
+        let result = calculate_checksum(&path, "unknown_algo").await;
+        assert!(matches!(
+            result.unwrap_err(),
+            FsError::UnsupportedAlgorithm(algo) if algo == "unknown_algo"
+        ));
+    }
+
+    #[test]
+    fn test_infer_checksum_algorithm_sha384() {
+        let sha384 = "ab".repeat(48); // 96 chars
+        assert_eq!(infer_checksum_algorithm(&sha384), "sha384");
     }
 
     #[tokio::test]
