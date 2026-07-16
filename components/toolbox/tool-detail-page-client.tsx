@@ -314,6 +314,7 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
             producesDataType: tool.builtInDef.producesDataType,
             acceptedDataTypes: tool.builtInDef.acceptedDataTypes,
             sensitiveOutput: tool.builtInDef.sensitiveOutput,
+            suggestedNext: tool.builtInDef.suggestedNext,
           }}
         >
           <BuiltInToolRenderer builtInId={tool.builtInDef.id} />

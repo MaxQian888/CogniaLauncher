@@ -39,6 +39,7 @@ function builtInToUnified(tool: ToolDefinitionWithMeta, t: (key: string) => stri
     isBuiltIn: true,
     isNew: tool.isNew,
     isBeta: tool.isBeta ?? false,
+    desktopOnly: tool.requiresTauri ?? false,
     acceptedDataTypes: [...(tool.acceptedDataTypes ?? [])],
     producesDataType: tool.producesDataType,
     execution: tool.execution,
@@ -105,10 +106,10 @@ export function useToolbox() {
   const nowMinute = useNowMinute();
 
   // Merge built-in tools + plugin tools into unified list and capture exclusions.
+  // Desktop-only tools stay listed on web (with a badge + recovery guidance on
+  // open) so they remain discoverable — DevToys' TargetPlatform model.
   const { allTools, excludedTools } = useMemo(() => {
-    const builtIn: UnifiedTool[] = TOOL_REGISTRY
-      .filter((tool) => isDesktop || !tool.requiresTauri)
-      .map((tool) => builtInToUnified(tool, t));
+    const builtIn: UnifiedTool[] = TOOL_REGISTRY.map((tool) => builtInToUnified(tool, t));
 
     const pluginById = new Map(pluginStore.installedPlugins.map((plugin) => [plugin.id, plugin]));
     const discoverablePlugins: UnifiedTool[] = [];
@@ -155,7 +156,6 @@ export function useToolbox() {
       excludedTools: excluded,
     };
   }, [
-    isDesktop,
     t,
     locale,
     pluginStore.healthMap,
@@ -219,7 +219,14 @@ export function useToolbox() {
           scored.push({ tool, score });
         }
       }
-      scored.sort((a, b) => b.score - a.score);
+      // Deterministic ordering: score, then usage, then locale-aware name —
+      // equal-score matches must not depend on incidental input order.
+      scored.sort(
+        (a, b) =>
+          b.score - a.score
+          || (store.toolUseCounts[b.tool.id] ?? 0) - (store.toolUseCounts[a.tool.id] ?? 0)
+          || a.tool.name.localeCompare(b.tool.name),
+      );
       tools = scored.map((s) => s.tool);
     }
 

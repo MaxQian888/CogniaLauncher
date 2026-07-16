@@ -76,6 +76,16 @@ describe('ToolCard', () => {
     expect(screen.getByText('Format and validate JSON data')).toBeInTheDocument();
   });
 
+  it('shows a desktop badge for desktop-only tools on web hosts', () => {
+    render(<ToolCard {...defaultProps} tool={{ ...mockTool, desktopOnly: true }} />);
+    expect(screen.getByTestId('tool-card-desktop-badge')).toBeInTheDocument();
+  });
+
+  it('does not show the desktop badge for regular tools', () => {
+    render(<ToolCard {...defaultProps} />);
+    expect(screen.queryByTestId('tool-card-desktop-badge')).not.toBeInTheDocument();
+  });
+
   it('renders tool name and description in list mode', () => {
     render(<ToolCard {...defaultProps} viewMode="list" />);
     expect(screen.getByText('JSON Formatter')).toBeInTheDocument();

@@ -37,7 +37,7 @@ export const ToolShellContext = createContext<ToolShellApi | null>(null);
 interface ToolShellProps {
   tool: Pick<
     UnifiedTool,
-    'id' | 'sampleInput' | 'producesDataType' | 'acceptedDataTypes' | 'sensitiveOutput'
+    'id' | 'sampleInput' | 'producesDataType' | 'acceptedDataTypes' | 'sensitiveOutput' | 'suggestedNext'
   >;
   children: ReactNode;
 }
@@ -96,11 +96,22 @@ export function ToolShell({ tool, children }: ToolShellProps) {
   const sendTargets = useMemo(() => {
     if (!tool.producesDataType) return [];
     const produced = tool.producesDataType;
-    return allTools.filter(
+    const targets = allTools.filter(
       (candidate) =>
         candidate.id !== tool.id && acceptsDataType(candidate.acceptedDataTypes, produced),
     );
-  }, [allTools, tool.id, tool.producesDataType]);
+    // Pin the tool's declared suggestedNext targets first (registry order);
+    // stable sort keeps the remaining targets' relative order.
+    const suggested = tool.suggestedNext ?? [];
+    if (suggested.length === 0) return targets;
+    const rank = (id: string) => {
+      const index = suggested.findIndex(
+        (suggestedId) => id === suggestedId || id === `builtin:${suggestedId}`,
+      );
+      return index === -1 ? suggested.length : index;
+    };
+    return [...targets].sort((a, b) => rank(a.id) - rank(b.id));
+  }, [allTools, tool.id, tool.producesDataType, tool.suggestedNext]);
 
   const handleSendTo = useCallback(
     (targetId: string, dataType?: ToolDataType) => {

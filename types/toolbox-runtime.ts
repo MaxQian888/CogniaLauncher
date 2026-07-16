@@ -64,6 +64,9 @@ export interface UnifiedTool {
   isBuiltIn: boolean;
   isNew: boolean;
   isBeta: boolean;
+  /** True when the tool needs the desktop (Tauri) runtime; on web hosts it
+   *  stays listed with a badge and opens to recovery guidance instead. */
+  desktopOnly?: boolean;
   /** Input content types (smart-detect + forward-target match). Production always
    *  populates an array (plugins default to []); consumers treat undefined as []. */
   acceptedDataTypes?: ToolDataType[];

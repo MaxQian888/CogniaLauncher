@@ -10,7 +10,8 @@ import { useLocale } from '@/components/providers/locale-provider';
 import { cn } from '@/lib/utils';
 import { getCategoryMeta } from '@/lib/constants/toolbox';
 import { formatRelativeUsedAt } from '@/lib/toolbox/relative-time';
-import { Star, Sparkles, Plug } from 'lucide-react';
+import { isTauri } from '@/lib/tauri';
+import { Star, Sparkles, Plug, Monitor } from 'lucide-react';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import type { UnifiedTool } from '@/types/toolbox-runtime';
 
@@ -159,6 +160,16 @@ export function ToolCard({
                   {t('toolbox.badges.beta')}
                 </Badge>
               )}
+              {tool.desktopOnly && !isTauri() && (
+                <Badge
+                  data-testid="tool-card-desktop-badge"
+                  variant="secondary"
+                  className="shrink-0 gap-0.5 text-[10px] px-1.5 py-0 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                >
+                  <Monitor className="h-2.5 w-2.5" />
+                  {t('toolbox.badges.desktopOnly')}
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-muted-foreground truncate">{tool.description}</p>
           </div>
@@ -239,6 +250,16 @@ export function ToolCard({
               <Badge variant="outline" className="text-[10px] px-1 py-0 gap-0.5">
                 <Plug className="h-2.5 w-2.5" />
                 {t('toolbox.plugin.external')}
+              </Badge>
+            )}
+            {tool.desktopOnly && !isTauri() && (
+              <Badge
+                data-testid="tool-card-desktop-badge"
+                variant="secondary"
+                className="gap-0.5 text-[10px] px-1 py-0 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+              >
+                <Monitor className="h-2.5 w-2.5" />
+                {t('toolbox.badges.desktopOnly')}
               </Badge>
             )}
             <UseCountPill

@@ -240,7 +240,8 @@
     },
     "badges": {
       "new": "New",
-      "beta": "Beta"
+      "beta": "Beta",
+      "desktopOnly": "Desktop"
     },
     "actions": {
       "copy": "Copy",
@@ -248,6 +249,7 @@
       "copyFailed": "Copy failed. Check clipboard permissions and try again.",
       "paste": "Paste",
       "pasteFailed": "Paste failed. Check clipboard permissions and try again.",
+      "download": "Download",
       "clear": "Clear",
       "favorite": "Add to favorites",
       "unfavorite": "Remove from favorites",
