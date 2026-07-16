@@ -1495,6 +1495,14 @@
       "grantedCapabilities": "Granted capabilities",
       "capabilitiesEmpty": "None",
       "capabilityPolicyMismatch": "Strict policy mismatch for granted capabilities",
+      "sdkCapabilityCoverage": "SDK capability coverage",
+      "workflowIntents": "Intents: {intents}",
+      "preferredWorkflow": "Preferred workflow: {workflow} ({mode})",
+      "preferredWorkflowUnavailable": "Preferred workflow: unavailable",
+      "recoveryManagePlugin": "Manage Plugin",
+      "recoveryGrantPermissions": "Grant Permissions",
+      "recoveryUseDesktop": "Use Desktop",
+      "recoveryOpenGuidance": "Open Guidance",
       "deprecationWarningsTitle": "Deprecation warnings",
       "deprecationWarningsCount": "{count} deprecation warning(s)",
       "compatibilityIncompatible": "Plugin contract is incompatible with the current host.",
@@ -1543,8 +1551,39 @@
       "details": "Details",
       "install": "Install",
       "update": "Update",
+      "working": "Working...",
       "unavailable": "Unavailable",
       "managePlugin": "Manage plugin",
+      "category": {
+        "developer": "Developer",
+        "mobile": "Mobile"
+      },
+      "progress": {
+        "summary": "Action: {kind} · Phase: {phase}",
+        "task": "Task: {id}",
+        "source": "Source: {label}",
+        "target": "Target: {toolId}",
+        "kind": {
+          "marketplace-install": "Install",
+          "marketplace-update": "Update"
+        },
+        "phase": {
+          "preparing": "Preparing",
+          "downloading": "Downloading",
+          "verifying": "Verifying",
+          "installing": "Installing",
+          "completed": "Completed",
+          "failed": "Failed"
+        }
+      },
+      "reason": {
+        "desktopRequired": "Desktop runtime is required for plugin installation.",
+        "hostVersion": "Requires CogniaLauncher {version} or newer.",
+        "contractVersion": "Requires tool contract {version}.",
+        "provenanceMissing": "Installed plugin is missing marketplace acquisition provenance.",
+        "provenanceMismatch": "Installed plugin acquisition provenance no longer matches the current catalog listing.",
+        "compatibilityUnsatisfied": "Compatibility requirements are not satisfied."
+      },
       "openInstalledTool": "Open tool",
       "trustAndCompatibility": "Trust and compatibility",
       "trustAndCompatibilityDesc": "Review source, permissions, capabilities, and compatibility before installing.",

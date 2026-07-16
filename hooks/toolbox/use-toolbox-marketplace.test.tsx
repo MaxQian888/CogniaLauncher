@@ -143,9 +143,9 @@ describe("useToolboxMarketplace", () => {
 
     expect(resolvedListing?.installState).toBe("installed");
     expect(resolvedListing?.provenanceState).toBe("degraded");
-    expect(resolvedListing?.provenanceReason).toBe(
-      "Installed plugin is missing marketplace acquisition provenance.",
-    );
+    expect(resolvedListing?.provenanceReason).toEqual({
+      key: "toolbox.marketplace.reason.provenanceMissing",
+    });
   });
 
   it("exposes degraded cached state when refresh fails with cached data available", async () => {
@@ -178,7 +178,10 @@ describe("useToolboxMarketplace", () => {
     const blockedListing = {
       ...result.current.listings[0],
       installState: "blocked" as const,
-      blockedReason: "Requires CogniaLauncher 9.9.9.",
+      blockedReason: {
+        key: "toolbox.marketplace.reason.hostVersion",
+        params: { version: "9.9.9" },
+      },
       compatible: false,
     };
 

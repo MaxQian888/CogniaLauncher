@@ -164,6 +164,6 @@ describe("MarketplaceListingCard", () => {
       />,
     );
 
-    expect(screen.getByText("Working...")).toBeInTheDocument();
+    expect(screen.getByText("toolbox.marketplace.working")).toBeInTheDocument();
   });
 });

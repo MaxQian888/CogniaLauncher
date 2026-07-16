@@ -83,7 +83,8 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("@/components/providers/locale-provider", () => ({
   useLocale: () => ({
-    t: (key: string, values?: Record<string, string>) => values?.timestamp ?? key,
+    t: (key: string, values?: Record<string, string>) =>
+      values ? `${key} ${Object.values(values).join(' ')}` : key,
   }),
 }));
 
@@ -223,11 +224,17 @@ describe("ToolboxMarketplacePage", () => {
     };
     render(<ToolboxMarketplacePage />);
 
-    expect(screen.getByText(/Action: marketplace-install/)).toBeInTheDocument();
-    expect(screen.getByText(/Phase: downloading/)).toBeInTheDocument();
-    expect(screen.getByText(/Source: CogniaLauncher Team/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Target: plugin:com.cognia.hello-world:hello/),
+      screen.getByText(/toolbox\.marketplace\.progress\.kind\.marketplace-install/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/toolbox\.marketplace\.progress\.phase\.downloading/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/toolbox\.marketplace\.progress\.source CogniaLauncher Team/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/toolbox\.marketplace\.progress\.target plugin:com.cognia.hello-world:hello/),
     ).toBeInTheDocument();
   });
 });

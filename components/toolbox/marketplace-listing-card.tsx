@@ -92,7 +92,7 @@ export function MarketplaceListingCard({
         </div>
         {listing.blockedReason && (
           <p className="rounded-md border border-amber-300/50 bg-amber-50/60 px-2 py-1.5 text-xs text-amber-800 dark:border-amber-700/40 dark:bg-amber-950/20 dark:text-amber-200">
-            {listing.blockedReason}
+            {t(listing.blockedReason.key, listing.blockedReason.params)}
           </p>
         )}
         <div className="space-y-1">
@@ -128,7 +128,7 @@ export function MarketplaceListingCard({
         ) : listing.installState === "update-available" ? (
           <>
             <Button size="sm" disabled={busy} onClick={() => void onUpdate(listing)}>
-              {busy ? "Working..." : t("toolbox.marketplace.update")}
+              {busy ? t("toolbox.marketplace.working") : t("toolbox.marketplace.update")}
             </Button>
             <Button size="sm" variant="outline" asChild>
               <Link href="/toolbox/plugins">
@@ -159,7 +159,7 @@ export function MarketplaceListingCard({
           </>
         ) : (
           <Button size="sm" disabled={busy} onClick={() => void onInstall(listing)}>
-            {busy ? "Working..." : t("toolbox.marketplace.install")}
+            {busy ? t("toolbox.marketplace.working") : t("toolbox.marketplace.install")}
           </Button>
         )}
       </CardFooter>

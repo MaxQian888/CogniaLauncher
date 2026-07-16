@@ -8,6 +8,7 @@ import type {
   ToolboxMarketplaceGalleryItem,
   ToolboxMarketplaceListing,
   ToolboxMarketplacePublisher,
+  ToolboxMarketplaceReason,
   ToolboxMarketplaceResolvedListing,
   ToolboxMarketplaceSupportLinks,
 } from '@/types/toolbox-marketplace';
@@ -174,13 +175,19 @@ export function buildMarketplaceListings(
       || compareVersions(listing.toolContractVersion, DEFAULT_TOOL_CONTRACT_VERSION) <= 0;
     const compatible = hostCompatible && contractCompatible;
 
-    let blockedReason: string | null = null;
+    let blockedReason: ToolboxMarketplaceReason | null = null;
     if (listing.desktopOnly && !options.isDesktop) {
-      blockedReason = 'Desktop runtime is required for plugin installation.';
+      blockedReason = { key: 'toolbox.marketplace.reason.desktopRequired' };
     } else if (!hostCompatible) {
-      blockedReason = `Requires CogniaLauncher ${listing.minimumHostVersion} or newer.`;
+      blockedReason = {
+        key: 'toolbox.marketplace.reason.hostVersion',
+        params: { version: listing.minimumHostVersion ?? '' },
+      };
     } else if (!contractCompatible) {
-      blockedReason = `Requires tool contract ${listing.toolContractVersion}.`;
+      blockedReason = {
+        key: 'toolbox.marketplace.reason.contractVersion',
+        params: { version: listing.toolContractVersion ?? '' },
+      };
     }
 
     let installState: ToolboxMarketplaceResolvedListing['installState'];
@@ -208,13 +215,13 @@ export function buildMarketplaceListings(
     const provenanceState = isInstalledStorePlugin && !hasMatchingAcquisition
       ? 'degraded'
       : 'resolved';
-    const provenanceReason = !isInstalledStorePlugin
+    const provenanceReason: ToolboxMarketplaceReason | null = !isInstalledStorePlugin
       ? null
       : acquisition === null
-        ? 'Installed plugin is missing marketplace acquisition provenance.'
+        ? { key: 'toolbox.marketplace.reason.provenanceMissing' }
         : hasMatchingAcquisition
           ? null
-          : 'Installed plugin acquisition provenance no longer matches the current catalog listing.';
+          : { key: 'toolbox.marketplace.reason.provenanceMismatch' };
 
     return {
       ...listing,

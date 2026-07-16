@@ -32,7 +32,8 @@ let mockPluginStoreState: {
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
-    t: (key: string) => key,
+    t: (key: string, values?: Record<string, string | number>) =>
+      values ? `${key} ${Object.values(values).join(' ')}` : key,
   }),
 }));
 
@@ -301,12 +302,18 @@ describe('ToolDetailPageClient', () => {
 
     expect(screen.getByText('toolbox.plugin.declaredCapabilities')).toBeInTheDocument();
     expect(screen.getByText('toolbox.plugin.grantedCapabilities')).toBeInTheDocument();
-    expect(screen.getByText('SDK capability coverage')).toBeInTheDocument();
+    expect(screen.getByText('toolbox.plugin.sdkCapabilityCoverage')).toBeInTheDocument();
     expect(screen.getAllByText('process.exec').length).toBeGreaterThan(0);
     expect(screen.getByText('deprecated capability use new one')).toBeInTheDocument();
     expect(screen.getByText('Missing permissions: process_exec')).toBeInTheDocument();
-    expect(screen.getByText('Preferred workflow: port-inspect-guided (declarative)')).toBeInTheDocument();
-    expect(screen.getByText('Intents: inspect-local-ports')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Manage Plugin' })).toBeInTheDocument();
+    expect(
+      screen.getByText('toolbox.plugin.preferredWorkflow port-inspect-guided declarative'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('toolbox.plugin.workflowIntents inspect-local-ports'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'toolbox.plugin.recoveryManagePlugin' }),
+    ).toBeInTheDocument();
   });
 });

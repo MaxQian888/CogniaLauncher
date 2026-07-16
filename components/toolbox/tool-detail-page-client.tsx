@@ -261,7 +261,7 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
           )}
           {pluginGovernance.sdkCapabilityCoverage.length > 0 && (
             <div className="space-y-1">
-              <p className="font-medium">SDK capability coverage</p>
+              <p className="font-medium">{t('toolbox.plugin.sdkCapabilityCoverage')}</p>
               {pluginGovernance.sdkCapabilityCoverage.map((coverage) => (
                 <div key={`${coverage.capabilityId}:${coverage.status}`} className="rounded-md border p-2 text-xs">
                   <p
@@ -272,11 +272,13 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
                   {coverage.preferredWorkflow && (
                     <>
                       <p className="mt-1 text-muted-foreground">
-                        {formatPreferredWorkflowLabel(coverage)}
+                        {formatPreferredWorkflowLabel(coverage, t)}
                       </p>
                       {coverage.preferredWorkflow.workflowIntents?.length ? (
                         <p className="text-muted-foreground">
-                          Intents: {coverage.preferredWorkflow.workflowIntents.join(', ')}
+                          {t('toolbox.plugin.workflowIntents', {
+                            intents: coverage.preferredWorkflow.workflowIntents.join(', '),
+                          })}
                         </p>
                       ) : null}
                     </>
@@ -285,7 +287,7 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
                     <div className="mt-2 flex flex-wrap gap-2">
                       {coverage.recoveryActions.map((action) => (
                         <Link key={`${coverage.capabilityId}:${action}`} href="/toolbox/plugins" className="underline">
-                          {formatRecoveryActionLabel(action)}
+                          {t(getRecoveryActionLabelKey(action))}
                         </Link>
                       ))}
                     </div>
@@ -327,28 +329,34 @@ export function ToolDetailPageClient({ toolId }: { toolId: string }) {
   );
 }
 
-function formatPreferredWorkflowLabel(coverage: PluginSdkCapabilityCoverage): string {
+function formatPreferredWorkflowLabel(
+  coverage: PluginSdkCapabilityCoverage,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
   const preferredWorkflow = coverage.preferredWorkflow;
   if (!preferredWorkflow) {
-    return 'Preferred workflow: unavailable';
+    return t('toolbox.plugin.preferredWorkflowUnavailable');
   }
 
   const workflowId = preferredWorkflow.toolId ?? preferredWorkflow.path;
   const interactionMode = preferredWorkflow.interactionMode ?? preferredWorkflow.surface;
-  return `Preferred workflow: ${workflowId} (${interactionMode})`;
+  return t('toolbox.plugin.preferredWorkflow', {
+    workflow: workflowId ?? '',
+    mode: interactionMode ?? '',
+  });
 }
 
-function formatRecoveryActionLabel(action: string): string {
+function getRecoveryActionLabelKey(action: string): string {
   if (action === 'manage-plugin') {
-    return 'Manage Plugin';
+    return 'toolbox.plugin.recoveryManagePlugin';
   }
   if (action === 'grant-permissions') {
-    return 'Grant Permissions';
+    return 'toolbox.plugin.recoveryGrantPermissions';
   }
   if (action === 'use-desktop') {
-    return 'Use Desktop';
+    return 'toolbox.plugin.recoveryUseDesktop';
   }
-  return 'Open Guidance';
+  return 'toolbox.plugin.recoveryOpenGuidance';
 }
 
 function getHealthStatusLabelKey(status: PluginHealthStatus): string {

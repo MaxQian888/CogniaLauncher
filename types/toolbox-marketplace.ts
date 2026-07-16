@@ -86,15 +86,25 @@ export type ToolboxMarketplaceCatalogSource = 'bundled' | 'cached' | 'remote';
 
 export type ToolboxMarketplaceSyncState = 'idle' | 'refreshing' | 'ready' | 'degraded' | 'error';
 
+/**
+ * A host-generated, localizable reason: an i18n key under
+ * `toolbox.marketplace.reason.*` plus interpolation params. Resolved with
+ * `t(reason.key, reason.params)` at render time so locale switches apply.
+ */
+export interface ToolboxMarketplaceReason {
+  key: string;
+  params?: Record<string, string>;
+}
+
 export interface ToolboxMarketplaceResolvedListing extends ToolboxMarketplaceListing {
   installState: ToolboxMarketplaceInstallState;
-  blockedReason: string | null;
+  blockedReason: ToolboxMarketplaceReason | null;
   compatible: boolean;
   installedPlugin: PluginInfo | null;
   pendingUpdate: PluginUpdateInfo | null;
   acquisition: PluginMarketplaceAcquisitionRecord | null;
   provenanceState: 'resolved' | 'degraded';
-  provenanceReason: string | null;
+  provenanceReason: ToolboxMarketplaceReason | null;
 }
 
 export interface ToolboxMarketplaceFilters {
@@ -121,6 +131,8 @@ export interface ToolboxMarketplaceActionError {
   pluginId: string;
   toolId: string | null;
   message: string;
+  /** Localizable host-generated reason; preferred over `message` for display. */
+  reason?: ToolboxMarketplaceReason | null;
   retryable: boolean;
   timestamp: number;
 }

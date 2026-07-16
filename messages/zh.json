@@ -1495,6 +1495,14 @@
       "grantedCapabilities": "已授权能力",
       "capabilitiesEmpty": "无",
       "capabilityPolicyMismatch": "严格模式下存在已授权能力声明不匹配",
+      "sdkCapabilityCoverage": "SDK 能力覆盖情况",
+      "workflowIntents": "意图：{intents}",
+      "preferredWorkflow": "推荐工作流：{workflow}（{mode}）",
+      "preferredWorkflowUnavailable": "推荐工作流：不可用",
+      "recoveryManagePlugin": "管理插件",
+      "recoveryGrantPermissions": "授予权限",
+      "recoveryUseDesktop": "使用桌面端",
+      "recoveryOpenGuidance": "查看指引",
       "deprecationWarningsTitle": "弃用警告",
       "deprecationWarningsCount": "{count} 条弃用警告",
       "compatibilityIncompatible": "插件契约与当前主机不兼容。",
@@ -1543,8 +1551,39 @@
       "details": "详情",
       "install": "安装",
       "update": "更新",
+      "working": "处理中...",
       "unavailable": "暂不可用",
       "managePlugin": "管理插件",
+      "category": {
+        "developer": "开发者",
+        "mobile": "移动端"
+      },
+      "progress": {
+        "summary": "操作：{kind} · 阶段：{phase}",
+        "task": "任务：{id}",
+        "source": "来源：{label}",
+        "target": "目标：{toolId}",
+        "kind": {
+          "marketplace-install": "安装",
+          "marketplace-update": "更新"
+        },
+        "phase": {
+          "preparing": "准备中",
+          "downloading": "下载中",
+          "verifying": "校验中",
+          "installing": "安装中",
+          "completed": "已完成",
+          "failed": "失败"
+        }
+      },
+      "reason": {
+        "desktopRequired": "安装插件需要桌面端运行时。",
+        "hostVersion": "需要 CogniaLauncher {version} 或更新版本。",
+        "contractVersion": "需要工具契约版本 {version}。",
+        "provenanceMissing": "已安装插件缺少市场获取来源记录。",
+        "provenanceMismatch": "已安装插件的获取来源记录与当前目录条目不再匹配。",
+        "compatibilityUnsatisfied": "不满足兼容性要求。"
+      },
       "openInstalledTool": "打开工具",
       "trustAndCompatibility": "信任与兼容性",
       "trustAndCompatibilityDesc": "安装前先查看来源、权限、能力声明和兼容性信息。",
