@@ -14,6 +14,7 @@ import type {
   ToolDefinitionWithMeta,
   ToolExecutionError,
   ToolProgressPhase,
+  ToolSuggestion,
 } from '@/types/toolbox';
 import type { ToolCompatibility, ToolContractMetadata } from '@/types/tool-contract';
 import type {
@@ -250,6 +251,17 @@ export interface ToolHistoryEntry {
   summary: string;
   /** True when input/output were truncated to the per-entry char cap. */
   truncated?: boolean;
+}
+
+// ============================================================================
+// Clipboard smart-detection (opt-in, focus-triggered)
+// ============================================================================
+
+/** A clipboard payload with the tools suggested for it. */
+export interface ClipboardDetectSuggestion {
+  /** The (trimmed) clipboard text the suggestions apply to. */
+  payload: string;
+  suggestions: ToolSuggestion[];
 }
 
 // ============================================================================

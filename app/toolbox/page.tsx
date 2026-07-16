@@ -21,6 +21,7 @@ import { ToolboxKpiStrip } from '@/components/toolbox/toolbox-kpi-strip';
 import { ToolboxChipFilter } from '@/components/toolbox/toolbox-chip-filter';
 import { ToolboxSidePanel } from '@/components/toolbox/toolbox-side-panel';
 import { ToolboxBatchToolbar } from '@/components/toolbox/toolbox-batch-toolbar';
+import { ToolboxClipboardBanner } from '@/components/toolbox/toolbox-clipboard-banner';
 import { ToolboxImportExportDialog } from '@/components/toolbox/toolbox-import-export-dialog';
 import { KeyboardHelpDialog } from '@/components/ui/keyboard-help-dialog';
 import {
@@ -504,6 +505,8 @@ export default function ToolboxPage() {
             className="flex-1"
           />
         </div>
+
+        <ToolboxClipboardBanner allTools={allTools} />
 
         {excludedTools.length > 0 && selectedCategory === 'all' && searchQuery.trim().length === 0 && (
           <Alert className="shrink-0 border-amber-400 bg-amber-100/60 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">

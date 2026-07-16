@@ -1519,6 +1519,15 @@
     "assistance": {
       "browseMarketplace": "浏览市场"
     },
+    "clipboard": {
+      "hintTitle": "剪贴板检测可用",
+      "hintDesc": "启用后，窗口重新获得焦点时，工具箱会根据剪贴板内容推荐匹配的工具。仅在本页面打开且你在此启用后才会读取剪贴板。",
+      "enable": "启用",
+      "notNow": "暂不",
+      "suggestionTitle": "检测到剪贴板中的 {type} 内容",
+      "dismiss": "忽略",
+      "disable": "关闭检测"
+    },
     "shell": {
       "loadExample": "加载示例",
       "sendTo": "发送到",

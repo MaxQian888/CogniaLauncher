@@ -99,6 +99,10 @@ interface ToolboxState {
   continuationHint: ToolboxContinuationHint | null;
   /** Ephemeral (non-persisted) forwarded/deep-link input for a target tool. */
   pendingToolInput: PendingToolInput | null;
+  /** Opt-in clipboard smart-detection (privacy default: OFF). */
+  clipboardDetectionEnabled: boolean;
+  /** One-time discovery hint for clipboard detection was dismissed. */
+  clipboardHintDismissed: boolean;
 
   selectedCategory: ToolCategoryFilter;
   chipFilter: ToolboxChipFilter;
@@ -128,6 +132,8 @@ interface ToolboxState {
   setPendingToolInput: (input: PendingToolInput) => void;
   /** Returns and clears the pending input iff it targets `targetToolId`. */
   consumePendingToolInput: (targetToolId: string) => PendingToolInput | null;
+  setClipboardDetectionEnabled: (enabled: boolean) => void;
+  dismissClipboardHint: () => void;
 
   enterSelection: () => void;
   exitSelection: () => void;
@@ -154,6 +160,8 @@ export const useToolboxStore = create<ToolboxState>()(
       toolLifecycles: {},
       continuationHint: null,
       pendingToolInput: null,
+      clipboardDetectionEnabled: false,
+      clipboardHintDismissed: false,
 
       selectedCategory: 'all',
       chipFilter: 'all',
@@ -237,6 +245,9 @@ export const useToolboxStore = create<ToolboxState>()(
         }),
       setContinuationHint: (continuationHint) => set({ continuationHint }),
       clearContinuationHint: () => set({ continuationHint: null }),
+      setClipboardDetectionEnabled: (clipboardDetectionEnabled) =>
+        set({ clipboardDetectionEnabled }),
+      dismissClipboardHint: () => set({ clipboardHintDismissed: true }),
       setPendingToolInput: (pendingToolInput) => set({ pendingToolInput }),
       consumePendingToolInput: (targetToolId) => {
         const pending = get().pendingToolInput;
@@ -300,6 +311,8 @@ export const useToolboxStore = create<ToolboxState>()(
           viewMode: sanitizeViewMode(state.viewMode),
           toolLifecycles: {},
           continuationHint: state.continuationHint ?? null,
+          clipboardDetectionEnabled: state.clipboardDetectionEnabled === true,
+          clipboardHintDismissed: state.clipboardHintDismissed === true,
         } as ToolboxState;
       },
       partialize: (state) => ({
@@ -309,6 +322,8 @@ export const useToolboxStore = create<ToolboxState>()(
         toolPreferences: state.toolPreferences,
         viewMode: state.viewMode,
         continuationHint: state.continuationHint,
+        clipboardDetectionEnabled: state.clipboardDetectionEnabled,
+        clipboardHintDismissed: state.clipboardHintDismissed,
       }),
     },
   ),

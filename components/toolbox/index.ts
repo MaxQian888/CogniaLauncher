@@ -13,4 +13,5 @@ export { ToolboxChipFilter } from './toolbox-chip-filter';
 export { ToolboxSidePanel } from './toolbox-side-panel';
 export { ToolboxHoverPreview } from './toolbox-hover-preview';
 export { ToolboxBatchToolbar } from './toolbox-batch-toolbar';
+export { ToolboxClipboardBanner } from './toolbox-clipboard-banner';
 export { ToolboxImportExportDialog } from './toolbox-import-export-dialog';

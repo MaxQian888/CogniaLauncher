@@ -1519,6 +1519,15 @@
     "assistance": {
       "browseMarketplace": "Browse Marketplace"
     },
+    "clipboard": {
+      "hintTitle": "Clipboard detection available",
+      "hintDesc": "Let the toolbox suggest matching tools for copied content whenever the window regains focus. The clipboard is only read while this page is open — and only after you enable it here.",
+      "enable": "Enable",
+      "notNow": "Not now",
+      "suggestionTitle": "Detected {type} in your clipboard",
+      "dismiss": "Dismiss",
+      "disable": "Turn off detection"
+    },
     "shell": {
       "loadExample": "Load example",
       "sendTo": "Send to",
