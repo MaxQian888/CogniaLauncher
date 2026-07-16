@@ -135,6 +135,7 @@
 | `git-system.md` | Git 集成系统概览 |
 | `dart-flutter-system.md` | Dart/Flutter 生态系统概览 |
 | `manifest-system.md` | 项目清单系统概览 |
+| `multi-env-system.md` | 多环境管理体系（清单链/任务/会话/信任）概览 |
 | `plugin-system.md` | 插件系统概览 |
 | `toolbox-system.md` | 工具箱系统概览 |
 | `terminal-system.md` | 终端系统概览 |

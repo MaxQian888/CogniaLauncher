@@ -7,6 +7,19 @@
 
 ## Changelog
 
+### 2026-07-17 (multi-env round 3)
+- **Manifest layer chain**: every `cognia.toml` + `cognia.local.toml` up the ancestor tree merges with mise semantics (per-key nearest wins; `[tasks]` per-name replace; hooks concat); per-layer trust; `cognia.local.toml` personal overlay
+- **Task runner**: `[tasks]` + `cognia-tasks/` file tasks with depends/depends_post/wait_for DAG, sources/outputs freshness, per-task templated env, streamed redaction-masked output; GUI Tasks panel, CLI `run`/`tasks`/`watch`
+- **Session pins v2**: persisted `state/session_pins.json`, per-terminal isolation via `COGNIA_SESSION_ID` (exported by hook rc snippets), activation honors session pins
+- **[env] upgrades**: `tools.<env>.version/.bin` template context, `_venv` auto-venv (uv-first), enter/leave lifecycle hooks (cognia-process executed), `redactions` output masking
+- **Env lockfile provenance**: apply records environments in `cognia.lock` with per-platform artifact URL+sha256 (zig/adoptium); locked-version preference; frozen verifies version+checksum
+- **CLI parity**: `exec`/`which`/`shell` (full activation env), `hook install/uninstall/status/doctor`, `project` group, `env use --session`/`unset-session`/`sessions`/`upgrade [--bump]`
+- **GUI**: `/projects/detail?path=…` page (manifest + `[env]` editor + venv chip + Tasks + config-chain inspector via `project_config_chain`), classic JSON export/import, manifest workspace from Projects page, dashboard projects widget, palette entry
+- **Windows**: opt-in `env_management.sync_global_path_registry` (registry PATH mirror on global switch); doctor explains cmd.exe shims fallback
+- **Fixes**: `manifest_trust_status`/`grant` used the legacy hooks-only hash (grants never satisfied evaluation); `use-version-upgrade` reimplemented `env_upgrade` in TS (now calls the backend); untrusted layers no longer block sibling/plain-file activation
+- See [multi-env system overview](./llmdoc/overview/multi-env-system.md)
+
+
 ### 2026-04-22 (v1.9.0)
 - **Dashboard Refactor**: Rebuilt dashboard as a configurable workspace with config-driven startup scans and interactive desktop readiness tracking
 - **Error Boundaries & Loading States**: Added per-route error boundaries and loading skeletons across all 24 frontend routes

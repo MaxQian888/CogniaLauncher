@@ -253,7 +253,6 @@ export function EnvDetailPageClient({ envType }: EnvDetailPageClientProps) {
     (s) => s.outdatedReports[envType] ?? null,
   );
   const upgrade = useVersionUpgrade({
-    installVersion,
     setGlobalVersion,
     onCompleted: async () => {
       await Promise.all([

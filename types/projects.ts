@@ -100,6 +100,8 @@ export interface ProjectTrustPrompt {
   pathAdditions: string[];
   /** `[env]._venv` declarations (human-readable), e.g. `.venv (create, python 3.12)`. */
   venvs?: string[];
+  /** `[tasks]` command lines (`name: cmd`) — tasks run arbitrary commands. */
+  tasks?: string[];
 }
 
 /**
@@ -127,4 +129,38 @@ export interface HookResolveOutput {
   activated: string[];
   /** Set when the directory's cognia.toml is untrusted/changed (no activation). */
   trustRequired?: ProjectTrustPrompt | null;
+}
+
+/** One manifest layer in the config-chain report. */
+export interface ConfigChainLayer {
+  path: string;
+  dir: string;
+  /** `project` | `local`. */
+  kind: 'project' | 'local';
+  /** `trusted` | `needs_confirm` | `changed` | `no_security`. */
+  trust: 'trusted' | 'needs_confirm' | 'changed' | 'no_security';
+}
+
+/** One effective key with the layer file that decided it. */
+export interface ChainProvenanceEntry {
+  name: string;
+  /** Effective value ([env] values are redaction-masked by name). */
+  value: string;
+  layerPath: string;
+}
+
+/**
+ * "Why is this active" report for a directory (mise `cfg` equivalent):
+ * layers with trust states, parse errors, and per-key provenance.
+ */
+export interface ConfigChainReport {
+  configRoot?: string | null;
+  layers: ConfigChainLayer[];
+  errors: ChainProvenanceEntry[];
+  environments: ChainProvenanceEntry[];
+  envVars: ChainProvenanceEntry[];
+  tasks: ChainProvenanceEntry[];
+  aliases: ChainProvenanceEntry[];
+  /** Hooks per layer (name = hook kind); concatenated across layers. */
+  hooks: ChainProvenanceEntry[];
 }

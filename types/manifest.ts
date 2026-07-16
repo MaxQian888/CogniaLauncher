@@ -80,13 +80,38 @@ export const MANIFEST_ENV_PATH_KEY = '_path';
 /** Reserved `[env]` key for the auto-venv declaration. */
 export const MANIFEST_ENV_VENV_KEY = '_venv';
 
+/** One `[tasks.<name>]` definition (string / string-array shorthands allowed). */
+export type ManifestTaskConfig =
+  | string
+  | string[]
+  | {
+      run?: string | string[];
+      description?: string | null;
+      aliases?: string[];
+      depends?: string[];
+      depends_post?: string[];
+      wait_for?: string[];
+      env?: Record<string, string>;
+      dir?: string | null;
+      sources?: string[];
+      outputs?: string[];
+      hide?: boolean;
+      quiet?: boolean;
+      platforms?: string[];
+      shell?: string | null;
+    };
+
 export interface ManifestDocument {
   manifest_version: number;
   project: ManifestProjectInfo;
   environments: Record<string, ManifestEnvironmentSpec | string>;
   packages: ManifestPackageDep[];
-  /** Project `[env]` block (static vars + `_files` + `_path`). */
+  /** Project `[env]` block (static vars + `_files` + `_path` + `_venv`). */
   env?: ManifestEnvConfig;
+  /** Project task definitions (mise `[tasks]` parity). */
+  tasks?: Record<string, ManifestTaskConfig>;
+  /** Variable-name globs whose values are masked in surfaced output. */
+  redactions?: string[];
   meta?: { bookmarks?: string[] };
 }
 
@@ -111,7 +136,19 @@ export interface LockfileDocument {
   lockfile_version: number;
   generated_at: string;
   generated_by: string;
-  environments: Record<string, { version: string; provider: string; resolved_at: string }>;
+  environments: Record<
+    string,
+    {
+      version: string;
+      provider: string;
+      /** Download artifact provenance (direct-download providers only). */
+      artifact?: {
+        url: string;
+        checksum: { sha256?: string | null; sha512?: string | null };
+      } | null;
+      resolved_at: string;
+    }
+  >;
   packages: LockedPackage[];
   dependency_graph_hash?: string | null;
   /** Manifest config hash recorded at lock time (v2+; None on old locks). */

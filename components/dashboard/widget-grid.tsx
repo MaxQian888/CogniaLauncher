@@ -51,6 +51,7 @@ import { ToolboxFavoritesWidget } from "@/components/dashboard/widgets/toolbox-f
 import { QuickActions } from "@/components/dashboard/quick-actions";
 import { ChangelogWhatsNewWidget } from "@/components/dashboard/widgets/changelog-whats-new-widget";
 import { GitQuickAccessWidget } from "@/components/dashboard/widgets/git-quick-access-widget";
+import { ProjectsWidget } from "@/components/dashboard/widgets/projects-widget";
 import { TerminalLauncherWidget } from "@/components/dashboard/widgets/terminal-launcher-widget";
 import { PackageConflictsWidget } from "@/components/dashboard/widgets/package-conflicts-widget";
 import { LogAlertsWidget } from "@/components/dashboard/widgets/log-alerts-widget";
@@ -296,6 +297,7 @@ const WIDGET_RENDERERS: Record<WidgetType, (p: WidgetRenderProps, widget: Widget
   "provider-health-matrix": (p, widget) => (
     <ProviderHealthMatrixWidget model={p.insights.providerHealthMatrix[widget.id] ?? EMPTY_HEALTH_MATRIX_MODEL} />
   ),
+  projects: () => <ProjectsWidget />,
   "git-quick-access": (_p, widget) => {
     const settings = widget.settings as
       | { showPinned?: boolean; recentLimit?: 3 | 5 | 10 }
@@ -458,6 +460,7 @@ const HOME_ZONE_ORDER: Record<HomeZone, WidgetType[]> = {
   secondary: [
     "environment-list",
     "package-list",
+    "projects",
     "git-quick-access",
     "terminal-launcher",
     "system-monitor",

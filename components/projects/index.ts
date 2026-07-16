@@ -9,3 +9,6 @@ export { TrustBadge } from "./trust-badge";
 export { TrustPromptDialog } from "./trust-prompt-dialog";
 export { ShellIntegrationDoctor } from "./shell-integration-doctor";
 export { ProjectEnvEditor } from "./project-env-editor";
+export { ProjectTasksPanel } from "./project-tasks-panel";
+export { ConfigChainInspector } from "./config-chain-inspector";
+export { ProjectDetailPage } from "./project-detail-page";

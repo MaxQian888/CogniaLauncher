@@ -34,6 +34,7 @@
     "error": "错误",
     "save": "保存",
     "cancel": "取消",
+    "back": "返回",
     "reset": "重置",
     "delete": "删除",
     "edit": "编辑",
@@ -97,6 +98,43 @@
   },
   "projects": {
     "title": "项目",
+    "manifestWorkspace": "清单工作区",
+    "activeBadge": "活动",
+    "tasks": {
+      "title": "任务",
+      "description": "来自 cognia.toml [tasks] 与 cognia-tasks/ 脚本的项目任务",
+      "run": "运行",
+      "upToDate": "已最新",
+      "stale": "已过期",
+      "fileTask": "文件任务（cognia-tasks/）",
+      "empty": "未定义任务。可在 cognia.toml 添加 [tasks] 表，或在 cognia-tasks/ 放置脚本。",
+      "output": "输出",
+      "trustRequired": "任务未运行：定义该任务的清单层未受信任，请先审查并信任该项目。",
+      "showHidden": "显示隐藏任务",
+      "hideHidden": "隐藏隐藏任务"
+    },
+    "configChain": {
+      "title": "配置链",
+      "description": "每个生效值由哪个 cognia.toml / cognia.local.toml 层决定",
+      "layers": "层级（最外层在前——越近的层优先）",
+      "empty": "该目录未发现 cognia.toml / cognia.local.toml。",
+      "precedenceNote": "逐键规则：最近层胜出；[tasks] 按名整体替换；hooks 每层都会执行。",
+      "parseErrors": "无法解析的层（已忽略）",
+      "environments": "环境",
+      "envVars": "[env] 变量",
+      "tasks": "任务",
+      "aliases": "版本别名",
+      "hooks": "钩子",
+      "localLayer": "cognia.local.toml——个人覆盖层（不提交）",
+      "projectLayer": "cognia.toml——共享项目清单",
+      "untrustedLayer": "该层未受信任——其 [env]/hooks/tasks 在授权前不生效"
+    },
+    "detail": {
+      "detectedEnvironments": "检测到的环境",
+      "notSpecified": "未指定项目",
+      "notSpecifiedDesc": "请从项目页面打开一个项目查看详情。",
+      "goToProjects": "前往项目页"
+    },
     "description": "跟踪多语言项目工作区并管理 Shell 集成",
     "desktopOnly": "项目功能需要桌面应用",
     "desktopOnlyDescription": "项目跟踪与 Shell 集成仅在 CogniaLauncher 桌面应用中可用。",
@@ -110,6 +148,7 @@
       "description": "添加一个项目文件夹以检测其环境、清单与配置档。"
     },
     "card": {
+      "openDetail": "打开页面",
       "activeProject": "当前：{name}",
       "moreActions": "更多操作",
       "details": "清单",
@@ -179,6 +218,7 @@
       "revokeConfirmDescription": "在你再次信任之前，该项目将停止自动激活。"
     },
     "env": {
+      "venv": "自动虚拟环境",
       "title": "环境变量（[env]）",
       "dotenvFiles": "Dotenv 文件",
       "pathAdditions": "PATH 追加",
@@ -1897,6 +1937,9 @@
       "statsOverview": "统计概览",
       "statsOverviewDesc": "关键指标一览",
       "environmentChart": "环境分布",
+      "projects": "项目",
+      "projectsDesc": "跟踪的项目工作区及其检测到的环境",
+      "projectsViewAll": "查看全部项目",
       "environmentChartDesc": "环境和版本的可视化分布",
       "packageChart": "包统计",
       "packageChartDesc": "按提供商分组的包",
@@ -3004,6 +3047,11 @@
       "tabCleanup": "清理",
       "tabLock": "锁文件",
       "dumpDescription": "将当前已安装的包写入清单。",
+      "classicDescription": "经典 JSON 包列表导出/导入。",
+      "exportClassic": "导出经典 JSON",
+      "importClassic": "导入经典 JSON",
+      "exportClassicDone": "经典包列表已导出",
+      "importClassicDone": "经典包列表已导入清单",
       "includeVersions": "记录精确版本",
       "merge": "合并到现有清单",
       "dumpAction": "导出已安装的包",
@@ -4886,7 +4934,9 @@
     "detectionStrategyDesc": "当多个来源同时声明版本时（如 .nvmrc、pyproject.toml、.tool-versions、mise.toml、cognia.toml）如何选择。",
     "detectionFirstAvailable": "首个可用（工具原生优先）",
     "detectionPreferCognia": "优先 cognia.toml",
-    "detectionOnlyCognia": "仅 cognia.toml"
+    "detectionOnlyCognia": "仅 cognia.toml",
+    "envSyncGlobalPathRegistry": "全局切换同步到持久 PATH",
+    "envSyncGlobalPathRegistryDesc": "Windows：全局切换版本时同步写入用户 PATH（注册表并广播变更），新终端与 GUI 应用无需重新登录即可生效。会修改账户级 PATH。"
   },
   "validation": {
     "mustBeNumber": "必须是数字",
@@ -5230,6 +5280,11 @@
     "system": "跟随系统"
   },
   "commandPalette": {
+    "openProject": "打开项目",
+    "runTask": "运行任务",
+    "runTaskStarted": "任务 {name} 已开始",
+    "runTaskDone": "任务 {name} 成功",
+    "runTaskFailed": "任务 {name} 失败或需要信任",
     "buttonLabel": "打开命令面板（Ctrl+K）",
     "open": "打开命令面板",
     "placeholder": "搜索命令...",
@@ -5238,6 +5293,7 @@
     "detectNoMatch": "没有工具匹配剪贴板内容",
     "detectEmpty": "剪贴板为空",
     "groups": {
+      "projects": "项目",
       "navigation": "导航",
       "actions": "操作",
       "terminalProfiles": "终端配置文件",

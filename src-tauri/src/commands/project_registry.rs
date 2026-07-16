@@ -380,6 +380,10 @@ pub struct ConfigChainReport {
     pub env_vars: Vec<ChainProvenanceEntry>,
     pub tasks: Vec<ChainProvenanceEntry>,
     pub aliases: Vec<ChainProvenanceEntry>,
+    /// Lifecycle/apply hooks per layer (`kind: command`). Hooks CONCATENATE
+    /// across layers (unlike the per-key sections), so entries repeat the
+    /// hook kind per defining layer.
+    pub hooks: Vec<ChainProvenanceEntry>,
 }
 
 /// Inspect the manifest chain governing `path`: which file decided every
@@ -433,6 +437,7 @@ pub async fn project_config_chain(path: String) -> Result<ConfigChainReport, Str
         std::collections::BTreeMap::new();
     let mut aliases: std::collections::BTreeMap<String, ChainProvenanceEntry> =
         std::collections::BTreeMap::new();
+    let mut hooks: Vec<ChainProvenanceEntry> = Vec::new();
     for layer in &chain.layers {
         let layer_path = layer.path.to_string_lossy().to_string();
         for (env_type, spec) in layer.manifest.get_effective_environments(&platform, None) {
@@ -491,6 +496,22 @@ pub async fn project_config_chain(path: String) -> Result<ConfigChainReport, Str
                 );
             }
         }
+        let hook_groups: [(&str, &Vec<crate::config::manifest::HookCommand>); 5] = [
+            ("post_install", &layer.manifest.hooks.post_install),
+            ("pre_update", &layer.manifest.hooks.pre_update),
+            ("post_update", &layer.manifest.hooks.post_update),
+            ("enter", &layer.manifest.hooks.enter),
+            ("leave", &layer.manifest.hooks.leave),
+        ];
+        for (kind, commands) in hook_groups {
+            for hook in commands {
+                hooks.push(ChainProvenanceEntry {
+                    name: kind.to_string(),
+                    value: hook.run.clone(),
+                    layer_path: layer_path.clone(),
+                });
+            }
+        }
     }
 
     Ok(ConfigChainReport {
@@ -511,5 +532,6 @@ pub async fn project_config_chain(path: String) -> Result<ConfigChainReport, Str
         env_vars: env_vars.into_values().collect(),
         tasks: tasks.into_values().collect(),
         aliases: aliases.into_values().collect(),
+        hooks,
     })
 }

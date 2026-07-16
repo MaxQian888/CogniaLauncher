@@ -137,7 +137,6 @@ export default function EnvironmentsPage() {
 
   // Interactive upgrade orchestration (install -> pin -> migrate -> cleanup)
   const upgrade = useVersionUpgrade({
-    installVersion,
     setGlobalVersion,
     onCompleted: async () => {
       await Promise.all([
