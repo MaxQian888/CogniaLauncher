@@ -17,6 +17,7 @@ import {
   getDiscoverabilityDiagnostic,
   type PluginHealthStatus,
 } from '@/lib/plugin-governance';
+import { isToolDataType } from '@/lib/toolbox/smart-detect';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useNowMinute } from '@/hooks/shared/use-now-minute';
 import { isTauri } from '@/lib/tauri';
@@ -39,6 +40,7 @@ function builtInToUnified(tool: ToolDefinitionWithMeta, t: (key: string) => stri
     isBuiltIn: true,
     isNew: tool.isNew,
     isBeta: tool.isBeta ?? false,
+    desktopOnly: tool.requiresTauri ?? false,
     acceptedDataTypes: [...(tool.acceptedDataTypes ?? [])],
     producesDataType: tool.producesDataType,
     execution: tool.execution,
@@ -69,8 +71,13 @@ function pluginToolToUnified(
     isBuiltIn: false,
     isNew: false,
     isBeta: false,
-    // Plugins do not declare data types yet → excluded from detect/forward candidates.
-    acceptedDataTypes: [],
+    // Manifest-declared data types (validated against the ToolDataType set)
+    // opt plugin tools into smart-detect and send-to like built-ins.
+    acceptedDataTypes: (tool.acceptedDataTypes ?? []).filter(isToolDataType),
+    producesDataType:
+      tool.producesDataType && isToolDataType(tool.producesDataType)
+        ? tool.producesDataType
+        : undefined,
     contractMetadata: buildPluginToolContractMetadata(tool),
     compatibility: buildPluginCompatibility(tool),
     pluginHealthStatus: options?.pluginHealthStatus,
@@ -105,10 +112,10 @@ export function useToolbox() {
   const nowMinute = useNowMinute();
 
   // Merge built-in tools + plugin tools into unified list and capture exclusions.
+  // Desktop-only tools stay listed on web (with a badge + recovery guidance on
+  // open) so they remain discoverable — DevToys' TargetPlatform model.
   const { allTools, excludedTools } = useMemo(() => {
-    const builtIn: UnifiedTool[] = TOOL_REGISTRY
-      .filter((tool) => isDesktop || !tool.requiresTauri)
-      .map((tool) => builtInToUnified(tool, t));
+    const builtIn: UnifiedTool[] = TOOL_REGISTRY.map((tool) => builtInToUnified(tool, t));
 
     const pluginById = new Map(pluginStore.installedPlugins.map((plugin) => [plugin.id, plugin]));
     const discoverablePlugins: UnifiedTool[] = [];
@@ -155,7 +162,6 @@ export function useToolbox() {
       excludedTools: excluded,
     };
   }, [
-    isDesktop,
     t,
     locale,
     pluginStore.healthMap,
@@ -179,32 +185,44 @@ export function useToolbox() {
     return map;
   }, [recentToolEntries]);
 
+  // Narrow store reads to locals so the compiler tracks exact property deps
+  // (whole-`store` inference would defeat the manual memoization below).
+  const selectedCategory = store.selectedCategory;
+  const chipFilter = store.chipFilter;
+  const searchQuery = store.searchQuery;
+  const favorites = store.favorites;
+  const toolUseCounts = store.toolUseCounts;
+
   const filteredTools = useMemo(() => {
     let tools = allTools;
 
     // Category filter (special: favorites/recent/most-used/all + concrete category id)
-    if (store.selectedCategory === 'favorites') {
-      tools = tools.filter((tool) => store.favorites.includes(tool.id));
-    } else if (store.selectedCategory === 'recent') {
+    if (selectedCategory === 'favorites') {
+      // Favorites keep the user's explicit (drag-reorderable) array order.
+      const favoriteIndex = new Map(favorites.map((id, idx) => [id, idx]));
+      tools = tools
+        .filter((tool) => favoriteIndex.has(tool.id))
+        .sort((a, b) => (favoriteIndex.get(a.id) ?? 0) - (favoriteIndex.get(b.id) ?? 0));
+    } else if (selectedCategory === 'recent') {
       const recentIndex = new Map(recentTools.map((id, idx) => [id, idx]));
       tools = tools
         .filter((tool) => recentIndex.has(tool.id))
         .sort((a, b) => (recentIndex.get(a.id) ?? 0) - (recentIndex.get(b.id) ?? 0));
-    } else if (store.selectedCategory === 'most-used') {
+    } else if (selectedCategory === 'most-used') {
       tools = tools
-        .filter((tool) => (store.toolUseCounts[tool.id] ?? 0) > 0)
-        .sort((a, b) => (store.toolUseCounts[b.id] ?? 0) - (store.toolUseCounts[a.id] ?? 0));
-    } else if (store.selectedCategory !== 'all') {
-      tools = tools.filter((tool) => tool.category === store.selectedCategory);
+        .filter((tool) => (toolUseCounts[tool.id] ?? 0) > 0)
+        .sort((a, b) => (toolUseCounts[b.id] ?? 0) - (toolUseCounts[a.id] ?? 0));
+    } else if (selectedCategory !== 'all') {
+      tools = tools.filter((tool) => tool.category === selectedCategory);
     }
 
     // Chip filter (NEW / BETA / built-in / plugin) — AND with category
-    if (store.chipFilter !== 'all') {
-      tools = tools.filter((tool) => passesChipFilter(tool, store.chipFilter));
+    if (chipFilter !== 'all') {
+      tools = tools.filter((tool) => passesChipFilter(tool, chipFilter));
     }
 
     // Search filter (3-tier: name > keywords > description)
-    const q = store.searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     if (q) {
       const scored: { tool: UnifiedTool; score: number }[] = [];
       for (const tool of tools) {
@@ -219,19 +237,26 @@ export function useToolbox() {
           scored.push({ tool, score });
         }
       }
-      scored.sort((a, b) => b.score - a.score);
+      // Deterministic ordering: score, then usage, then locale-aware name —
+      // equal-score matches must not depend on incidental input order.
+      scored.sort(
+        (a, b) =>
+          b.score - a.score
+          || (toolUseCounts[b.tool.id] ?? 0) - (toolUseCounts[a.tool.id] ?? 0)
+          || a.tool.name.localeCompare(b.tool.name),
+      );
       tools = scored.map((s) => s.tool);
     }
 
     return tools;
   }, [
     allTools,
-    store.selectedCategory,
-    store.chipFilter,
-    store.searchQuery,
-    store.favorites,
+    selectedCategory,
+    chipFilter,
+    searchQuery,
+    favorites,
     recentTools,
-    store.toolUseCounts,
+    toolUseCounts,
   ]);
 
   const knownCategoryIds = useMemo(() => new Set<string>(TOOL_CATEGORIES.map((c) => c.id)), []);
@@ -310,6 +335,7 @@ export function useToolbox() {
     isSelecting: store.isSelecting,
     selectedToolIds: store.selectedToolIds,
     toggleFavorite: store.toggleFavorite,
+    reorderFavorites: store.reorderFavorites,
     addRecent: store.addRecent,
     clearRecentTools: store.clearRecentTools,
     clearFavorites: store.clearFavorites,

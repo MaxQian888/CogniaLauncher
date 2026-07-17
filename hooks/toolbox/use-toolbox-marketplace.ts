@@ -17,6 +17,7 @@ import type {
   ToolboxMarketplaceCatalogSource,
   ToolboxMarketplaceFilters,
   ToolboxMarketplaceListing,
+  ToolboxMarketplaceReason,
   ToolboxMarketplaceResolvedListing,
 } from '@/types/toolbox-marketplace';
 
@@ -62,6 +63,7 @@ function buildMarketplaceActionError(
   options: {
     category: ToolboxMarketplaceActionError['category'];
     message: string;
+    reason?: ToolboxMarketplaceReason | null;
     retryable: boolean;
   },
 ): ToolboxMarketplaceActionError {
@@ -72,6 +74,7 @@ function buildMarketplaceActionError(
     pluginId: listing.pluginId,
     toolId: listing.tools[0] ? `plugin:${listing.pluginId}:${listing.tools[0].toolId}` : null,
     message: options.message,
+    reason: options.reason ?? null,
     retryable: options.retryable,
     timestamp: Date.now(),
   };
@@ -297,7 +300,9 @@ export function useToolboxMarketplace(overrides?: Partial<ToolboxMarketplaceFilt
         setLastActionError(
           buildMarketplaceActionError('marketplace-install', listing, {
             category: 'compatibility_blocked',
-            message: listingFromInput.blockedReason ?? 'Compatibility requirements are not satisfied.',
+            message: 'Compatibility requirements are not satisfied.',
+            reason: listingFromInput.blockedReason
+              ?? { key: 'toolbox.marketplace.reason.compatibilityUnsatisfied' },
             retryable: false,
           }),
         );
@@ -317,7 +322,9 @@ export function useToolboxMarketplace(overrides?: Partial<ToolboxMarketplaceFilt
         setLastActionError(
           buildMarketplaceActionError('marketplace-install', listing, {
             category: 'compatibility_blocked',
-            message: resolvedListing.blockedReason ?? 'Compatibility requirements are not satisfied.',
+            message: 'Compatibility requirements are not satisfied.',
+            reason: resolvedListing.blockedReason
+              ?? { key: 'toolbox.marketplace.reason.compatibilityUnsatisfied' },
             retryable: false,
           }),
         );
@@ -417,7 +424,9 @@ export function useToolboxMarketplace(overrides?: Partial<ToolboxMarketplaceFilt
         setLastActionError(
           buildMarketplaceActionError('marketplace-update', listing, {
             category: 'compatibility_blocked',
-            message: listing.blockedReason ?? 'Compatibility requirements are not satisfied.',
+            message: 'Compatibility requirements are not satisfied.',
+            reason: listing.blockedReason
+              ?? { key: 'toolbox.marketplace.reason.compatibilityUnsatisfied' },
             retryable: false,
           }),
         );

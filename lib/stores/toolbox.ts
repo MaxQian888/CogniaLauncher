@@ -99,6 +99,10 @@ interface ToolboxState {
   continuationHint: ToolboxContinuationHint | null;
   /** Ephemeral (non-persisted) forwarded/deep-link input for a target tool. */
   pendingToolInput: PendingToolInput | null;
+  /** Opt-in clipboard smart-detection (privacy default: OFF). */
+  clipboardDetectionEnabled: boolean;
+  /** One-time discovery hint for clipboard detection was dismissed. */
+  clipboardHintDismissed: boolean;
 
   selectedCategory: ToolCategoryFilter;
   chipFilter: ToolboxChipFilter;
@@ -128,6 +132,8 @@ interface ToolboxState {
   setPendingToolInput: (input: PendingToolInput) => void;
   /** Returns and clears the pending input iff it targets `targetToolId`. */
   consumePendingToolInput: (targetToolId: string) => PendingToolInput | null;
+  setClipboardDetectionEnabled: (enabled: boolean) => void;
+  dismissClipboardHint: () => void;
 
   enterSelection: () => void;
   exitSelection: () => void;
@@ -136,6 +142,8 @@ interface ToolboxState {
   clearSelection: () => void;
 
   bulkSetFavorites: (toolIds: string[], favorited: boolean) => void;
+  /** Move favorite `activeId` to the position of `overId` (drag reorder). */
+  reorderFavorites: (activeId: string, overId: string) => void;
   replaceFavorites: (next: string[]) => void;
   replaceRecentTools: (next: RecentToolEntry[]) => void;
   replaceToolPreferences: (next: Record<string, ToolPreferenceRecord>) => void;
@@ -152,6 +160,8 @@ export const useToolboxStore = create<ToolboxState>()(
       toolLifecycles: {},
       continuationHint: null,
       pendingToolInput: null,
+      clipboardDetectionEnabled: false,
+      clipboardHintDismissed: false,
 
       selectedCategory: 'all',
       chipFilter: 'all',
@@ -235,6 +245,9 @@ export const useToolboxStore = create<ToolboxState>()(
         }),
       setContinuationHint: (continuationHint) => set({ continuationHint }),
       clearContinuationHint: () => set({ continuationHint: null }),
+      setClipboardDetectionEnabled: (clipboardDetectionEnabled) =>
+        set({ clipboardDetectionEnabled }),
+      dismissClipboardHint: () => set({ clipboardHintDismissed: true }),
       setPendingToolInput: (pendingToolInput) => set({ pendingToolInput }),
       consumePendingToolInput: (targetToolId) => {
         const pending = get().pendingToolInput;
@@ -268,6 +281,15 @@ export const useToolboxStore = create<ToolboxState>()(
           }
           return { favorites: [...next] };
         }),
+      reorderFavorites: (activeId, overId) =>
+        set((state) => {
+          const from = state.favorites.indexOf(activeId);
+          const to = state.favorites.indexOf(overId);
+          if (from === -1 || to === -1 || from === to) return state;
+          const next = [...state.favorites];
+          next.splice(to, 0, ...next.splice(from, 1));
+          return { favorites: next };
+        }),
       replaceFavorites: (next) => set({ favorites: sanitizeStringArray(next) }),
       replaceRecentTools: (next) => set({ recentTools: sanitizeRecentTools(next) }),
       replaceToolPreferences: (next) =>
@@ -289,6 +311,8 @@ export const useToolboxStore = create<ToolboxState>()(
           viewMode: sanitizeViewMode(state.viewMode),
           toolLifecycles: {},
           continuationHint: state.continuationHint ?? null,
+          clipboardDetectionEnabled: state.clipboardDetectionEnabled === true,
+          clipboardHintDismissed: state.clipboardHintDismissed === true,
         } as ToolboxState;
       },
       partialize: (state) => ({
@@ -298,6 +322,8 @@ export const useToolboxStore = create<ToolboxState>()(
         toolPreferences: state.toolPreferences,
         viewMode: state.viewMode,
         continuationHint: state.continuationHint,
+        clipboardDetectionEnabled: state.clipboardDetectionEnabled,
+        clipboardHintDismissed: state.clipboardHintDismissed,
       }),
     },
   ),

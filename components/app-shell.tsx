@@ -37,6 +37,8 @@ import { useAppearanceConfigSync } from "@/hooks/settings/use-appearance-config-
 import { useAutoUpdate } from "@/hooks/desktop/use-auto-update";
 import { useDesktopActionExecutor } from "@/hooks/desktop/use-desktop-action-executor";
 import { useGlobalShortcuts } from "@/hooks/desktop/use-global-shortcuts";
+import { useCompactOverlayMode } from "@/hooks/desktop/use-compact-overlay-mode";
+import { CompactOverlayHeader } from "@/components/layout/compact-overlay-header";
 import { useAppInit } from "@/hooks/desktop/use-app-init";
 import { useOnboarding } from "@/hooks/onboarding/use-onboarding";
 import {
@@ -116,6 +118,9 @@ export function AppShell({ children }: AppShellProps) {
     },
     onQuickSearch: () => {
       void runDesktopAction("open_quick_search");
+    },
+    onToolboxOverlay: () => {
+      void runDesktopAction("toggle_toolbox_overlay");
     },
   });
 
@@ -218,9 +223,23 @@ export function AppShell({ children }: AppShellProps) {
   // Onboarding state
   const onboarding = useOnboarding();
 
+  // Compact overlay window: chrome-less single-tool layout (all hooks above
+  // still run so theming/config stay in sync in the secondary webview).
+  const isCompactOverlay = useCompactOverlayMode();
+
   // Show splash screen during Tauri initialization
   const showSplash = isDesktopMode && !splashDismissed;
   const splashPhase = isReady && phase !== "web-mode" ? "ready" : phase;
+
+  if (isCompactOverlay) {
+    return (
+      <div className="flex h-screen flex-col overflow-hidden" data-testid="compact-overlay-shell">
+        <BackgroundImage />
+        <CompactOverlayHeader />
+        <main className="min-w-0 flex-1 overflow-auto">{children}</main>
+      </div>
+    );
+  }
 
   return (
     <>

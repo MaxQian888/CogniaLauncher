@@ -139,9 +139,15 @@ export default function ToolboxMarketplacePage() {
             className="h-9 rounded-md border bg-background px-3 text-sm"
           >
             <option value="all">{t('toolbox.marketplace.filterAllCategories')}</option>
-            {categories.map((category) => (
-              <option key={category} value={category}>{category}</option>
-            ))}
+            {categories.map((category) => {
+              const labelKey = `toolbox.marketplace.category.${category}`;
+              const label = t(labelKey);
+              return (
+                <option key={category} value={category}>
+                  {label === labelKey ? category : label}
+                </option>
+              );
+            })}
           </select>
           <select
             value={filters.installState}
@@ -197,7 +203,11 @@ export default function ToolboxMarketplacePage() {
           <AlertTitle>{t('common.error')}</AlertTitle>
           <AlertDescription>
             <div className="space-y-3">
-              <p className="text-sm">{lastActionError.message}</p>
+              <p className="text-sm">
+                {lastActionError.reason
+                  ? t(lastActionError.reason.key, lastActionError.reason.params)
+                  : lastActionError.message}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {lastActionError.retryable && (
                   <Button size="sm" variant="outline" onClick={() => void retryLastAction()}>
@@ -233,17 +243,19 @@ export default function ToolboxMarketplacePage() {
           <AlertDescription>
             <div className="space-y-1">
               <p>
-                {`Action: ${lastActionProgress.kind} · Phase: ${lastActionProgress.phase}${
-                  lastActionProgress.downloadTaskId
-                    ? ` · Task: ${lastActionProgress.downloadTaskId}`
-                    : ''
-                }`}
+                {t('toolbox.marketplace.progress.summary', {
+                  kind: t(`toolbox.marketplace.progress.kind.${lastActionProgress.kind}`),
+                  phase: t(`toolbox.marketplace.progress.phase.${lastActionProgress.phase}`),
+                })}
+                {lastActionProgress.downloadTaskId
+                  ? ` · ${t('toolbox.marketplace.progress.task', { id: lastActionProgress.downloadTaskId })}`
+                  : ''}
               </p>
               {lastActionProgress.sourceLabel && (
-                <p>{`Source: ${lastActionProgress.sourceLabel}`}</p>
+                <p>{t('toolbox.marketplace.progress.source', { label: lastActionProgress.sourceLabel })}</p>
               )}
               {lastActionProgress.toolId && (
-                <p>{`Target: ${lastActionProgress.toolId}`}</p>
+                <p>{t('toolbox.marketplace.progress.target', { toolId: lastActionProgress.toolId })}</p>
               )}
             </div>
           </AlertDescription>

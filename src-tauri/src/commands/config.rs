@@ -138,6 +138,7 @@ const CONFIG_LIST_STATIC_KEYS: &[&str] = &[
     "shortcuts.toggle_window",
     "shortcuts.command_palette",
     "shortcuts.quick_search",
+    "shortcuts.toolbox_overlay",
     "env_management.auto_install_missing",
     "env_management.auto_writeback_on_upgrade",
 ];
@@ -320,6 +321,7 @@ mod tests {
         assert!(CONFIG_LIST_STATIC_KEYS.contains(&"shortcuts.toggle_window"));
         assert!(CONFIG_LIST_STATIC_KEYS.contains(&"shortcuts.command_palette"));
         assert!(CONFIG_LIST_STATIC_KEYS.contains(&"shortcuts.quick_search"));
+        assert!(CONFIG_LIST_STATIC_KEYS.contains(&"shortcuts.toolbox_overlay"));
     }
 
     #[test]
@@ -346,6 +348,11 @@ mod tests {
             map.get("shortcuts.quick_search")
                 .map(std::string::String::as_str),
             Some("CmdOrCtrl+Shift+F")
+        );
+        assert_eq!(
+            map.get("shortcuts.toolbox_overlay")
+                .map(std::string::String::as_str),
+            Some("CmdOrCtrl+Alt+T")
         );
     }
 

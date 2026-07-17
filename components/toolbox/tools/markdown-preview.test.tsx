@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import MarkdownPreview from './markdown-preview';
+import { ToolShell } from '@/components/toolbox/tool-shell';
+import { useToolboxStore } from '@/lib/stores/toolbox';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 
 const mockCopy = jest.fn();
@@ -7,7 +9,16 @@ const mockCopy = jest.fn();
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
@@ -66,6 +77,7 @@ jest.mock('rehype-highlight', () => ({
 describe('MarkdownPreview', () => {
   beforeEach(() => {
     mockCopy.mockClear();
+    useToolboxStore.setState({ pendingToolInput: null });
   });
 
   it('renders the editor input in split mode by default', () => {
@@ -100,5 +112,26 @@ describe('MarkdownPreview', () => {
     expect(html).toContain('<table>');
     // The old bug copied the raw markdown — it must no longer appear verbatim.
     expect(html).not.toContain('**bold**');
+  });
+
+  it('injects forwarded markdown through the tool shell into the editor', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:markdown-preview',
+        payload: '# Injected heading',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:markdown-preview' }}>
+        <MarkdownPreview />
+      </ToolShell>,
+    );
+
+    expect(
+      screen.getByPlaceholderText('toolbox.tools.markdownPreview.editorPlaceholder'),
+    ).toHaveValue('# Injected heading');
   });
 });

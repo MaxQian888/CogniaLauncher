@@ -12,6 +12,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { downloadDataUrl } from '@/lib/toolbox/download';
 import type { ToolComponentProps } from '@/types/toolbox';
 import { Upload, Download } from 'lucide-react';
 
@@ -39,7 +40,6 @@ export default function ImageBase64Converter({ className }: ToolComponentProps) 
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const anchorRef = useRef<HTMLAnchorElement>(null);
 
   const dataUri = direction === 'toBase64' ? encodedUri : normalizeDataUri(base64Input);
   const preview = rendered && rendered.uri === dataUri ? rendered : null;
@@ -85,10 +85,8 @@ export default function ImageBase64Converter({ className }: ToolComponentProps) 
   }, []);
 
   const handleDownload = useCallback(() => {
-    if (!dataUri || !anchorRef.current) return;
-    anchorRef.current.href = dataUri;
-    anchorRef.current.download = 'image';
-    anchorRef.current.click();
+    if (!dataUri) return;
+    downloadDataUrl(dataUri, 'image');
   }, [dataUri]);
 
   return (
@@ -168,7 +166,6 @@ export default function ImageBase64Converter({ className }: ToolComponentProps) 
             ) : (
               <p className="text-xs text-muted-foreground">{t('toolbox.tools.imageBase64Converter.empty')}</p>
             )}
-            <a ref={anchorRef} className="hidden" aria-hidden="true" />
           </div>
         </ToolSection>
       </div>

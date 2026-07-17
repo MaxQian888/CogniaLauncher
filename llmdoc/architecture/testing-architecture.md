@@ -9,7 +9,7 @@
 
 - `jest.config.ts` - Jest 30.2.0 configuration with coverage thresholds and module mocking
 - `jest.setup.ts` - Test environment setup
-- `package.json` - Testing dependencies: @testing-library/react 16.3.2, jsdom 30.2.0, ts-jest 29.4.6
+- `package.json` - Testing dependencies: @testing-library/react 16.3.2, jsdom 30.2.0 (transform via next/jest SWC; jest.config.ts loads through ts-node)
 
 **Test Files (100+ total across frontend, 270+ Rust unit tests):**
 

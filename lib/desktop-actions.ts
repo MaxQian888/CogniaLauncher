@@ -8,6 +8,7 @@ export type DesktopActionExecution = "route" | "callback" | "native";
 
 export type DesktopActionId =
   | "toggle_window"
+  | "toggle_toolbox_overlay"
   | "open_command_palette"
   | "open_quick_search"
   | "toggle_logs"
@@ -43,6 +44,7 @@ export interface DesktopActionExecutionContext {
   openQuickSearch?: () => void;
   openFeedback?: (options: { category: "bug" | "feature" }) => void;
   toggleWindow?: () => Promise<void>;
+  toggleToolboxOverlay?: () => Promise<boolean>;
   wslLaunchDefault?: () => Promise<boolean>;
   wslShutdownAll?: () => Promise<boolean>;
   wslOpenTerminal?: () => Promise<boolean>;
@@ -55,6 +57,12 @@ const DESKTOP_ACTIONS: Record<DesktopActionId, DesktopActionDefinition> = {
     id: "toggle_window",
     titleKey: "desktopActions.toggleWindow",
     surfaces: ["global_shortcut"],
+    execution: "callback",
+  },
+  toggle_toolbox_overlay: {
+    id: "toggle_toolbox_overlay",
+    titleKey: "commandPalette.actions.toggleToolboxOverlay",
+    surfaces: ["command_palette", "global_shortcut"],
     execution: "callback",
   },
   open_command_palette: {
@@ -224,6 +232,9 @@ export async function executeDesktopAction(
       if (!context.toggleWindow) return false;
       await context.toggleWindow();
       return true;
+    case "toggle_toolbox_overlay":
+      if (!context.toggleToolboxOverlay) return false;
+      return context.toggleToolboxOverlay();
     case "open_command_palette":
       if (!context.openCommandPalette) return false;
       context.openCommandPalette();

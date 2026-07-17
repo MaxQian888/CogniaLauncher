@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -15,6 +15,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import type { ToolComponentProps } from '@/types/toolbox';
 
@@ -66,17 +67,25 @@ export default function MarkdownPreview({ className }: ToolComponentProps) {
     setInput((prev) => `${prev}${prev.endsWith('\n') ? '' : '\n'}${snippet}`);
   };
 
-  const exportHtml = () => {
-    // Serialize the RENDERED markdown tree to real HTML using the same
-    // remark/rehype pipeline the preview uses — not the raw markdown source.
+  // Serialize the RENDERED markdown tree to real HTML using the same
+  // remark/rehype pipeline the preview uses — not the raw markdown source.
+  const buildHtml = useCallback(() => {
     const body = renderToStaticMarkup(
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
         {previewContent}
       </ReactMarkdown>,
     );
-    const html = `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n<article class="prose">\n${body}\n</article>\n</body>\n</html>`;
-    void copy(html);
-  };
+    return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n<article class="prose">\n${body}\n</article>\n</body>\n</html>`;
+  }, [previewContent]);
+
+  const exportHtml = useCallback(() => {
+    void copy(buildHtml());
+  }, [copy, buildHtml]);
+
+  // Shell I/O: accept forwarded markdown source, and expose the rendered HTML
+  // document (the tool's declared `html` output) for "send to..." + history.
+  const getOutput = useCallback(() => buildHtml(), [buildHtml]);
+  useToolIO({ onInject: setInput, getOutput });
 
   return (
     <div className={className}>

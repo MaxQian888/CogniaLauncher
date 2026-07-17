@@ -9,6 +9,7 @@ import {
   executeDesktopAction,
   type DesktopActionId,
 } from "@/lib/desktop-actions";
+import { toggleToolboxOverlay } from "@/lib/toolbox/compact-overlay";
 import { isTauri } from "@/lib/platform";
 
 interface UseDesktopActionExecutorOptions {
@@ -60,6 +61,7 @@ export function useDesktopActionExecutor(
         openQuickSearch: options.openQuickSearch,
         openFeedback: ({ category }) => openDialog({ category }),
         toggleWindow: options.toggleWindow,
+        toggleToolboxOverlay,
         wslLaunchDefault: async () => {
           if (!defaultWslDistro) return false;
           await launch(defaultWslDistro);

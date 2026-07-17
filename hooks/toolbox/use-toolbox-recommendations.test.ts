@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { useToolboxRecommendations } from './use-toolbox-recommendations';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 const makeTool = (
   id: string,

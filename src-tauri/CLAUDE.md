@@ -786,14 +786,18 @@ All commands are registered in `src/lib.rs` and organized by module.
 | `terminal_create_profile_from_template` | Create from template |
 | `terminal_read_config` | Read terminal configuration |
 
-### Toolbox Commands (`commands::toolbox`) — 4 commands
+### Toolbox Commands (`commands::toolbox`) — 6 commands
 
 | Command | Purpose |
 |---------|---------|
-| `toolbox_hash_file` | Hash a file |
-| `toolbox_read_file_for_tool` | Read file for tool processing |
+| `toolbox_hash_file` | Hash a file (md5/sha1/sha256/sha384/sha512) |
+| `toolbox_read_file_for_tool` | Read file for tool processing (size-capped) |
 | `toolbox_write_tool_output` | Write tool output |
-| `toolbox_resolve_path` | Resolve tool path |
+| `toolbox_resolve_path` | Resolve `~`/env vars in a path |
+| `toolbox_decode_certificate` | Decode X.509 certificate (PEM/base64/hex-DER) |
+| `toolbox_get_public_ip` | Fetch public IP (explicit user action) |
+
+Note: `toolbox_cancel_tool` (cancel a running plugin tool) lives in `commands::plugin`.
 
 ### Diagnostic Commands (`commands::diagnostic`) — 6 commands
 
@@ -1408,7 +1412,7 @@ src-tauri/
 │   │   ├── envvar.rs        # 20 envvar commands
 │   │   ├── plugin.rs        # 20 plugin commands
 │   │   ├── terminal.rs      # 23 terminal commands
-│   │   ├── toolbox.rs       # 4 toolbox commands
+│   │   ├── toolbox.rs       # 6 toolbox commands
 │   │   ├── diagnostic.rs    # 6 diagnostic commands
 │   │   ├── feedback.rs      # 6 feedback commands
 │   │   ├── secrets.rs       # 5 secrets commands

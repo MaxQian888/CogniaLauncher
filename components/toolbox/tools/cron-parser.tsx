@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ToolSection, ToolActionRow, ToolValidationMessage } from '@/components/toolbox/tool-layout';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { Calendar, Clock } from 'lucide-react';
 import type { ToolComponentProps } from '@/types/toolbox';
@@ -287,6 +288,9 @@ export default function CronParser({ className }: ToolComponentProps) {
       setGuardrailMessage(null);
     }
   }, [setPreferences, t]);
+
+  const getOutput = useCallback(() => description, [description]);
+  useToolIO({ onInject: setExpression, getOutput });
 
   const visibleNextRuns = error ? [] : nextRuns;
   const now = useMemo(() => new Date(), [visibleNextRuns]); // eslint-disable-line react-hooks/exhaustive-deps

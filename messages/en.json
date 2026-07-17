@@ -240,7 +240,8 @@
     },
     "badges": {
       "new": "New",
-      "beta": "Beta"
+      "beta": "Beta",
+      "desktopOnly": "Desktop"
     },
     "actions": {
       "copy": "Copy",
@@ -248,6 +249,7 @@
       "copyFailed": "Copy failed. Check clipboard permissions and try again.",
       "paste": "Paste",
       "pasteFailed": "Paste failed. Check clipboard permissions and try again.",
+      "download": "Download",
       "clear": "Clear",
       "favorite": "Add to favorites",
       "unfavorite": "Remove from favorites",
@@ -1186,6 +1188,156 @@
         "placeholder": "Type text to spell out...",
         "result": "Phonetic Spelling"
       },
+      "gzipConverter": {
+        "name": "GZip Compressor",
+        "desc": "Compress text to Base64-encoded gzip and back",
+        "input": "Input",
+        "output": "Output",
+        "modeCompress": "Compress",
+        "modeDecompress": "Decompress",
+        "invalidBase64": "Input is not valid Base64-encoded gzip data",
+        "unsupported": "CompressionStream is not available in this runtime"
+      },
+      "jsonpathTester": {
+        "name": "JSONPath Tester",
+        "desc": "Run JSONPath queries against a JSON document",
+        "expression": "JSONPath Expression",
+        "expressionPlaceholder": "$.store.book[*].title",
+        "document": "JSON Document",
+        "matches": "Matches",
+        "matchCount": "{count} match(es)",
+        "noMatches": "No matches for this expression",
+        "invalidExpression": "Invalid JSONPath expression",
+        "invalidJson": "Invalid JSON document"
+      },
+      "xpathTester": {
+        "name": "XPath Tester",
+        "desc": "Evaluate XPath expressions against an XML document",
+        "expression": "XPath Expression",
+        "expressionPlaceholder": "//book[@lang=\"en\"]/title",
+        "document": "XML Document",
+        "matches": "Matches",
+        "matchCount": "{count} match(es)",
+        "noMatches": "No nodes match this expression",
+        "invalidExpression": "Invalid XPath expression",
+        "invalidXml": "Invalid XML document"
+      },
+      "jsonDiff": {
+        "name": "JSON Diff",
+        "desc": "Compare two JSON documents structurally by path",
+        "left": "Original JSON",
+        "right": "Changed JSON",
+        "differences": "Differences",
+        "noDifferences": "The documents are structurally identical",
+        "invalidLeft": "Original document is not valid JSON",
+        "invalidRight": "Changed document is not valid JSON",
+        "changeCreate": "Added",
+        "changeRemove": "Removed",
+        "changeChange": "Changed",
+        "pathLabel": "Path"
+      },
+      "jwtSigner": {
+        "name": "JWT Signer",
+        "desc": "Sign JWT tokens with HMAC, RSA, or ECDSA keys",
+        "payload": "Payload (JSON)",
+        "algorithm": "Algorithm",
+        "secret": "Secret",
+        "secretPlaceholder": "HMAC shared secret...",
+        "privateKey": "Private Key (PKCS#8 PEM)",
+        "privateKeyPlaceholder": "-----BEGIN PRIVATE KEY-----",
+        "token": "Signed Token",
+        "sign": "Sign",
+        "invalidPayload": "Payload is not valid JSON",
+        "secretRequired": "A secret is required for HMAC algorithms",
+        "keyRequired": "A PKCS#8 private key is required for this algorithm",
+        "signError": "Signing failed: {error}"
+      },
+      "colorContrastChecker": {
+        "name": "Contrast Checker",
+        "desc": "Check WCAG contrast ratios between two colors",
+        "foreground": "Foreground",
+        "background": "Background",
+        "ratio": "Contrast Ratio",
+        "normalText": "Normal text",
+        "largeText": "Large text",
+        "pass": "Pass",
+        "fail": "Fail",
+        "swap": "Swap colors",
+        "preview": "Preview",
+        "previewText": "The quick brown fox",
+        "invalidColor": "Enter colors as hex values like #1a2b3c"
+      },
+      "curlConverter": {
+        "name": "cURL Converter",
+        "desc": "Convert cURL commands into code for fetch, axios, Python, or PowerShell",
+        "input": "cURL Command",
+        "inputPlaceholder": "curl -X POST https://api.example.com ...",
+        "target": "Target",
+        "output": "Generated Code",
+        "invalidCommand": "Could not parse this cURL command",
+        "targetFetch": "JavaScript (fetch)",
+        "targetAxios": "JavaScript (axios)",
+        "targetPython": "Python (requests)",
+        "targetPowershell": "PowerShell"
+      },
+      "jsonSchemaToZod": {
+        "name": "JSON Schema to Zod",
+        "desc": "Convert JSON Schema definitions into Zod validators",
+        "schema": "JSON Schema",
+        "output": "Zod Schema",
+        "invalidSchema": "Input is not a valid JSON Schema document",
+        "convertError": "Conversion failed: {error}"
+      },
+      "dockerRunToCompose": {
+        "name": "Docker Run to Compose",
+        "desc": "Convert docker run commands into docker-compose services",
+        "input": "docker run Command",
+        "inputPlaceholder": "docker run -d --name web -p 8080:80 ...",
+        "output": "docker-compose.yml",
+        "invalidCommand": "Could not parse this docker run command",
+        "ignoredFlags": "Ignored unsupported flags: {flags}"
+      },
+      "imageCompressor": {
+        "name": "Image Compressor",
+        "desc": "Re-encode images as JPEG or WebP with adjustable quality",
+        "pickImage": "Choose image",
+        "dropHint": "Drop an image here or choose a file",
+        "quality": "Quality",
+        "format": "Format",
+        "originalSize": "Original",
+        "compressedSize": "Compressed",
+        "savings": "{percent}% smaller",
+        "larger": "Result is larger than the original",
+        "download": "Download",
+        "compressError": "Could not compress this image",
+        "unsupported": "Canvas image encoding is not available in this runtime"
+      },
+      "qrScanner": {
+        "name": "QR Scanner",
+        "desc": "Decode QR codes from an image file or pasted image",
+        "pickImage": "Choose image",
+        "pasteImage": "Paste image",
+        "dropHint": "Drop a QR code image here, choose a file, or paste from the clipboard",
+        "result": "Decoded Content",
+        "noQrFound": "No QR code found in this image",
+        "decodeError": "Could not read this image"
+      },
+      "passwordStrengthAnalyzer": {
+        "name": "Password Strength",
+        "desc": "Analyze password strength with crack-time estimates",
+        "input": "Password",
+        "inputPlaceholder": "Type or paste a password to analyze...",
+        "localOnly": "Analysis runs entirely on this device — nothing is stored or sent anywhere.",
+        "score0": "Very weak",
+        "score1": "Weak",
+        "score2": "Fair",
+        "score3": "Strong",
+        "score4": "Very strong",
+        "crackTime": "Estimated crack time (offline, fast attack): {time}",
+        "guesses": "Guess count: {count}",
+        "warning": "Warning",
+        "suggestions": "Suggestions"
+      },
       "loremGenerator": {
         "name": "Lorem Ipsum Generator",
         "desc": "Generate placeholder text in paragraphs, sentences, or words",
@@ -1495,6 +1647,14 @@
       "grantedCapabilities": "Granted capabilities",
       "capabilitiesEmpty": "None",
       "capabilityPolicyMismatch": "Strict policy mismatch for granted capabilities",
+      "sdkCapabilityCoverage": "SDK capability coverage",
+      "workflowIntents": "Intents: {intents}",
+      "preferredWorkflow": "Preferred workflow: {workflow} ({mode})",
+      "preferredWorkflowUnavailable": "Preferred workflow: unavailable",
+      "recoveryManagePlugin": "Manage Plugin",
+      "recoveryGrantPermissions": "Grant Permissions",
+      "recoveryUseDesktop": "Use Desktop",
+      "recoveryOpenGuidance": "Open Guidance",
       "deprecationWarningsTitle": "Deprecation warnings",
       "deprecationWarningsCount": "{count} deprecation warning(s)",
       "compatibilityIncompatible": "Plugin contract is incompatible with the current host.",
@@ -1508,6 +1668,19 @@
     },
     "assistance": {
       "browseMarketplace": "Browse Marketplace"
+    },
+    "overlay": {
+      "title": "Toolbox Overlay",
+      "hide": "Hide overlay"
+    },
+    "clipboard": {
+      "hintTitle": "Clipboard detection available",
+      "hintDesc": "Let the toolbox suggest matching tools for copied content whenever the window regains focus. The clipboard is only read while this page is open — and only after you enable it here.",
+      "enable": "Enable",
+      "notNow": "Not now",
+      "suggestionTitle": "Detected {type} in your clipboard",
+      "dismiss": "Dismiss",
+      "disable": "Turn off detection"
     },
     "shell": {
       "loadExample": "Load example",
@@ -1543,8 +1716,39 @@
       "details": "Details",
       "install": "Install",
       "update": "Update",
+      "working": "Working...",
       "unavailable": "Unavailable",
       "managePlugin": "Manage plugin",
+      "category": {
+        "developer": "Developer",
+        "mobile": "Mobile"
+      },
+      "progress": {
+        "summary": "Action: {kind} · Phase: {phase}",
+        "task": "Task: {id}",
+        "source": "Source: {label}",
+        "target": "Target: {toolId}",
+        "kind": {
+          "marketplace-install": "Install",
+          "marketplace-update": "Update"
+        },
+        "phase": {
+          "preparing": "Preparing",
+          "downloading": "Downloading",
+          "verifying": "Verifying",
+          "installing": "Installing",
+          "completed": "Completed",
+          "failed": "Failed"
+        }
+      },
+      "reason": {
+        "desktopRequired": "Desktop runtime is required for plugin installation.",
+        "hostVersion": "Requires CogniaLauncher {version} or newer.",
+        "contractVersion": "Requires tool contract {version}.",
+        "provenanceMissing": "Installed plugin is missing marketplace acquisition provenance.",
+        "provenanceMismatch": "Installed plugin acquisition provenance no longer matches the current catalog listing.",
+        "compatibilityUnsatisfied": "Compatibility requirements are not satisfied."
+      },
       "openInstalledTool": "Open tool",
       "trustAndCompatibility": "Trust and compatibility",
       "trustAndCompatibilityDesc": "Review source, permissions, capabilities, and compatibility before installing.",
@@ -4429,6 +4633,8 @@
     "shortcutsCommandPaletteDesc": "Open the command palette from anywhere",
     "shortcutsQuickSearch": "Quick Search",
     "shortcutsQuickSearchDesc": "Open package search from anywhere",
+    "shortcutsToolboxOverlay": "Toolbox Overlay",
+    "shortcutsToolboxOverlayDesc": "Toggle the always-on-top compact toolbox window",
     "shortcutsRecording": "Press keys...",
     "shortcutsReset": "Reset to Default",
     "shortcutsDesktopOnly": "Global shortcuts are only available in the desktop app",
@@ -5297,6 +5503,7 @@
       "managePlugins": "Manage Plugins",
       "installPlugin": "Install Plugin",
       "createPlugin": "Create New Plugin",
+      "toggleToolboxOverlay": "Toggle Toolbox Overlay",
       "wslLaunchDefault": "Launch Default WSL",
       "wslShutdownAll": "Shutdown All WSL Distros",
       "wslOpenTerminal": "Open Default WSL Terminal"

@@ -9,6 +9,12 @@ jest.mock('@/components/providers/locale-provider', () => ({
 }));
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
+  useKeyedCopyFeedback: () => ({
+    copy: jest.fn(),
+    isCopied: () => false,
+    error: null,
+    clearError: jest.fn(),
+  }),
   useCopyToClipboard: () => ({
     copied: false,
     error: null,

@@ -1887,6 +1887,18 @@ fn test_get_set_shortcuts_quick_search() {
 }
 
 #[test]
+fn test_get_set_shortcuts_toolbox_overlay() {
+    let mut s = Settings::default();
+    assert_eq!(
+        s.get_value("shortcuts.toolbox_overlay"),
+        Some("CmdOrCtrl+Alt+T".into())
+    );
+    s.set_value("shortcuts.toolbox_overlay", "CmdOrCtrl+Alt+O")
+        .unwrap();
+    assert_eq!(s.shortcuts.toolbox_overlay, "CmdOrCtrl+Alt+O");
+}
+
+#[test]
 fn test_shortcuts_serialize_roundtrip() {
     let mut s = Settings::default();
     s.set_value("shortcuts.enabled", "false").unwrap();
@@ -1894,6 +1906,8 @@ fn test_shortcuts_serialize_roundtrip() {
     s.set_value("shortcuts.command_palette", "CmdOrCtrl+Shift+P")
         .unwrap();
     s.set_value("shortcuts.quick_search", "CmdOrCtrl+Alt+S")
+        .unwrap();
+    s.set_value("shortcuts.toolbox_overlay", "CmdOrCtrl+Alt+O")
         .unwrap();
 
     let toml_str = toml::to_string(&s).unwrap();
@@ -1903,6 +1917,7 @@ fn test_shortcuts_serialize_roundtrip() {
     assert_eq!(parsed.shortcuts.toggle_window, "Alt+Space");
     assert_eq!(parsed.shortcuts.command_palette, "CmdOrCtrl+Shift+P");
     assert_eq!(parsed.shortcuts.quick_search, "CmdOrCtrl+Alt+S");
+    assert_eq!(parsed.shortcuts.toolbox_overlay, "CmdOrCtrl+Alt+O");
 }
 
 #[test]

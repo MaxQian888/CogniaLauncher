@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useLocale } from '@/components/providers/locale-provider';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { SearchX, Star, History } from 'lucide-react';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 interface ToolEmptyStateProps {
   type: 'no-results' | 'no-favorites' | 'no-recent';

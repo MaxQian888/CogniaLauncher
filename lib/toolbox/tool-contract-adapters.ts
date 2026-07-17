@@ -5,6 +5,7 @@ import {
   type ToolCompatibility,
   type ToolContractMetadata,
 } from '@/types/tool-contract';
+import { isToolDataType } from '@/lib/toolbox/smart-detect';
 
 const BUILTIN_COMPATIBILITY: ToolCompatibility = {
   compatible: true,
@@ -33,10 +34,13 @@ export function buildPluginToolContractMetadata(tool: PluginToolInfo): ToolContr
     contractVersion: tool.contractVersion ?? DEFAULT_TOOL_CONTRACT_VERSION,
     origin: tool.origin ?? 'plugin',
     capabilityDeclarations: [...(tool.capabilityDeclarations ?? [])],
-    // Plugins do not declare data types yet (manifest support is a later stage);
-    // default to empty so detect/forward consumers treat built-in and plugin uniformly.
-    acceptedDataTypes: [],
-    producesDataType: undefined,
+    // Manifest-declared data types, narrowed to the supported set (the Rust
+    // manifest validator rejects unknown values; this guards older hosts/data).
+    acceptedDataTypes: (tool.acceptedDataTypes ?? []).filter(isToolDataType),
+    producesDataType:
+      tool.producesDataType && isToolDataType(tool.producesDataType)
+        ? tool.producesDataType
+        : undefined,
   };
 }
 

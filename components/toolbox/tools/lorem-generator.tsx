@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import {
   ToolValidationMessage,
@@ -105,8 +106,7 @@ const DEFAULT_PREFERENCES = {
 export default function LoremGenerator({ className }: ToolComponentProps) {
   const { t } = useLocale();
   const { preferences, setPreferences } = useToolPreferences('lorem-generator', DEFAULT_PREFERENCES);
-  const { copied, copy, error: plainClipboardError } = useCopyToClipboard();
-  const { copied: copiedHtml, copy: copyHtml, error: htmlClipboardError } = useCopyToClipboard();
+  const { copy, isCopied, error: clipboardError } = useKeyedCopyFeedback();
 
   const mode = preferences.mode as 'paragraphs' | 'sentences' | 'words';
   const count = Math.min(Math.max(1, Number(preferences.count) || 1), TOOLBOX_LIMITS.generatorCount);
@@ -130,8 +130,12 @@ export default function LoremGenerator({ className }: ToolComponentProps) {
   const wordCount = plainText.split(/\s+/).filter(Boolean).length;
   const charCount = plainText.length;
 
-  const handleCopyPlain = useCallback(() => copy(plainText), [copy, plainText]);
-  const handleCopyHtml = useCallback(() => copyHtml(htmlText), [copyHtml, htmlText]);
+  const handleCopyPlain = useCallback(() => copy(plainText, 'plain'), [copy, plainText]);
+  const handleCopyHtml = useCallback(() => copy(htmlText, 'html'), [copy, htmlText]);
+
+  // Output-only tool: the plain generated text is the primary output for "send to...".
+  const getOutput = useCallback(() => plainText, [plainText]);
+  useToolIO({ getOutput });
 
   return (
     <div className={className}>
@@ -190,13 +194,13 @@ export default function LoremGenerator({ className }: ToolComponentProps) {
                 {t('toolbox.tools.loremGenerator.regenerate')}
               </Button>
               <Button onClick={handleCopyPlain} variant="outline" size="sm" className="gap-1.5">
-                {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
+                {isCopied('plain') ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+                {isCopied('plain') ? t('toolbox.actions.copied') : t('toolbox.actions.copy')}
               </Button>
               {mode === 'paragraphs' && (
                 <Button onClick={handleCopyHtml} variant="outline" size="sm" className="gap-1.5">
-                  {copiedHtml ? <Check className="h-3.5 w-3.5 text-green-500" /> : <AlignLeft className="h-3.5 w-3.5" />}
-                  {copiedHtml
+                  {isCopied('html') ? <Check className="h-3.5 w-3.5 text-green-500" /> : <AlignLeft className="h-3.5 w-3.5" />}
+                  {isCopied('html')
                     ? t('toolbox.actions.copied')
                     : t('toolbox.tools.loremGenerator.copyHtml')}
                 </Button>
@@ -220,7 +224,7 @@ export default function LoremGenerator({ className }: ToolComponentProps) {
               {charCount} {t('toolbox.tools.loremGenerator.chars')}
             </Badge>
           </div>
-          {(plainClipboardError || htmlClipboardError) && (
+          {clipboardError && (
             <ToolValidationMessage message={t('toolbox.actions.copyFailed')} className="mt-3" />
           )}
         </ToolSection>

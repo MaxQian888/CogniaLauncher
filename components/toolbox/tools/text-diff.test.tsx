@@ -1,11 +1,22 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import TextDiff from './text-diff';
+import { ToolShell } from '@/components/toolbox/tool-shell';
+import { useToolboxStore } from '@/lib/stores/toolbox';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
@@ -41,5 +52,26 @@ describe('TextDiff', () => {
     });
 
     expect(screen.getByText('toolbox.tools.shared.inputTooLarge')).toBeInTheDocument();
+  });
+
+  it('injects forwarded input into the original pane via ToolShell', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:text-diff',
+        payload: 'forwarded original',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:text-diff' }}>
+        <TextDiff />
+      </ToolShell>,
+    );
+
+    expect(
+      screen.getByPlaceholderText('toolbox.tools.textDiff.originalPlaceholder'),
+    ).toHaveValue('forwarded original');
   });
 });

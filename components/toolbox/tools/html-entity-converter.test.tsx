@@ -1,11 +1,22 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import HtmlEntityConverter from './html-entity-converter';
+import { ToolShell } from '@/components/toolbox/tool-shell';
+import { useToolboxStore } from '@/lib/stores/toolbox';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 jest.mock('@/hooks/shared/use-clipboard', () => ({
@@ -19,6 +30,10 @@ jest.mock('@/hooks/shared/use-clipboard', () => ({
 }));
 
 describe('HtmlEntityConverter', () => {
+  beforeEach(() => {
+    useToolboxStore.setState({ pendingToolInput: null, toolPreferences: {} });
+  });
+
   it('encodes HTML entities from text input', () => {
     render(<HtmlEntityConverter />);
 
@@ -37,5 +52,25 @@ describe('HtmlEntityConverter', () => {
     });
 
     expect(screen.getByText('toolbox.tools.shared.inputTooLarge')).toBeInTheDocument();
+  });
+
+  it('injects forwarded input through the tool shell and converts it live', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:html-entity-converter',
+        payload: '<b>',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:html-entity-converter' }}>
+        <HtmlEntityConverter />
+      </ToolShell>,
+    );
+
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('<b>');
+    expect(screen.getByDisplayValue('&lt;b&gt;')).toBeInTheDocument();
   });
 });

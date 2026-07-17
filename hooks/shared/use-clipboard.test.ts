@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { useCopyToClipboard } from '@/hooks/shared/use-clipboard';
+import { useCopyToClipboard, useKeyedCopyFeedback } from '@/hooks/shared/use-clipboard';
 
 jest.mock('@/lib/clipboard', () => ({
   writeClipboard: jest.fn().mockResolvedValue(undefined),
@@ -198,5 +198,66 @@ describe('useCopyToClipboard', () => {
 
     expect(text).toBeNull();
     expect(result.current.error).toBe('paste failed');
+  });
+});
+
+describe('useKeyedCopyFeedback', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('tracks which key was last copied', async () => {
+    const { result } = renderHook(() => useKeyedCopyFeedback());
+
+    await act(async () => {
+      await result.current.copy('value-a', 'a');
+    });
+
+    expect(result.current.isCopied('a')).toBe(true);
+    expect(result.current.isCopied('b')).toBe(false);
+    expect(clipboard.writeClipboard).toHaveBeenCalledWith('value-a');
+  });
+
+  it('moves feedback to the most recently copied key', async () => {
+    const { result } = renderHook(() => useKeyedCopyFeedback());
+
+    await act(async () => {
+      await result.current.copy('value-a', 'a');
+      await result.current.copy('value-b', 'b');
+    });
+
+    expect(result.current.isCopied('a')).toBe(false);
+    expect(result.current.isCopied('b')).toBe(true);
+  });
+
+  it('clears the copied key after the timeout', async () => {
+    const { result } = renderHook(() => useKeyedCopyFeedback(1000));
+
+    await act(async () => {
+      await result.current.copy('value-a', 'a');
+    });
+    act(() => {
+      jest.advanceTimersByTime(1100);
+    });
+
+    expect(result.current.copiedKey).toBeNull();
+  });
+
+  it('surfaces write failures without marking the key copied', async () => {
+    clipboard.writeClipboard.mockRejectedValueOnce(new Error('copy failed'));
+
+    const { result } = renderHook(() => useKeyedCopyFeedback());
+
+    await act(async () => {
+      await result.current.copy('value-a', 'a');
+    });
+
+    expect(result.current.isCopied('a')).toBe(false);
+    expect(result.current.error).toBe('copy failed');
   });
 });

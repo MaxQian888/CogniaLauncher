@@ -115,7 +115,7 @@ describe("ShortcutSettings", () => {
 
     // The display format depends on OS, but the inputs should contain formatted text
     const inputs = screen.getAllByRole("textbox");
-    expect(inputs.length).toBe(3);
+    expect(inputs.length).toBe(4);
   });
 
   it("enters recording mode on shortcut input click", () => {

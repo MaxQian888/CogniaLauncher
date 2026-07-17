@@ -8,6 +8,7 @@ interface UseGlobalShortcutsOptions {
   onToggleWindow: () => Promise<void>;
   onCommandPalette: () => void;
   onQuickSearch: () => void;
+  onToolboxOverlay: () => void;
 }
 
 /**
@@ -19,17 +20,19 @@ export function useGlobalShortcuts({
   onToggleWindow,
   onCommandPalette,
   onQuickSearch,
+  onToolboxOverlay,
 }: UseGlobalShortcutsOptions) {
   const { config } = useSettings();
   const shortcutsEnabled = config['shortcuts.enabled'];
   const toggleWindowKey = config['shortcuts.toggle_window'] || '';
   const commandPaletteKey = config['shortcuts.command_palette'] || '';
   const quickSearchKey = config['shortcuts.quick_search'] || '';
+  const toolboxOverlayKey = config['shortcuts.toolbox_overlay'] || '';
   const registeredRef = useRef<string[]>([]);
-  const callbacksRef = useRef({ onToggleWindow, onCommandPalette, onQuickSearch });
+  const callbacksRef = useRef({ onToggleWindow, onCommandPalette, onQuickSearch, onToolboxOverlay });
 
   // Keep callbacks ref fresh
-  callbacksRef.current = { onToggleWindow, onCommandPalette, onQuickSearch };
+  callbacksRef.current = { onToggleWindow, onCommandPalette, onQuickSearch, onToolboxOverlay };
 
   const unregisterAll = useCallback(async () => {
     if (registeredRef.current.length === 0) return;
@@ -58,7 +61,7 @@ export function useGlobalShortcuts({
     }
 
     // Nothing to register if all empty
-    if (!toggleWindowKey && !commandPaletteKey && !quickSearchKey) return;
+    if (!toggleWindowKey && !commandPaletteKey && !quickSearchKey && !toolboxOverlayKey) return;
 
     let active = true;
 
@@ -86,6 +89,11 @@ export function useGlobalShortcuts({
         if (quickSearchKey) {
           shortcutMap[quickSearchKey] = () => {
             callbacksRef.current.onQuickSearch();
+          };
+        }
+        if (toolboxOverlayKey) {
+          shortcutMap[toolboxOverlayKey] = () => {
+            callbacksRef.current.onToolboxOverlay();
           };
         }
 
@@ -127,5 +135,5 @@ export function useGlobalShortcuts({
       active = false;
       unregisterAll();
     };
-  }, [shortcutsEnabled, toggleWindowKey, commandPaletteKey, quickSearchKey, unregisterAll]);
+  }, [shortcutsEnabled, toggleWindowKey, commandPaletteKey, quickSearchKey, toolboxOverlayKey, unregisterAll]);
 }

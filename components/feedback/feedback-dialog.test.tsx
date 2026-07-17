@@ -205,7 +205,9 @@ describe("FeedbackDialog", () => {
   it("renders category options as a single-select group", () => {
     mockDialogOpen = true;
     render(<FeedbackDialog />);
-    expect(screen.getByRole("group", { name: "Category" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("radiogroup", { name: "Category" }),
+    ).toBeInTheDocument();
   });
 
   it("renders title and description inputs", () => {

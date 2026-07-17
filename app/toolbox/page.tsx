@@ -21,6 +21,7 @@ import { ToolboxKpiStrip } from '@/components/toolbox/toolbox-kpi-strip';
 import { ToolboxChipFilter } from '@/components/toolbox/toolbox-chip-filter';
 import { ToolboxSidePanel } from '@/components/toolbox/toolbox-side-panel';
 import { ToolboxBatchToolbar } from '@/components/toolbox/toolbox-batch-toolbar';
+import { ToolboxClipboardBanner } from '@/components/toolbox/toolbox-clipboard-banner';
 import { ToolboxImportExportDialog } from '@/components/toolbox/toolbox-import-export-dialog';
 import { KeyboardHelpDialog } from '@/components/ui/keyboard-help-dialog';
 import {
@@ -46,6 +47,7 @@ import {
   List,
   MoreHorizontal,
   PanelRight,
+  PictureInPicture2,
   Plug,
   ShieldAlert,
   Store,
@@ -54,6 +56,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { getToolboxDetailPath } from '@/lib/toolbox-route';
+import { toggleToolboxOverlay } from '@/lib/toolbox/compact-overlay';
 import type { ToolCategoryFilter } from '@/types/toolbox';
 
 const VALID_CATEGORY_PARAMS = new Set<string>([
@@ -91,6 +94,7 @@ export default function ToolboxPage() {
     searchQuery,
     activeToolId,
     toggleFavorite,
+    reorderFavorites,
     clearRecentTools,
     clearFavorites,
     setViewMode,
@@ -272,6 +276,14 @@ export default function ToolboxPage() {
         ? 'no-recent'
         : 'no-results';
 
+  // Drag reorder only applies to the plain favorites view — a search/chip
+  // narrowed or multi-select grid must not silently rewrite the saved order.
+  const canReorderFavorites =
+    selectedCategory === 'favorites'
+    && chipFilter === 'all'
+    && searchQuery.trim().length === 0
+    && !isSelecting;
+
   const emptyRecommendations = useMemo(() => {
     if (emptyType === 'no-favorites') return mostUsed();
     if (emptyType === 'no-recent') return newest();
@@ -343,6 +355,15 @@ export default function ToolboxPage() {
                       <Upload className="h-3.5 w-3.5" />
                       {t('toolbox.importExport.import')}
                     </DropdownMenuItem>
+                    {isDesktop && (
+                      <DropdownMenuItem
+                        data-testid="toolbox-menu-overlay"
+                        onSelect={() => void toggleToolboxOverlay()}
+                      >
+                        <PictureInPicture2 className="h-3.5 w-3.5" />
+                        {t('toolbox.overlay.title')}
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </ToolbarCluster>
@@ -496,6 +517,8 @@ export default function ToolboxPage() {
           />
         </div>
 
+        <ToolboxClipboardBanner allTools={allTools} />
+
         {excludedTools.length > 0 && selectedCategory === 'all' && searchQuery.trim().length === 0 && (
           <Alert className="shrink-0 border-amber-400 bg-amber-100/60 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
             <ShieldAlert className="h-4 w-4" />
@@ -570,6 +593,7 @@ export default function ToolboxPage() {
                 isSelecting={isSelecting}
                 selectedToolIds={selectedToolIds}
                 onToggleSelected={toggleSelected}
+                onReorder={canReorderFavorites ? reorderFavorites : undefined}
               />
             ) : (
               <ToolEmptyState

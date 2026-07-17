@@ -432,6 +432,10 @@ export interface PluginToolInfo {
   exclusionReason?: string | null;
   deprecationWarnings?: PluginDeprecationNotice[];
   sdkCapabilityCoverage?: PluginSdkCapabilityCoverage[];
+  /** Manifest-declared input content types (smart-detect + send-to targeting). */
+  acceptedDataTypes?: string[];
+  /** Manifest-declared primary output content type. */
+  producesDataType?: string | null;
 }
 
 export interface PluginToolPreview {

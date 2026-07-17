@@ -133,7 +133,7 @@ export function MarketplaceDetailPageClient({ listingId }: { listingId: string }
             </div>
             {listing.blockedReason && (
               <p className="rounded-md border border-amber-300/50 bg-amber-50/60 px-3 py-2 text-xs text-amber-800 dark:border-amber-700/40 dark:bg-amber-950/20 dark:text-amber-200">
-                {listing.blockedReason}
+                {t(listing.blockedReason.key, listing.blockedReason.params)}
               </p>
             )}
             <div className="grid gap-3 md:grid-cols-2">

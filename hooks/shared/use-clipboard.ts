@@ -79,6 +79,39 @@ export function useCopyToClipboard(timeout = 1500) {
   return { copied, error, copy, paste, copyImage, pasteImage, clear, clearError };
 }
 
+/**
+ * Copy-to-clipboard feedback for components with SEVERAL copy targets:
+ * tracks which target (by caller-chosen key) was last copied so each
+ * button can show its own transient "copied" state from one hook
+ * instance, instead of one `useCopyToClipboard` + timeout per target.
+ */
+export function useKeyedCopyFeedback(timeout = 1500) {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const copy = useCallback(
+    async (text: string, key = 'default') => {
+      try {
+        await writeClipboard(text);
+        setError(null);
+        setCopiedKey(key);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setCopiedKey(null), timeout);
+      } catch (err) {
+        setError(getClipboardErrorMessage(err));
+      }
+    },
+    [timeout],
+  );
+
+  const isCopied = useCallback((key = 'default') => copiedKey === key, [copiedKey]);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  return { copy, copiedKey, isCopied, error, clearError };
+}
+
 function getClipboardErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return 'Clipboard operation failed';

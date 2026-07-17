@@ -17,6 +17,8 @@ category = "developer"
 keywords = ["port", "network", "listen", "process", "debug", "localhost"]
 icon = "Network"
 entry = "port_inspect"
+accepted_data_types = ["number", "json"]
+produces_data_type = "json"
 
 [permissions]
 process_exec = true

@@ -275,6 +275,8 @@ pub struct ShortcutSettings {
     pub command_palette: String,
     /// Quick search
     pub quick_search: String,
+    /// Toggle the always-on-top toolbox compact overlay window
+    pub toolbox_overlay: String,
 }
 
 impl Default for ShortcutSettings {
@@ -284,6 +286,7 @@ impl Default for ShortcutSettings {
             toggle_window: "CmdOrCtrl+Shift+Space".into(),
             command_palette: "CmdOrCtrl+Shift+K".into(),
             quick_search: "CmdOrCtrl+Shift+F".into(),
+            toolbox_overlay: "CmdOrCtrl+Alt+T".into(),
         }
     }
 }

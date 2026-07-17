@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ToolboxSidePanel } from './toolbox-side-panel';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 const makeTool = (id: string, name: string): UnifiedTool => ({
   id,

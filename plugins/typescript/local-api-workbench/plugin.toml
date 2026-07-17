@@ -17,6 +17,8 @@ category = "developer"
 keywords = ["api", "http", "localhost", "headers", "timeout", "debug", "json"]
 icon = "Globe"
 entry = "local_api_workbench"
+accepted_data_types = ["url", "json"]
+produces_data_type = "json"
 
 [permissions]
 http = ["localhost", "127.0.0.1", "::1", "*.local", "*.localhost", "host.docker.internal", "gateway.docker.internal", "kubernetes.docker.internal"]

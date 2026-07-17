@@ -15,6 +15,7 @@ const mockPackageStoreState = {
   clearPackageSelection: mockClearPackageSelection,
   togglePackageSelection: jest.fn(),
   selectAllPackages: jest.fn(),
+  packageDownloadProgress: {} as Record<string, unknown>,
 };
 
 jest.mock("sonner", () => ({

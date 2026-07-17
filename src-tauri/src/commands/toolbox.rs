@@ -147,6 +147,7 @@ fn normalize_checksum_algorithm(algorithm: &str) -> Result<&'static str, String>
         "md5" => Ok("md5"),
         "sha1" | "sha-1" => Ok("sha1"),
         "sha256" | "sha-256" => Ok("sha256"),
+        "sha384" | "sha-384" => Ok("sha384"),
         "sha512" | "sha-512" => Ok("sha512"),
         other => Err(format!("Unsupported hash algorithm: {other}")),
     }
@@ -457,6 +458,39 @@ mod tests {
             hash,
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
+    }
+
+    #[tokio::test]
+    async fn toolbox_hash_file_supports_sha384() {
+        let dir = tempdir().expect("tempdir");
+        let file_path = dir.path().join("hash.txt");
+        fs::write_file_string(&file_path, "hello")
+            .await
+            .expect("write test file");
+
+        let hash = toolbox_hash_file(file_path.display().to_string(), "SHA-384".to_string())
+            .await
+            .expect("hash result");
+
+        assert_eq!(
+            hash,
+            "59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f"
+        );
+    }
+
+    #[tokio::test]
+    async fn toolbox_hash_file_rejects_unknown_algorithm() {
+        let dir = tempdir().expect("tempdir");
+        let file_path = dir.path().join("hash.txt");
+        fs::write_file_string(&file_path, "hello")
+            .await
+            .expect("write test file");
+
+        let error = toolbox_hash_file(file_path.display().to_string(), "crc32".to_string())
+            .await
+            .expect_err("unknown algorithm should fail");
+
+        assert!(error.contains("Unsupported hash algorithm"));
     }
 
     #[tokio::test]

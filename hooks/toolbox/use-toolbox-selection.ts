@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { useToolboxStore } from '@/lib/stores/toolbox';
+import { downloadTextFile } from '@/lib/toolbox/download';
 import { TOOLBOX_CONFIG_PAYLOAD_VERSION } from '@/lib/toolbox/import-export-schema';
 import type { ToolboxConfigPayload } from '@/lib/toolbox/import-export-schema';
 
@@ -27,8 +28,11 @@ export function useToolboxSelection() {
     bulkSetFavorites(useToolboxStore.getState().selectedToolIds, false);
   }, [bulkSetFavorites]);
 
-  /** Download the selected tool ids as a shareable favorites payload. */
-  const bulkExportSelection = useCallback((): string => {
+  /**
+   * Download the selected tool ids as a shareable favorites payload.
+   * Returns the written path/file name, or null when cancelled.
+   */
+  const bulkExportSelection = useCallback(async (): Promise<string | null> => {
     const ids = useToolboxStore.getState().selectedToolIds;
     const payload: ToolboxConfigPayload = {
       version: TOOLBOX_CONFIG_PAYLOAD_VERSION,
@@ -37,16 +41,7 @@ export function useToolboxSelection() {
     };
     const content = JSON.stringify(payload, null, 2);
     const fileName = `cognia-toolbox-selection-${new Date().toISOString().slice(0, 10)}.json`;
-    const blob = new Blob([content], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return fileName;
+    return downloadTextFile(content, fileName);
   }, []);
 
   return {

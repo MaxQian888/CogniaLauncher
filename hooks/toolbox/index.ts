@@ -4,3 +4,6 @@ export * from './use-tool-io';
 export * from './use-tool-history';
 export * from './use-toolbox-marketplace';
 export * from './use-toolbox';
+export * from './use-toolbox-import-export';
+export * from './use-toolbox-recommendations';
+export * from './use-toolbox-selection';

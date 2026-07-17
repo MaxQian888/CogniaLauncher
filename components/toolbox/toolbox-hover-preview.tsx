@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { getCategoryMeta } from '@/lib/constants/toolbox';
 import { formatRelativeUsedAt } from '@/lib/toolbox/relative-time';
 import { Maximize2, MousePointer2, Play, Plug, Star } from 'lucide-react';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 import type { ToolCategory } from '@/types/toolbox';
 
 export interface ToolboxHoverPreviewProps {

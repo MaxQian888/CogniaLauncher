@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { isTauri, toolboxWriteToolOutput } from '@/lib/tauri';
+import { downloadTextFile } from '@/lib/toolbox/download';
 import {
   applyToolboxPayload,
   buildToolboxPayload,
@@ -18,18 +18,6 @@ export type { ImportFileResult } from '@/types/toolbox-runtime';
 function defaultFileName(): string {
   const date = new Date().toISOString().slice(0, 10);
   return `cognia-toolbox-${date}.json`;
-}
-
-function downloadViaBlob(content: string, fileName: string): void {
-  const blob = new Blob([content], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 export function useToolboxImportExport() {
@@ -55,22 +43,7 @@ export function useToolboxImportExport() {
       const fileName = defaultFileName();
       setBusy(true);
       try {
-        if (isTauri()) {
-          try {
-            const { save } = await import('@tauri-apps/plugin-dialog');
-            const selected = await save({
-              defaultPath: fileName,
-              filters: [{ name: 'JSON', extensions: ['json'] }],
-            });
-            if (!selected) return null;
-            await toolboxWriteToolOutput(selected, content);
-            return selected;
-          } catch {
-            // Native dialog unavailable — fall through to browser download.
-          }
-        }
-        downloadViaBlob(content, fileName);
-        return fileName;
+        return await downloadTextFile(content, fileName);
       } finally {
         setBusy(false);
       }

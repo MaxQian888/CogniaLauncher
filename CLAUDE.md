@@ -1,11 +1,23 @@
 # CLAUDE.md - CogniaLauncher Project Context
 
-> Last Updated: 2026-04-22 | v1.9.0
+> Last Updated: 2026-07-17 | v1.10.0
 > This document provides AI context for the CogniaLauncher codebase.
 
 > **IMPORTANT**: Always start by reading [llmdoc/index.md](./llmdoc/index.md) for the complete documentation navigation index.
 
 ## Changelog
+
+### 2026-07-17 (v1.10.0)
+- **Toolbox Maturity Pass**: Catalog grows to 67 built-in tools (12 new: gzip, JSONPath/XPath testers, structural JSON diff, JWT signer, WCAG contrast checker, cURL converter, JSON Schema→Zod, docker run→compose, image compressor, QR scanner, password strength analyzer)
+- **ToolShell I/O Everywhere**: All text-I/O built-ins participate in Load-example / Send-to / history; `suggestedNext` chains pin forwarding targets; tool I/O history is now actually recorded (shell captures on unmount/send-to)
+- **Compact Overlay**: DevToys-style always-on-top mini window (`?compact=1` layout) with config-backed global hotkey (`shortcuts.toolbox_overlay`, default CmdOrCtrl+Alt+T), command palette and toolbox menu entries
+- **Clipboard Smart-Detection**: Opt-in (default OFF) focus-triggered clipboard classification with a dismissible suggestion banner
+- **Favorites Reordering**: Drag-and-drop ordering (dnd-kit) persisted as the favorites array order
+- **Plugin Tool Data Types**: Manifest `[[tools]]` accepts `accepted_data_types` / `produces_data_type` (validated against the ToolDataType set), admitting plugin tools into smart-detect/send-to
+- **Category Re-org**: DevToys-style — converters/formatters absorb the scattered format-to-format and formatting tools (ids/URLs unchanged)
+- **Desktop-only Tools on Web**: Listed with a desktop badge + recovery guidance instead of vanishing
+- **Fixes**: SHA-384 file hashing (backend rejected a default-on UI algorithm), checksum unknown-algorithm silent SHA-256 fallback now errors, marketplace/detail-page hardcoded English localized (structured `{key, params}` reasons)
+- **Shared primitives**: `lib/toolbox/download.ts`, `ToolCopyField`, `useKeyedCopyFeedback` replace duplicated download/copy implementations
 
 ### 2026-04-22 (v1.9.0)
 - **Dashboard Refactor**: Rebuilt dashboard as a configurable workspace with config-driven startup scans and interactive desktop readiness tracking
@@ -355,7 +367,7 @@ pnpm test:e2e:headed  # Run in headed mode
   - `settings/`: `use-appearance-config-sync`, `use-background-image`, `use-backup`, `use-path-validation`, `use-proxy-tools`, `use-settings`, `use-settings-search`, `use-settings-shortcuts`, `use-tray-autostart`, `use-tray-menu`, `use-unsaved-changes`
   - `shared/`: `use-clipboard`, `use-keyboard-shortcuts`, `use-mobile`, `use-network`
   - `terminal/`: `use-terminal`
-  - `toolbox/`: `use-tool-preferences`, `use-tool-progress`, `use-toolbox`, `use-toolbox-marketplace`
+  - `toolbox/`: `use-clipboard-detect`, `use-tool-history`, `use-tool-io`, `use-tool-preferences`, `use-tool-progress`, `use-toolbox`, `use-toolbox-import-export`, `use-toolbox-marketplace`, `use-toolbox-recommendations`, `use-toolbox-selection`
   - `wsl/`: `use-wsl`, `use-wsl-information`, `use-wsl-status`
 - `i18n/`, `messages/` - Internationalization (en.json + zh.json, 1700+ keys each)
 
@@ -457,7 +469,7 @@ import { useTerminalStore } from "@/lib/stores"
 | Environment Variables | `app/envvar/page.tsx` | Shell profiles and PATH editor |
 | Health Check | `app/health/page.tsx` | System health diagnostics workspace |
 | Terminal | `app/terminal/page.tsx` | Terminal profile management |
-| Toolbox | `app/toolbox/page.tsx` | Developer tools suite |
+| Toolbox | `app/toolbox/page.tsx` | Developer tools suite (67 built-in tools) |
 | Toolbox Detail | `app/toolbox/[toolId]/page.tsx` | Individual tool page |
 | Toolbox Market | `app/toolbox/market/page.tsx` | Toolbox marketplace |
 | Toolbox Plugins | `app/toolbox/plugins/page.tsx` | Plugin management |

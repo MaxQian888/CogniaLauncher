@@ -1,4 +1,5 @@
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
+import { TOOL_DATA_TYPES } from '@/types/toolbox';
 import type { DetectionResult, ToolDataType, ToolSuggestion } from '@/types/toolbox';
 
 // Domain types live in types/toolbox.ts per the project's "all domain types live
@@ -147,6 +148,11 @@ export function detect(input: string): DetectionResult[] {
  * Whether a tool's declared `acceptedDataTypes` covers a detected type, applying
  * acceptance widening (a base64 tool also accepts base64url).
  */
+/** Runtime guard for externally-provided (e.g. plugin manifest) data-type ids. */
+export function isToolDataType(value: string): value is ToolDataType {
+  return (TOOL_DATA_TYPES as readonly string[]).includes(value);
+}
+
 export function acceptsDataType(
   acceptedDataTypes: readonly ToolDataType[] | undefined,
   detected: ToolDataType,

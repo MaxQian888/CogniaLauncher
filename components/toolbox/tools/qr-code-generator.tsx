@@ -15,6 +15,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { downloadDataUrl } from '@/lib/toolbox/download';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import type { ToolComponentProps } from '@/types/toolbox';
 import { Download } from 'lucide-react';
@@ -35,7 +36,6 @@ export default function QrCodeGenerator({ className }: ToolComponentProps) {
   // so the flag is self-clearing (derived) without a synchronous setState in the effect.
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const anchorRef = useRef<HTMLAnchorElement>(null);
 
   const trimmed = input.trim();
   const tooLong = trimmed.length > MAX_QR_CHARS;
@@ -66,10 +66,8 @@ export default function QrCodeGenerator({ className }: ToolComponentProps) {
 
   const handleDownload = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!showOutput || !canvas || !anchorRef.current) return;
-    anchorRef.current.href = canvas.toDataURL('image/png');
-    anchorRef.current.download = 'qrcode.png';
-    anchorRef.current.click();
+    if (!showOutput || !canvas) return;
+    downloadDataUrl(canvas.toDataURL('image/png'), 'qrcode.png');
   }, [showOutput]);
 
   const error = tooLong
@@ -151,7 +149,6 @@ export default function QrCodeGenerator({ className }: ToolComponentProps) {
                 </Button>
               </ToolActionRow>
             )}
-            <a ref={anchorRef} className="hidden" aria-hidden="true" />
           </div>
         </ToolSection>
       </div>

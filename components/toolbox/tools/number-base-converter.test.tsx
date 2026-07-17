@@ -1,17 +1,27 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import NumberBaseConverter from './number-base-converter';
+import { ToolShell } from '@/components/toolbox/tool-shell';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { useToolboxStore } from '@/lib/stores/toolbox';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
     t: (key: string) => key,
+    locale: 'en',
   }),
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/hooks/toolbox/use-toolbox', () => ({
+  useToolbox: () => ({ allTools: [] }),
 }));
 
 describe('NumberBaseConverter', () => {
   beforeEach(() => {
-    useToolboxStore.setState({ toolPreferences: {} });
+    useToolboxStore.setState({ pendingToolInput: null, toolPreferences: {} });
   });
 
   it('renders localized base labels', () => {
@@ -74,5 +84,26 @@ describe('NumberBaseConverter', () => {
         name: 'toolbox.tools.numberBaseConverter.targetBase: toolbox.tools.numberBaseConverter.baseHexadecimal',
       }),
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('injects a forwarded value through the tool shell in the source base', () => {
+    useToolboxStore.setState({
+      pendingToolInput: {
+        targetToolId: 'builtin:number-base-converter',
+        payload: '255',
+        sourceToolId: null,
+        ts: 1,
+      },
+    });
+
+    render(
+      <ToolShell tool={{ id: 'builtin:number-base-converter' }}>
+        <NumberBaseConverter />
+      </ToolShell>,
+    );
+
+    // Default source base is decimal; 255 propagates to every base.
+    expect(screen.getByLabelText('toolbox.tools.numberBaseConverter.baseDecimal')).toHaveValue('255');
+    expect(screen.getByLabelText('toolbox.tools.numberBaseConverter.baseHexadecimal')).toHaveValue('FF');
   });
 });

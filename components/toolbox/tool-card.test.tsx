@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ToolCard } from './tool-card';
-import type { UnifiedTool } from '@/hooks/toolbox/use-toolbox';
+import type { UnifiedTool } from '@/types/toolbox-runtime';
 
 jest.mock('@/components/providers/locale-provider', () => ({
   useLocale: () => ({
@@ -74,6 +74,16 @@ describe('ToolCard', () => {
     render(<ToolCard {...defaultProps} />);
     expect(screen.getByText('JSON Formatter')).toBeInTheDocument();
     expect(screen.getByText('Format and validate JSON data')).toBeInTheDocument();
+  });
+
+  it('shows a desktop badge for desktop-only tools on web hosts', () => {
+    render(<ToolCard {...defaultProps} tool={{ ...mockTool, desktopOnly: true }} />);
+    expect(screen.getByTestId('tool-card-desktop-badge')).toBeInTheDocument();
+  });
+
+  it('does not show the desktop badge for regular tools', () => {
+    render(<ToolCard {...defaultProps} />);
+    expect(screen.queryByTestId('tool-card-desktop-badge')).not.toBeInTheDocument();
   });
 
   it('renders tool name and description in list mode', () => {

@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useToolPreferences } from '@/hooks/toolbox/use-tool-preferences';
+import { useToolIO } from '@/hooks/toolbox/use-tool-io';
 import { TOOLBOX_LIMITS } from '@/lib/constants/toolbox-limits';
 import { fillRandomValues } from '@/lib/toolbox/browser-api';
 import {
@@ -135,6 +136,12 @@ export default function PasswordGenerator({ className }: ToolComponentProps) {
   const [batchOutput, setBatchOutput] = useState('');
   const [showPassword, setShowPassword] = useState(true);
   const { copied, copy, error: clipboardError } = useCopyToClipboard();
+
+  // Output-only (sensitive) tool: expose the current primary secret — the last
+  // batch when generated, otherwise the single password — so "send to..." works.
+  // History capture stays suppressed by the shell via `sensitiveOutput`.
+  const getOutput = useCallback(() => batchOutput || password, [batchOutput, password]);
+  useToolIO({ getOutput });
 
   const length = Number(preferences.length) || 16;
   const count = Number(preferences.count) || 1;

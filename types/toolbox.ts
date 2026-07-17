@@ -45,25 +45,28 @@ export type ToolCategoryFilter = ToolCategory | 'all' | 'favorites' | 'recent' |
  * "send output to..." matcher (producesDataType -> acceptedDataTypes). Inspired
  * by DevToys' IDataTypeDetector + DataTypeName model.
  */
-export type ToolDataType =
-  | 'text'
-  | 'json'
-  | 'jwt'
-  | 'base64'
-  | 'base64url'
-  | 'hex'
-  | 'url'
-  | 'uuid'
-  | 'unix-timestamp'
-  | 'iso-datetime'
-  | 'yaml'
-  | 'xml'
-  | 'csv'
-  | 'toml'
-  | 'color'
-  | 'number'
-  | 'markdown'
-  | 'html';
+export const TOOL_DATA_TYPES = [
+  'text',
+  'json',
+  'jwt',
+  'base64',
+  'base64url',
+  'hex',
+  'url',
+  'uuid',
+  'unix-timestamp',
+  'iso-datetime',
+  'yaml',
+  'xml',
+  'csv',
+  'toml',
+  'color',
+  'number',
+  'markdown',
+  'html',
+] as const;
+
+export type ToolDataType = (typeof TOOL_DATA_TYPES)[number];
 
 // ============================================================================
 // Smart detection (DevToys IDataTypeDetector model)
