@@ -1389,6 +1389,20 @@ pub async fn env_use_global(
     // Invalidate environment caches after version switch
     invalidate_env_caches(config.inner()).await;
 
+    // Windows opt-in (vfox model): mirror the switch into the persistent user
+    // PATH so new terminals and GUI apps see it without a re-login. Failures
+    // downgrade to the result message — the switch itself already succeeded.
+    let mut message = message;
+    let sync_registry_path = config.read().await.env_management.sync_global_path_registry;
+    if success && sync_registry_path && cfg!(windows) {
+        if let Err(e) =
+            sync_global_path_registry(&manager, &logical_env_type, &version, provider_id.as_deref())
+                .await
+        {
+            message = Some(format!("Persistent PATH sync failed: {}", e));
+        }
+    }
+
     Ok(EnvVersionMutationResult {
         env_type: logical_env_type,
         operation: "set_global".to_string(),
@@ -1403,6 +1417,68 @@ pub async fn env_use_global(
         },
         message,
     })
+}
+
+/// Mirror a global version switch into the persistent user PATH: the switched
+/// version's bin dirs are prepended and SIBLING version dirs of the same tool
+/// root are dropped, so repeated switches never accumulate stale entries.
+/// Persisting goes through `platform::env` (Windows: registry +
+/// `WM_SETTINGCHANGE` broadcast).
+async fn sync_global_path_registry(
+    manager: &EnvironmentManager,
+    env_type: &str,
+    version: &str,
+    provider_id: Option<&str>,
+) -> Result<(), String> {
+    use crate::platform::env::{get_persistent_path, set_persistent_path, EnvVarScope};
+
+    let mods = manager
+        .get_env_modifications(env_type, version, provider_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if mods.path_prepend.is_empty() {
+        return Ok(());
+    }
+    let mut entries = get_persistent_path(EnvVarScope::User)
+        .await
+        .map_err(|e| e.to_string())?;
+    for new_dir in mods.path_prepend.iter().rev() {
+        let new_entry = new_dir.to_string_lossy().to_string();
+        entries.retain(|existing| {
+            let existing_path = std::path::Path::new(existing);
+            existing_path != new_dir.as_path()
+                && !is_sibling_version_dir(new_dir, existing_path)
+        });
+        entries.insert(0, new_entry);
+    }
+    set_persistent_path(&entries, EnvVarScope::User)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// `<root>/<verA>` vs `<root>/<verB>`, or `<root>/<verA>/bin` vs
+/// `<root>/<verB>/bin` — the previous switch's entry to replace.
+fn is_sibling_version_dir(new: &std::path::Path, existing: &std::path::Path) -> bool {
+    if new == existing {
+        return false;
+    }
+    let (Some(new_parent), Some(existing_parent)) = (new.parent(), existing.parent()) else {
+        return false;
+    };
+    if new_parent == existing_parent {
+        return true;
+    }
+    match (
+        new_parent.parent(),
+        existing_parent.parent(),
+        new.file_name(),
+        existing.file_name(),
+    ) {
+        (Some(new_root), Some(existing_root), Some(new_leaf), Some(existing_leaf)) => {
+            new_root == existing_root && new_leaf == existing_leaf
+        }
+        _ => false,
+    }
 }
 
 #[tauri::command]
@@ -1731,14 +1807,15 @@ fn merge_alias_tables(
 }
 
 /// Load the merged version-alias table for spec resolution: the global
-/// `cognia.global.toml` `[alias]` table overlaid by the nearest project
-/// `cognia.toml` `[alias]` table (project wins). Missing manifests contribute
+/// `cognia.global.toml` `[alias]` table overlaid by every project-chain layer
+/// (`cognia.toml` + `cognia.local.toml` up the ancestor tree; nearer layer
+/// wins per alias name, local over project). Missing manifests contribute
 /// nothing.
 pub(crate) async fn load_merged_aliases(
     project_path: Option<&str>,
     config: &crate::commands::config::SharedSettings,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
-    use crate::config::manifest::{Manifest, GLOBAL_MANIFEST_FILENAME};
+    use crate::config::manifest::{Manifest, ManifestChain, GLOBAL_MANIFEST_FILENAME};
     let mut merged = std::collections::HashMap::new();
 
     let state_dir = config.read().await.get_state_dir();
@@ -1750,10 +1827,9 @@ pub(crate) async fn load_merged_aliases(
     }
 
     if let Some(path) = project_path {
-        if let Some(manifest_path) = Manifest::find_manifest(std::path::Path::new(path)) {
-            if let Ok(project) = Manifest::load(&manifest_path).await {
-                merge_alias_tables(&mut merged, &project.get_effective_aliases());
-            }
+        let chain = ManifestChain::discover(std::path::Path::new(path)).await;
+        for layer in &chain.layers {
+            merge_alias_tables(&mut merged, &layer.manifest.get_effective_aliases());
         }
     }
     merged
@@ -2092,16 +2168,19 @@ pub async fn env_use_local_in(
     })
 }
 
-/// Set a session-scoped version pin. Session pins only affect processes
-/// launched through Cognia (launch/activate/exec/terminal), live in memory,
-/// and take precedence over project and global pins.
+/// Set a session-scoped version pin. Session pins affect processes launched
+/// through Cognia AND hooked-shell activation, persist in
+/// `state/session_pins.json` (shared across the GUI and CLI processes), and
+/// take precedence over project and global pins. `session` targets a
+/// specific terminal's session id; `None` (the GUI) mutates the shared
+/// global session.
 #[tauri::command]
 pub async fn env_use_session(
     env_type: String,
     version: String,
     provider_id: Option<String>,
+    session: Option<String>,
     registry: State<'_, SharedRegistry>,
-    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
 ) -> Result<EnvVersionMutationResult, String> {
     let manager = EnvironmentManager::new(registry.inner().clone());
     let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
@@ -2121,8 +2200,9 @@ pub async fn env_use_session(
         Err(_) => false,
     };
 
-    session.write().await.set(
-        None,
+    let mut store = crate::core::session_pin::SessionPinStore::load().await;
+    store.set(
+        session.as_deref(),
         crate::core::session_pin::SessionPin {
             env_type: logical_env_type.clone(),
             version: version.clone(),
@@ -2130,6 +2210,7 @@ pub async fn env_use_session(
             set_at: chrono::Utc::now().timestamp_millis(),
         },
     );
+    store.save().await.map_err(|e| e.to_string())?;
 
     let message = if installed_match {
         None
@@ -2159,18 +2240,23 @@ pub async fn env_use_session(
 #[tauri::command]
 pub async fn env_unset_session(
     env_type: String,
-    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
+    session: Option<String>,
 ) -> Result<bool, String> {
     let logical_env_type = EnvironmentManager::logical_env_type(&env_type);
-    Ok(session.write().await.remove(None, &logical_env_type))
+    let mut store = crate::core::session_pin::SessionPinStore::load().await;
+    let removed = store.remove(session.as_deref(), &logical_env_type);
+    store.save().await.map_err(|e| e.to_string())?;
+    Ok(removed)
 }
 
-/// List all active session pins.
+/// List the active session pins (of one terminal session, or the shared
+/// global session when `session` is absent).
 #[tauri::command]
 pub async fn env_list_session_pins(
-    session: State<'_, crate::core::session_pin::SharedSessionPinStore>,
+    session: Option<String>,
 ) -> Result<Vec<crate::core::session_pin::SessionPin>, String> {
-    Ok(session.read().await.list(None))
+    let store = crate::core::session_pin::SessionPinStore::load().await;
+    Ok(store.list(session.as_deref()))
 }
 
 /// Result of an ensure-installed check/install.

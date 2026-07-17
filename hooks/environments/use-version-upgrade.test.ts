@@ -1,18 +1,18 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useVersionUpgrade } from './use-version-upgrade';
-import type { OutdatedReport, PinDiff } from '@/lib/tauri';
+import type { EnvUpgradeResult, OutdatedReport, PinDiff } from '@/lib/tauri';
 
 jest.mock('@/lib/tauri', () => ({
   isTauri: jest.fn(() => true),
-  envPinWriteback: jest.fn(),
+  envUpgrade: jest.fn(),
   envPinPreview: jest.fn(),
 }));
 
 import * as tauri from '@/lib/tauri';
 
 const mockIsTauri = tauri.isTauri as jest.MockedFunction<typeof tauri.isTauri>;
-const mockEnvPinWriteback = tauri.envPinWriteback as jest.MockedFunction<
-  typeof tauri.envPinWriteback
+const mockEnvUpgrade = tauri.envUpgrade as jest.MockedFunction<
+  typeof tauri.envUpgrade
 >;
 const mockEnvPinPreview = tauri.envPinPreview as jest.MockedFunction<
   typeof tauri.envPinPreview
@@ -40,63 +40,90 @@ const DIFF: PinDiff = {
   source: '.nvmrc',
   field: null,
   oldValue: '20',
-  newValue: '20',
+  newValue: '20.12.2',
   oldContent: '20\n',
-  newContent: '20\n',
+  newContent: '20.12.2\n',
   created: false,
-  unchanged: true,
+  unchanged: false,
 };
 
+function upgradeResult(
+  overrides: Partial<EnvUpgradeResult> = {},
+): EnvUpgradeResult {
+  return {
+    envType: 'node',
+    providerId: 'fnm',
+    fromVersion: '20.11.1',
+    toVersion: '20.12.2',
+    installed: true,
+    pinDiff: DIFF,
+    globalSwitched: false,
+    migrate: null,
+    cleanup: null,
+    ...overrides,
+  };
+}
+
 describe('useVersionUpgrade', () => {
-  const installVersion = jest.fn();
   const setGlobalVersion = jest.fn();
   const onCompleted = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsTauri.mockReturnValue(true);
-    installVersion.mockResolvedValue(undefined);
     setGlobalVersion.mockResolvedValue(undefined);
-    mockEnvPinWriteback.mockResolvedValue(DIFF);
+    mockEnvUpgrade.mockResolvedValue(upgradeResult());
     mockEnvPinPreview.mockResolvedValue(DIFF);
   });
 
   function setup() {
     return renderHook(() =>
-      useVersionUpgrade({ installVersion, setGlobalVersion, onCompleted }),
+      useVersionUpgrade({ setGlobalVersion, onCompleted }),
     );
   }
 
-  it('upgrade mode installs the within-precision target, writes the pin, then prompts migration', async () => {
+  it('upgrade mode runs the backend orchestration (install + pin, dialogs stay interactive)', async () => {
     const { result } = setup();
     await act(async () => {
       await result.current.startUpgrade(report(), 'upgrade');
     });
 
-    expect(installVersion).toHaveBeenCalledWith('node', '20.12.2', 'fnm');
-    expect(mockEnvPinWriteback).toHaveBeenCalledWith(
+    expect(mockEnvUpgrade).toHaveBeenCalledWith(
+      'node',
+      'D:\\proj\\.nvmrc',
+      { kind: 'matching' },
       expect.objectContaining({
-        envType: 'node',
-        source: '.nvmrc',
-        projectDir: 'D:\\proj',
-        filePath: 'D:\\proj\\.nvmrc',
-        newVersion: '20.12.2',
+        providerId: 'fnm',
+        writeBack: true,
+        migratePackages: false,
+        cleanupOld: false,
       }),
     );
+    expect(result.current.lastDiff).toEqual(DIFF);
+    // The backend wrote a file pin — no store-level global switch needed.
     expect(setGlobalVersion).not.toHaveBeenCalled();
     expect(result.current.migrateOpen).toBe(true);
     expect(result.current.phase).toBe('migratePrompt');
   });
 
   it('bump mode targets the absolute latest', async () => {
+    mockEnvUpgrade.mockResolvedValue(upgradeResult({ toVersion: '22.2.0' }));
     const { result } = setup();
     await act(async () => {
       await result.current.startUpgrade(report(), 'bump');
     });
-    expect(installVersion).toHaveBeenCalledWith('node', '22.2.0', 'fnm');
+    expect(mockEnvUpgrade).toHaveBeenCalledWith(
+      'node',
+      'D:\\proj\\.nvmrc',
+      { kind: 'bump' },
+      expect.anything(),
+    );
   });
 
-  it('global pins switch the global version instead of writing files', async () => {
+  it('mirrors a backend global switch into the environments store', async () => {
+    mockEnvUpgrade.mockResolvedValue(
+      upgradeResult({ globalSwitched: true, pinDiff: null }),
+    );
     const { result } = setup();
     await act(async () => {
       await result.current.startUpgrade(
@@ -105,10 +132,9 @@ describe('useVersionUpgrade', () => {
       );
     });
     expect(setGlobalVersion).toHaveBeenCalledWith('node', '20.12.2', 'fnm');
-    expect(mockEnvPinWriteback).not.toHaveBeenCalled();
   });
 
-  it('skips the install when the target is already current', async () => {
+  it('finishes directly when no old version remains to migrate', async () => {
     const { result } = setup();
     await act(async () => {
       await result.current.startUpgrade(
@@ -116,8 +142,6 @@ describe('useVersionUpgrade', () => {
         'upgrade',
       );
     });
-    expect(installVersion).not.toHaveBeenCalled();
-    // No old version to migrate from -> finishes directly.
     expect(result.current.migrateOpen).toBe(false);
     expect(onCompleted).toHaveBeenCalled();
   });
@@ -130,19 +154,19 @@ describe('useVersionUpgrade', () => {
         'upgrade',
       );
     });
-    expect(installVersion).not.toHaveBeenCalled();
+    expect(mockEnvUpgrade).not.toHaveBeenCalled();
     expect(result.current.phase).toBe('idle');
   });
 
-  it('short-circuits to error when the install fails', async () => {
-    installVersion.mockRejectedValue(new Error('download failed'));
+  it('short-circuits to error when the backend upgrade fails', async () => {
+    mockEnvUpgrade.mockRejectedValue(new Error('download failed'));
     const { result } = setup();
     await act(async () => {
       await result.current.startUpgrade(report(), 'upgrade');
     });
     expect(result.current.phase).toBe('error');
     expect(result.current.error).toContain('download failed');
-    expect(mockEnvPinWriteback).not.toHaveBeenCalled();
+    expect(setGlobalVersion).not.toHaveBeenCalled();
   });
 
   it('migrate completion chains into the cleanup prompt and finishing', async () => {
@@ -177,13 +201,13 @@ describe('useVersionUpgrade', () => {
     expect(result.current.cleanupOpen).toBe(false);
   });
 
-  it('previewPin opens the diff dialog without writing', async () => {
+  it('previewPin opens the diff dialog without upgrading', async () => {
     const { result } = setup();
     await act(async () => {
       await result.current.previewPin(report(), 'upgrade');
     });
     expect(mockEnvPinPreview).toHaveBeenCalled();
-    expect(mockEnvPinWriteback).not.toHaveBeenCalled();
+    expect(mockEnvUpgrade).not.toHaveBeenCalled();
     expect(result.current.diffOpen).toBe(true);
     expect(result.current.pendingDiff).toEqual(DIFF);
   });
@@ -197,7 +221,7 @@ describe('useVersionUpgrade', () => {
       await result.current.confirmPreview();
     });
     expect(result.current.diffOpen).toBe(false);
-    expect(installVersion).toHaveBeenCalledWith('node', '20.12.2', 'fnm');
+    expect(mockEnvUpgrade).toHaveBeenCalled();
   });
 
   it('does nothing outside Tauri', async () => {
@@ -206,6 +230,6 @@ describe('useVersionUpgrade', () => {
     await act(async () => {
       await result.current.startUpgrade(report(), 'upgrade');
     });
-    expect(installVersion).not.toHaveBeenCalled();
+    expect(mockEnvUpgrade).not.toHaveBeenCalled();
   });
 });

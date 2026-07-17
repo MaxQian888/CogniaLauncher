@@ -6,6 +6,10 @@ use std::collections::HashMap;
 pub const ENV_FILES_KEY: &str = "_files";
 /// Reserved `[env]` key carrying the dirs to prepend to PATH (project-relative).
 pub const ENV_PATH_KEY: &str = "_path";
+/// Reserved `[env]` key declaring a Python virtualenv to (create and)
+/// activate on entry (mise `_.python.venv` parity, flattened to match the
+/// `_files` / `_path` reserved-key convention).
+pub const ENV_VENV_KEY: &str = "_venv";
 
 /// Declarative manifest filename (project scope: searched upward from cwd).
 pub const MANIFEST_FILENAME: &str = "cognia.toml";
@@ -46,6 +50,19 @@ pub struct Manifest {
     /// applied on shell-hook activation. See [`EnvConfig`].
     #[serde(default, skip_serializing_if = "EnvConfig::is_empty")]
     pub env: EnvConfig,
+    /// Variable-name globs whose VALUES are masked in surfaced command output
+    /// (hook/task/launch streams) — mise `redactions` parity, e.g.
+    /// `redactions = ["*_TOKEN", "SECRET_*"]`. Purely an output filter (no
+    /// code execution), so like `[alias]` it is NOT part of the security hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redactions: Vec<String>,
+    /// Project task definitions (mise `[tasks]` parity), run via
+    /// `cognia run <name>` / the GUI Tasks panel. Tasks execute arbitrary
+    /// commands, so the whole table is part of the manifest security surface.
+    /// Across the layer chain a nearer layer REPLACES a same-named task
+    /// wholesale (mise semantics).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub tasks: HashMap<String, TaskConfig>,
     /// UI metadata carried for lossless round-trips of the legacy JSON
     /// export (bookmarks); hand-authored manifests never need it.
     #[serde(default, skip_serializing_if = "ManifestMeta::is_empty")]
@@ -213,6 +230,197 @@ pub struct ProfileConfig {
     pub env: EnvConfig,
 }
 
+/// One `[tasks.<name>]` definition (mise task parity). Accepts the string /
+/// string-array shorthands (`build = "cargo build"`,
+/// `check = ["cargo fmt --check", "cargo clippy"]`) and the full table form.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "TaskConfigCompat", into = "TaskConfigCompat")]
+pub struct TaskConfig {
+    /// Shell commands run sequentially (a failure stops the task).
+    pub run: Vec<String>,
+    /// Shown in `cognia tasks` and the GUI Tasks panel.
+    pub description: Option<String>,
+    /// Alternative invocation names.
+    pub aliases: Vec<String>,
+    /// Tasks that must COMPLETE successfully before this one starts (they are
+    /// scheduled automatically; failures abort, mise `depends`).
+    pub depends: Vec<String>,
+    /// Tasks scheduled to run AFTER this one succeeds (mise `depends_post`).
+    pub depends_post: Vec<String>,
+    /// Tasks this one must wait for IF they are already scheduled in the same
+    /// run — unlike `depends`, they are not scheduled implicitly.
+    pub wait_for: Vec<String>,
+    /// Extra environment for the task process (rendered through the same
+    /// template engine as `[env]`, after the project env).
+    pub env: IndexMap<String, String>,
+    /// Working directory, resolved against the defining layer's directory
+    /// (defaults to that directory).
+    pub dir: Option<String>,
+    /// Freshness inputs: when every `outputs` path is newer than every
+    /// matching `sources` path, the task is skipped as up-to-date.
+    pub sources: Vec<String>,
+    /// Freshness outputs (see `sources`).
+    pub outputs: Vec<String>,
+    /// Hidden from listings (still runnable / usable as a dependency).
+    pub hide: bool,
+    /// Suppress the task-runner's own progress framing (command output only).
+    pub quiet: bool,
+    /// Platform filter (same keys as hooks: "windows" / "macos" / "linux").
+    pub platforms: Vec<String>,
+    /// Override the shell used to run the commands (defaults to the platform
+    /// shell used by hooks).
+    pub shell: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskConfigCompat {
+    /// `build = "cargo build"`
+    Command(String),
+    /// `check = ["cargo fmt --check", "cargo clippy"]`
+    Commands(Vec<String>),
+    Full {
+        #[serde(default)]
+        run: TaskRunCompat,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        aliases: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        depends: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        depends_post: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        wait_for: Vec<String>,
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        env: IndexMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outputs: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hide: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        platforms: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<String>,
+    },
+}
+
+/// `run` accepts a single command or a list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskRunCompat {
+    #[default]
+    Empty,
+    Command(String),
+    Commands(Vec<String>),
+}
+
+impl From<TaskRunCompat> for Vec<String> {
+    fn from(compat: TaskRunCompat) -> Self {
+        match compat {
+            TaskRunCompat::Empty => Vec::new(),
+            TaskRunCompat::Command(cmd) => vec![cmd],
+            TaskRunCompat::Commands(cmds) => cmds,
+        }
+    }
+}
+
+impl From<TaskConfigCompat> for TaskConfig {
+    fn from(compat: TaskConfigCompat) -> Self {
+        match compat {
+            TaskConfigCompat::Command(cmd) => TaskConfig {
+                run: vec![cmd],
+                ..Default::default()
+            },
+            TaskConfigCompat::Commands(cmds) => TaskConfig {
+                run: cmds,
+                ..Default::default()
+            },
+            TaskConfigCompat::Full {
+                run,
+                description,
+                aliases,
+                depends,
+                depends_post,
+                wait_for,
+                env,
+                dir,
+                sources,
+                outputs,
+                hide,
+                quiet,
+                platforms,
+                shell,
+            } => TaskConfig {
+                run: run.into(),
+                description,
+                aliases,
+                depends,
+                depends_post,
+                wait_for,
+                env,
+                dir,
+                sources,
+                outputs,
+                hide,
+                quiet,
+                platforms,
+                shell,
+            },
+        }
+    }
+}
+
+impl From<TaskConfig> for TaskConfigCompat {
+    fn from(task: TaskConfig) -> Self {
+        let plain = task.description.is_none()
+            && task.aliases.is_empty()
+            && task.depends.is_empty()
+            && task.depends_post.is_empty()
+            && task.wait_for.is_empty()
+            && task.env.is_empty()
+            && task.dir.is_none()
+            && task.sources.is_empty()
+            && task.outputs.is_empty()
+            && !task.hide
+            && !task.quiet
+            && task.platforms.is_empty()
+            && task.shell.is_none();
+        if plain && task.run.len() == 1 {
+            return TaskConfigCompat::Command(task.run.into_iter().next().unwrap());
+        }
+        if plain {
+            return TaskConfigCompat::Commands(task.run);
+        }
+        TaskConfigCompat::Full {
+            run: if task.run.len() == 1 {
+                TaskRunCompat::Command(task.run.into_iter().next().unwrap())
+            } else {
+                TaskRunCompat::Commands(task.run)
+            },
+            description: task.description,
+            aliases: task.aliases,
+            depends: task.depends,
+            depends_post: task.depends_post,
+            wait_for: task.wait_for,
+            env: task.env,
+            dir: task.dir,
+            sources: task.sources,
+            outputs: task.outputs,
+            hide: task.hide,
+            quiet: task.quiet,
+            platforms: task.platforms,
+            shell: task.shell,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HooksConfig {
     #[serde(default)]
@@ -221,6 +429,16 @@ pub struct HooksConfig {
     pub pre_update: Vec<HookCommand>,
     #[serde(default)]
     pub post_update: Vec<HookCommand>,
+    /// Run when the shell hook activates this project's directory (mise
+    /// `enter` hook). Executed by the cognia process (cwd = the declaring
+    /// layer's directory), NOT emitted into the shell — env changes belong to
+    /// `[env]`. Failures warn, never break the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enter: Vec<HookCommand>,
+    /// Run when the shell hook deactivates this project's directory (mise
+    /// `leave` hook). Same execution model as `enter`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leave: Vec<HookCommand>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,6 +479,40 @@ pub struct EnvConfig {
     pub files: Vec<String>,
     /// Reserved `_path`: directories to prepend to PATH (project-relative).
     pub path_add: Vec<String>,
+    /// Reserved `_venv`: Python virtualenv to (create and) activate on entry.
+    pub venv: Option<VenvConfig>,
+}
+
+/// `[env]._venv` — auto-venv declaration (mise `_.python.venv` model):
+///
+/// ```toml
+/// [env]
+/// _venv = ".venv"                                   # activate-only shorthand
+/// _venv = { path = ".venv", create = true, python = "3.12", uv_args = ["--seed"] }
+/// ```
+///
+/// On activation the venv's bin dir is prepended to PATH (ahead of runtime
+/// bins) and `VIRTUAL_ENV` is set. With `create = true` a missing venv is
+/// created via `uv venv` when uv is installed, else `python -m venv`.
+/// Creation runs commands with user-controlled arguments, so `_venv` is part
+/// of the manifest security surface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VenvConfig {
+    /// Venv directory, resolved against the declaring layer's directory.
+    pub path: String,
+    /// Create the venv when missing (default false: activate-only).
+    #[serde(default)]
+    pub create: bool,
+    /// Python version/interpreter hint passed to the creator
+    /// (`uv venv --python X` / used to pick the interpreter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<String>,
+    /// Extra arguments for `uv venv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uv_args: Vec<String>,
+    /// Extra arguments for `python -m venv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub python_args: Vec<String>,
 }
 
 /// A single `[env]` variable directive: set to a (possibly templated) string,
@@ -290,31 +542,58 @@ impl PartialEq<str> for EnvVar {
 
 impl EnvConfig {
     pub fn is_empty(&self) -> bool {
-        self.vars.is_empty() && self.files.is_empty() && self.path_add.is_empty()
+        self.vars.is_empty()
+            && self.files.is_empty()
+            && self.path_add.is_empty()
+            && self.venv.is_none()
     }
 
     /// Layer `other` on top of `self` (later layer wins): vars override per-key
     /// (an overlay `Unset` overrides a base `Set` and vice-versa, preserving
-    /// declaration order), files and path additions concatenate (other last).
+    /// declaration order), files and path additions concatenate (other last),
+    /// and an overlay `_venv` replaces the base one wholesale.
     pub fn merge(&mut self, other: &EnvConfig) {
         for (key, value) in &other.vars {
             self.vars.insert(key.clone(), value.clone());
         }
         self.files.extend(other.files.iter().cloned());
         self.path_add.extend(other.path_add.iter().cloned());
+        if other.venv.is_some() {
+            self.venv = other.venv.clone();
+        }
     }
 }
 
 /// A single `[env]` value: a string (static var / single file or path), a list
-/// of strings (the usual form for `_files` / `_path`), or a bool (`false`
-/// unsets a variable; `true` is ignored).
+/// of strings (the usual form for `_files` / `_path`), a bool (`false` unsets
+/// a variable; `true` is ignored), or a table (only meaningful for `_venv`).
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EnvValue {
     Bool(bool),
     Str(String),
     List(Vec<String>),
+    Table(VenvTable),
 }
+
+/// Raw `_venv` table shape (untagged fallback; unknown fields ignored so a
+/// stray table on a non-reserved key parses and is dropped).
+#[derive(Deserialize, Default)]
+struct VenvTable {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    create: bool,
+    #[serde(default)]
+    python: Option<String>,
+    #[serde(default)]
+    uv_args: Vec<String>,
+    #[serde(default)]
+    python_args: Vec<String>,
+}
+
+/// Default venv directory when `_venv` omits `path`.
+const DEFAULT_VENV_PATH: &str = ".venv";
 
 impl<'de> Deserialize<'de> for EnvConfig {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -330,19 +609,41 @@ impl<'de> Deserialize<'de> for EnvConfig {
                     config.files = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
-                        EnvValue::Bool(_) => Vec::new(),
+                        EnvValue::Bool(_) | EnvValue::Table(_) => Vec::new(),
                     };
                 }
                 ENV_PATH_KEY => {
                     config.path_add = match value {
                         EnvValue::List(list) => list,
                         EnvValue::Str(single) => vec![single],
-                        EnvValue::Bool(_) => Vec::new(),
+                        EnvValue::Bool(_) | EnvValue::Table(_) => Vec::new(),
+                    };
+                }
+                ENV_VENV_KEY => {
+                    config.venv = match value {
+                        // `_venv = ".venv"` — activate-only shorthand.
+                        EnvValue::Str(path) => Some(VenvConfig {
+                            path,
+                            create: false,
+                            python: None,
+                            uv_args: Vec::new(),
+                            python_args: Vec::new(),
+                        }),
+                        EnvValue::Table(table) => Some(VenvConfig {
+                            path: table
+                                .path
+                                .unwrap_or_else(|| DEFAULT_VENV_PATH.to_string()),
+                            create: table.create,
+                            python: table.python,
+                            uv_args: table.uv_args,
+                            python_args: table.python_args,
+                        }),
+                        EnvValue::Bool(_) | EnvValue::List(_) => None,
                     };
                 }
                 // Static vars: a string sets the value, `false` unsets it;
-                // `true` and list-typed non-reserved keys are ignored (TOML has
-                // no env-var array semantics).
+                // `true`, list- and table-typed non-reserved keys are ignored
+                // (TOML has no env-var array/table semantics).
                 _ => match value {
                     EnvValue::Str(single) => {
                         config.vars.insert(key, EnvVar::Set(single));
@@ -350,7 +651,7 @@ impl<'de> Deserialize<'de> for EnvConfig {
                     EnvValue::Bool(false) => {
                         config.vars.insert(key, EnvVar::Unset);
                     }
-                    EnvValue::Bool(true) | EnvValue::List(_) => {}
+                    EnvValue::Bool(true) | EnvValue::List(_) | EnvValue::Table(_) => {}
                 },
             }
         }
@@ -372,6 +673,9 @@ impl Serialize for EnvConfig {
         if !self.path_add.is_empty() {
             len += 1;
         }
+        if self.venv.is_some() {
+            len += 1;
+        }
         let mut map = serializer.serialize_map(Some(len))?;
         // Preserve declaration order for lossless round-trips (the security
         // hash sorts keys independently, so determinism there is unaffected).
@@ -386,6 +690,9 @@ impl Serialize for EnvConfig {
         }
         if !self.path_add.is_empty() {
             map.serialize_entry(ENV_PATH_KEY, &self.path_add)?;
+        }
+        if let Some(venv) = &self.venv {
+            map.serialize_entry(ENV_VENV_KEY, venv)?;
         }
         map.end()
     }

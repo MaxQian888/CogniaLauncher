@@ -123,6 +123,37 @@ fn push_hook_content(buffer: &mut String, manifest: &Manifest) {
     push_hooks("post_install", &manifest.hooks.post_install);
     push_hooks("pre_update", &manifest.hooks.pre_update);
     push_hooks("post_update", &manifest.hooks.post_update);
+    push_hooks("enter", &manifest.hooks.enter);
+    push_hooks("leave", &manifest.hooks.leave);
+
+    // [tasks] run arbitrary commands — every executable-surface field is
+    // hash-relevant (commands, shell, cwd, injected env, platform filter).
+    let mut tasks: Vec<_> = manifest.tasks.iter().collect();
+    tasks.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, task) in tasks {
+        buffer.push_str("task:");
+        buffer.push_str(name);
+        buffer.push('\u{1}');
+        buffer.push_str(&task.run.join("\u{1}"));
+        buffer.push('\u{1}');
+        buffer.push_str(task.shell.as_deref().unwrap_or(""));
+        buffer.push('\u{1}');
+        buffer.push_str(task.dir.as_deref().unwrap_or(""));
+        buffer.push('\u{1}');
+        // Task env VALUES are hashed: they feed the command's environment and
+        // may be templated (unlike [env], task env rarely holds secrets — the
+        // command lines beside them are already hashed verbatim).
+        let mut env_entries: Vec<_> = task.env.iter().collect();
+        env_entries.sort_by(|a, b| a.0.cmp(b.0));
+        for (key, value) in env_entries {
+            buffer.push_str(key);
+            buffer.push('\u{6}');
+            buffer.push_str(value);
+            buffer.push('\u{1}');
+        }
+        buffer.push_str(&task.platforms.join(","));
+        buffer.push('\u{2}');
+    }
 
     let mut customs: Vec<_> = manifest
         .custom_packages
@@ -189,6 +220,21 @@ fn push_env_content(buffer: &mut String, manifest: &Manifest) {
         buffer.push_str(&env.files.join(","));
         buffer.push('\u{1}');
         buffer.push_str(&env.path_add.join(","));
+        // `_venv` creation shells out with user-controlled arguments and its
+        // activation mutates PATH, so every field is hash-relevant.
+        if let Some(venv) = &env.venv {
+            buffer.push('\u{1}');
+            buffer.push_str("venv:");
+            buffer.push_str(&venv.path);
+            buffer.push('\u{6}');
+            buffer.push_str(if venv.create { "create" } else { "activate" });
+            buffer.push('\u{6}');
+            buffer.push_str(venv.python.as_deref().unwrap_or(""));
+            buffer.push('\u{6}');
+            buffer.push_str(&venv.uv_args.join(","));
+            buffer.push('\u{6}');
+            buffer.push_str(&venv.python_args.join(","));
+        }
         buffer.push('\u{2}');
     };
     push_env("env", &manifest.env);
@@ -232,18 +278,21 @@ pub fn manifest_has_hooks(manifest: &Manifest) -> bool {
     !manifest.hooks.post_install.is_empty()
         || !manifest.hooks.pre_update.is_empty()
         || !manifest.hooks.post_update.is_empty()
+        || !manifest.hooks.enter.is_empty()
+        || !manifest.hooks.leave.is_empty()
         || manifest
             .custom_packages
             .iter()
             .any(|dep| !dep.post_install.is_empty())
 }
 
-/// Whether a manifest carries any security-relevant content — hooks OR a
-/// non-empty `[env]` block anywhere (base / platform overlay / profile). A
-/// manifest with neither needs no trust grant (it can only pin already-
-/// installed runtimes, which is not a code-execution vector).
+/// Whether a manifest carries any security-relevant content — hooks, tasks,
+/// OR a non-empty `[env]` block anywhere (base / platform overlay /
+/// profile). A manifest with none of these needs no trust grant (it can only
+/// pin already-installed runtimes, which is not a code-execution vector).
 pub fn manifest_has_security_content(manifest: &Manifest) -> bool {
     manifest_has_hooks(manifest)
+        || !manifest.tasks.is_empty()
         || !manifest.env.is_empty()
         || manifest.platforms.values().any(|p| !p.env.is_empty())
         || manifest.profiles.values().any(|p| !p.env.is_empty())
@@ -261,6 +310,12 @@ pub fn manifest_hook_commands(manifest: &Manifest) -> Vec<String> {
     }
     for hook in &manifest.hooks.post_update {
         commands.push(format!("post_update: {}", hook.run));
+    }
+    for hook in &manifest.hooks.enter {
+        commands.push(format!("enter: {}", hook.run));
+    }
+    for hook in &manifest.hooks.leave {
+        commands.push(format!("leave: {}", hook.run));
     }
     for dep in &manifest.custom_packages {
         for command in &dep.post_install {
@@ -293,6 +348,13 @@ pub struct SecuritySummary {
     pub dotenv_files: Vec<String>,
     /// Directories prepended to PATH via `[env]._path`.
     pub path_additions: Vec<String>,
+    /// Human-readable `[env]._venv` declarations (one per block that declares
+    /// one), e.g. `.venv (create, python 3.12)`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub venvs: Vec<String>,
+    /// `[tasks]` command lines (`name: cmd`), the reviewable task surface.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<String>,
 }
 
 impl SecuritySummary {
@@ -304,6 +366,8 @@ impl SecuritySummary {
             && self.exec_keys.is_empty()
             && self.dotenv_files.is_empty()
             && self.path_additions.is_empty()
+            && self.venvs.is_empty()
+            && self.tasks.is_empty()
     }
 }
 
@@ -319,6 +383,7 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
     let mut exec_keys: BTreeSet<String> = BTreeSet::new();
     let mut dotenv_files: Vec<String> = Vec::new();
     let mut path_additions: Vec<String> = Vec::new();
+    let mut venvs: Vec<String> = Vec::new();
 
     let mut collect = |env: &crate::config::manifest::EnvConfig| {
         for (key, value) in &env.vars {
@@ -353,6 +418,28 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
                 path_additions.push(path.clone());
             }
         }
+        if let Some(venv) = &env.venv {
+            let mut description = venv.path.clone();
+            let mut details: Vec<String> = Vec::new();
+            if venv.create {
+                details.push("create".to_string());
+            }
+            if let Some(python) = &venv.python {
+                details.push(format!("python {}", python));
+            }
+            if !venv.uv_args.is_empty() {
+                details.push(format!("uv args: {}", venv.uv_args.join(" ")));
+            }
+            if !venv.python_args.is_empty() {
+                details.push(format!("venv args: {}", venv.python_args.join(" ")));
+            }
+            if !details.is_empty() {
+                description.push_str(&format!(" ({})", details.join(", ")));
+            }
+            if !venvs.contains(&description) {
+                venvs.push(description);
+            }
+        }
     };
     collect(&manifest.env);
     for overlay in manifest.platforms.values() {
@@ -360,6 +447,17 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
     }
     for profile in manifest.profiles.values() {
         collect(&profile.env);
+    }
+
+    let mut task_lines: Vec<String> = Vec::new();
+    let mut task_names: Vec<_> = manifest.tasks.keys().collect();
+    task_names.sort();
+    for name in task_names {
+        if let Some(task) = manifest.tasks.get(name) {
+            for command in &task.run {
+                task_lines.push(format!("{}: {}", name, command));
+            }
+        }
     }
 
     SecuritySummary {
@@ -370,6 +468,8 @@ pub fn manifest_security_summary(manifest: &Manifest) -> SecuritySummary {
         exec_keys: exec_keys.into_iter().collect(),
         dotenv_files,
         path_additions,
+        venvs,
+        tasks: task_lines,
     }
 }
 
@@ -389,6 +489,12 @@ pub fn manifest_security_lines(manifest: &Manifest) -> Vec<String> {
     }
     for path in &summary.path_additions {
         lines.push(format!("path: {}", path));
+    }
+    for venv in &summary.venvs {
+        lines.push(format!("venv: {}", venv));
+    }
+    for task in &summary.tasks {
+        lines.push(format!("task {}", task));
     }
     lines
 }
@@ -463,6 +569,23 @@ impl TrustRegistry {
         if !manifest_has_security_content(manifest) || default_trusted {
             return TrustStatus::Trusted;
         }
+        let hash = manifest_security_hash(manifest);
+        match self
+            .entries
+            .iter()
+            .find(|entry| entry.manifest_path == manifest_path)
+        {
+            Some(entry) if entry.hooks_hash == hash => TrustStatus::Trusted,
+            Some(_) => TrustStatus::Changed,
+            None => TrustStatus::NeedsConfirm,
+        }
+    }
+
+    /// [`Self::evaluate`] WITHOUT the no-security-content shortcut: used when
+    /// the caller knows of an out-of-manifest executable surface (file tasks
+    /// in `cognia-tasks/`), so even a bare manifest needs an explicit grant
+    /// before those run.
+    pub fn evaluate_strict(&self, manifest_path: &str, manifest: &Manifest) -> TrustStatus {
         let hash = manifest_security_hash(manifest);
         match self
             .entries
@@ -590,6 +713,95 @@ mod tests {
     }
 
     #[test]
+    fn enter_leave_hooks_are_security_relevant() {
+        use crate::config::manifest::HookCommand;
+
+        let base = manifest_with_hooks(&["npm ci"]);
+
+        // Adding an enter hook re-prompts.
+        let mut with_enter = base.clone();
+        with_enter.hooks.enter.push(HookCommand {
+            run: "echo entered".to_string(),
+            platforms: Vec::new(),
+            on_failure: None,
+        });
+        assert_ne!(
+            manifest_security_hash(&base),
+            manifest_security_hash(&with_enter)
+        );
+        assert!(manifest_has_hooks(&with_enter));
+
+        // Adding a leave hook re-prompts distinctly.
+        let mut with_leave = with_enter.clone();
+        with_leave.hooks.leave.push(HookCommand {
+            run: "echo left".to_string(),
+            platforms: Vec::new(),
+            on_failure: None,
+        });
+        assert_ne!(
+            manifest_security_hash(&with_enter),
+            manifest_security_hash(&with_leave)
+        );
+
+        // Both surface in the reviewable command list.
+        let commands = manifest_hook_commands(&with_leave);
+        assert!(commands.contains(&"enter: echo entered".to_string()));
+        assert!(commands.contains(&"leave: echo left".to_string()));
+
+        // An enter/leave-only manifest still needs trust.
+        let lifecycle_only = Manifest {
+            hooks: crate::config::manifest::HooksConfig {
+                enter: with_enter.hooks.enter.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(manifest_has_security_content(&lifecycle_only));
+    }
+
+    #[test]
+    fn venv_declaration_is_security_relevant() {
+        use crate::config::manifest::{EnvConfig, VenvConfig};
+
+        let base = Manifest {
+            env: EnvConfig {
+                venv: Some(VenvConfig {
+                    path: ".venv".to_string(),
+                    create: false,
+                    python: None,
+                    uv_args: Vec::new(),
+                    python_args: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(manifest_has_security_content(&base));
+
+        // Turning on creation re-prompts.
+        let mut with_create = base.clone();
+        with_create.env.venv.as_mut().unwrap().create = true;
+        assert_ne!(
+            manifest_security_hash(&base),
+            manifest_security_hash(&with_create)
+        );
+
+        // Adding creation args re-prompts.
+        let mut with_args = with_create.clone();
+        with_args.env.venv.as_mut().unwrap().uv_args = vec!["--seed".to_string()];
+        assert_ne!(
+            manifest_security_hash(&with_create),
+            manifest_security_hash(&with_args)
+        );
+
+        // The summary lists a human-readable venv line.
+        let summary = manifest_security_summary(&with_args);
+        assert_eq!(summary.venvs.len(), 1);
+        assert!(summary.venvs[0].contains(".venv"));
+        assert!(summary.venvs[0].contains("create"));
+    }
+
+    #[test]
     fn hook_commands_listing_covers_custom_packages() {
         let mut manifest = manifest_with_hooks(&["npm ci"]);
         manifest
@@ -628,6 +840,7 @@ mod tests {
                 vars: IndexMap::from([("NODE_ENV".to_string(), EnvVar::Set("dev".to_string()))]),
                 files: vec![".env".to_string()],
                 path_add: vec!["./bin".to_string()],
+                venv: None,
             },
             ..Default::default()
         };
@@ -764,6 +977,7 @@ mod tests {
                 ]),
                 files: vec![".env".to_string()],
                 path_add: vec!["./bin".to_string()],
+                venv: None,
             },
             ..manifest_with_hooks(&["npm ci"])
         };

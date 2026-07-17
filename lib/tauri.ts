@@ -1940,8 +1940,16 @@ export const projectTrustStatus = (path: string) =>
     path,
   });
 
-export const projectTrust = (path: string) =>
-  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust", { path });
+export const projectConfigChain = (path: string) =>
+  invoke<import("@/types/projects").ConfigChainReport>("project_config_chain", {
+    path,
+  });
+
+export const projectTrust = (path: string, manifestPath?: string) =>
+  invoke<import("@/types/projects").ProjectTrustInfo>("project_trust", {
+    path,
+    manifestPath: manifestPath ?? null,
+  });
 
 export const projectRevokeTrust = (path: string) =>
   invoke<boolean>("project_revoke_trust", { path });
@@ -1982,6 +1990,35 @@ export const shellIntegrationDoctor = () =>
   invoke<import("@/types/projects").ShellIntegrationReport>(
     "shell_integration_doctor",
   );
+
+// ============================================================================
+// Project task runner (cognia.toml [tasks] / cognia-tasks/)
+// ============================================================================
+
+export const taskList = (dir: string) =>
+  invoke<import("@/types/tasks").TaskListEntry[]>("task_list", { dir });
+
+/**
+ * Run project tasks; progress streams as `task-run-progress` events tagged
+ * with `runId` (see `TaskRunProgressEvent`).
+ */
+export const taskRun = (
+  dir: string,
+  names: string[],
+  runId: string,
+  options?: { args?: string[]; force?: boolean; jobs?: number },
+) =>
+  invoke<import("@/types/tasks").TaskRunReport>("task_run", {
+    dir,
+    names,
+    runId,
+    args: options?.args ?? null,
+    force: options?.force ?? null,
+    jobs: options?.jobs ?? null,
+  });
+
+export const taskCancel = (runId: string) =>
+  invoke<boolean>("task_cancel", { runId });
 
 export const manifestSyncLocalPins = (
   scope: import("@/types/manifest").ManifestScope,

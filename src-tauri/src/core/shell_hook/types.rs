@@ -58,6 +58,13 @@ pub struct ProjectTrustPrompt {
     pub dotenv_files: Vec<String>,
     /// Directories the `[env]` block would prepend to PATH.
     pub path_additions: Vec<String>,
+    /// `[env]._venv` declarations (human-readable): venv creation shells out
+    /// and activation mutates PATH, so it is part of the reviewed surface.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub venvs: Vec<String>,
+    /// `[tasks]` command lines (`name: cmd`) — tasks run arbitrary commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<String>,
 }
 
 /// One activation/shell-integration diagnostic check.

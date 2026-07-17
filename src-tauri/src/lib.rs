@@ -873,8 +873,8 @@ pub fn run() {
         .manage(Arc::new(RwLock::new(Settings::default())) as SharedSettings)
         .manage(Arc::new(RwLock::new(secrets::SecretVault::default())) as SharedSecretVault)
         .manage(Arc::new(RwLock::new(HashMap::new())) as CancellationTokens)
-        .manage(Arc::new(RwLock::new(core::session_pin::SessionPinStore::default()))
-            as core::session_pin::SharedSessionPinStore)
+        .manage(Arc::new(RwLock::new(HashMap::new()))
+            as commands::tasks::SharedTaskRuns)
         .manage(Arc::new(RwLock::new(core::package_pins::PinStore::default()))
             as core::package_pins::SharedPinStore)
         .manage(Arc::new(RwLock::new(core::install_options::InstallOptionsStore::default()))
@@ -1156,6 +1156,10 @@ pub fn run() {
             commands::shell_hook::shell_hook_status,
             commands::shell_hook::shell_hook_resolve,
             commands::shell_hook::shell_integration_doctor,
+            commands::project_registry::project_config_chain,
+            commands::tasks::task_list,
+            commands::tasks::task_run,
+            commands::tasks::task_cancel,
             // Search commands
             commands::search::advanced_search,
             commands::search::search_suggestions,

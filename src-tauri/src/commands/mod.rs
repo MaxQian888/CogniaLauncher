@@ -33,6 +33,7 @@ pub mod search;
 pub mod secrets;
 pub mod shell_hook;
 pub mod shim;
+pub mod tasks;
 pub mod terminal;
 pub mod toolbox;
 pub mod updater;

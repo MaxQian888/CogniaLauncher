@@ -47,6 +47,12 @@ pub enum ChecksumSource {
 pub struct LockedEnvironment {
     pub version: String,
     pub provider: String,
+    /// Download artifact provenance (URL + published sha256) for directly-
+    /// downloaded runtimes (zig, adoptium, …) — absent for shell-out
+    /// providers. Frozen applies fail when the source's artifact for the
+    /// locked version no longer matches (mise.lock model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<LockedArtifact>,
     pub resolved_at: DateTime<Utc>,
 }
 

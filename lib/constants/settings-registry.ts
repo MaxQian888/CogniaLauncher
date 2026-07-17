@@ -168,6 +168,7 @@ const SETTING_FOCUS_IDS: Record<string, string> = {
   // Environment management
   "env_management.auto_install_missing": "env-auto-install-missing",
   "env_management.auto_writeback_on_upgrade": "env-auto-writeback-on-upgrade",
+  "env_management.sync_global_path_registry": "env-sync-global-path-registry",
 };
 
 /**
@@ -946,6 +947,26 @@ const SETTINGS_REGISTRY_BASE: SettingDefinition[] = [
       '策略',
       '优先级',
       '来源',
+    ],
+    tauriOnly: true,
+  },
+  {
+    key: 'env_management.sync_global_path_registry',
+    section: 'startup',
+    labelKey: 'settings.envSyncGlobalPathRegistry',
+    descKey: 'settings.envSyncGlobalPathRegistryDesc',
+    type: 'switch',
+    keywords: [
+      'environment',
+      'global',
+      'path',
+      'registry',
+      'windows',
+      'persistent',
+      '环境',
+      '全局',
+      '注册表',
+      '路径',
     ],
     tauriOnly: true,
   },

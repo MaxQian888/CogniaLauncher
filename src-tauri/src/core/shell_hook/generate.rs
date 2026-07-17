@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::config::manifest::{EnvVar, Manifest};
+use crate::config::manifest::{EnvConfig, EnvVar, ManifestChain, ManifestLayer};
 use indexmap::IndexMap;
 use crate::core::environment::EnvironmentManager;
 use crate::core::manifest_trust::{
@@ -34,6 +34,12 @@ struct ActivationDiff {
     /// activation without a `cd` out/in (direnv mtime model).
     #[serde(default)]
     pins: Vec<(String, u64)>,
+    /// TRUSTED manifest layer files active in this activation. Drives per-
+    /// layer enter/leave hooks: a layer entering this set fires its `enter`
+    /// hooks, a layer leaving it fires its `leave` hooks — so moving between
+    /// subdirectories of the same project fires nothing (mise model).
+    #[serde(default)]
+    layers: Vec<String>,
 }
 
 /// Last-modified time of `path` in whole unix seconds (0 if unavailable).
@@ -101,23 +107,26 @@ pub fn hook_snippet(shell: ShellType) -> HookSnippet {
     let exe = exe_path();
     let id = shell.id();
     let body = match shell {
+        // Each snippet first establishes COGNIA_SESSION_ID (one id per shell
+        // instance, inherited by subshells) so session pins can be isolated
+        // per terminal.
         ShellType::Bash => format!(
-            "__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ncase \";${{PROMPT_COMMAND:-}};\" in\n  *\";__cognia_hook;\"*) ;;\n  *) PROMPT_COMMAND=\"__cognia_hook;${{PROMPT_COMMAND:-}}\" ;;\nesac",
+            "export COGNIA_SESSION_ID=\"${{COGNIA_SESSION_ID:-cognia-$$-$RANDOM$RANDOM}}\"\n__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ncase \";${{PROMPT_COMMAND:-}};\" in\n  *\";__cognia_hook;\"*) ;;\n  *) PROMPT_COMMAND=\"__cognia_hook;${{PROMPT_COMMAND:-}}\" ;;\nesac",
             exe = exe,
             id = id
         ),
         ShellType::Zsh => format!(
-            "__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ntypeset -ag precmd_functions\nif [[ -z ${{precmd_functions[(r)__cognia_hook]}} ]]; then\n  precmd_functions+=(__cognia_hook)\nfi",
+            "export COGNIA_SESSION_ID=\"${{COGNIA_SESSION_ID:-cognia-$$-$RANDOM$RANDOM}}\"\n__cognia_hook() {{\n  eval \"$(\"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null)\"\n}}\ntypeset -ag precmd_functions\nif [[ -z ${{precmd_functions[(r)__cognia_hook]}} ]]; then\n  precmd_functions+=(__cognia_hook)\nfi",
             exe = exe,
             id = id
         ),
         ShellType::Fish => format!(
-            "function __cognia_hook --on-variable PWD\n    \"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null | source\nend\n__cognia_hook",
+            "if not set -q COGNIA_SESSION_ID\n    set -gx COGNIA_SESSION_ID \"cognia-$fish_pid-\"(random)(random)\nend\nfunction __cognia_hook --on-variable PWD\n    \"{exe}\" hook resolve --shell {id} --cwd \"$PWD\" 2>/dev/null | source\nend\n__cognia_hook",
             exe = exe,
             id = id
         ),
         ShellType::PowerShell => format!(
-            "function global:__cognia_hook {{\n  $script = & \"{exe}\" hook resolve --shell {id} --cwd $PWD.Path 2>$null\n  if ($script) {{ Invoke-Expression $script }}\n}}\nif (-not (Test-Path Function:\\__cognia_prompt_orig)) {{\n  Copy-Item Function:\\prompt Function:\\__cognia_prompt_orig\n}}\nfunction global:prompt {{\n  __cognia_hook\n  __cognia_prompt_orig\n}}",
+            "if (-not $env:COGNIA_SESSION_ID) {{ $env:COGNIA_SESSION_ID = \"cognia-$PID-$(Get-Random)\" }}\nfunction global:__cognia_hook {{\n  $script = & \"{exe}\" hook resolve --shell {id} --cwd $PWD.Path 2>$null\n  if ($script) {{ Invoke-Expression $script }}\n}}\nif (-not (Test-Path Function:\\__cognia_prompt_orig)) {{\n  Copy-Item Function:\\prompt Function:\\__cognia_prompt_orig\n}}\nfunction global:prompt {{\n  __cognia_hook\n  __cognia_prompt_orig\n}}",
             exe = exe,
             id = id
         ),
@@ -140,11 +149,17 @@ pub fn hook_snippet(shell: ShellType) -> HookSnippet {
 
 /// Resolve the activation script for `cwd`, honoring the inherited shell state
 /// (`COGNIA_ACTIVE_DIR` / `__COGNIA_DIFF`). Activates ALL environments detected
-/// for the directory simultaneously, folds in a *trusted* cognia.toml `[env]`
-/// block, and emits a single eval-able script. A directory whose cognia.toml
-/// declares an untrusted (or since-edited) security surface is NOT activated —
-/// the output carries a `trust_required` prompt and only deactivates any prior
-/// activation (direnv / mise trust model).
+/// for the directory simultaneously, folds in every *trusted* manifest layer's
+/// `[env]` block (the full `cognia.toml` / `cognia.local.toml` ancestor chain,
+/// mise config-hierarchy model), and emits a single eval-able script.
+///
+/// Trust is evaluated PER LAYER: a layer whose security surface is untrusted
+/// (or edited since its grant) contributes NO `[env]` side effects — the
+/// output carries a `trust_required` prompt for the nearest such layer and a
+/// stderr notice per skipped layer. Version pins ([`environments`] tables and
+/// plain version files like `.nvmrc`) are not a code-execution vector and
+/// activate regardless, so one untrusted ancestor cannot brick every project
+/// below it.
 pub async fn resolve_hook_output(
     shell: ShellType,
     cwd: &Path,
@@ -156,36 +171,50 @@ pub async fn resolve_hook_output(
     let active_dir = std::env::var(ACTIVE_DIR_VAR).ok().filter(|s| !s.is_empty());
     let prior_diff = std::env::var(DIFF_VAR).ok().and_then(|t| decode_diff(&t));
 
-    // Trust gate: only cognia.toml can inject arbitrary `[env]` vars or run
-    // hooks, so it is the sole source requiring a trust grant. Plain version
-    // files (.nvmrc, .python-version, .tool-versions, …) only select already-
-    // installed runtimes — no code-execution vector — and activate freely.
-    let mut trusted_manifest: Option<(Manifest, PathBuf)> = None;
-    if let Some(manifest_path) = Manifest::find_manifest(cwd) {
-        if let Ok(manifest) = Manifest::load(&manifest_path).await {
-            if manifest_has_security_content(&manifest) {
-                let registry = TrustRegistry::load().await.unwrap_or_default();
-                let canonical = canonical_manifest_path(&manifest_path);
-                match registry.evaluate(&canonical, &manifest, false) {
-                    TrustStatus::Trusted => trusted_manifest = Some((manifest, manifest_path)),
-                    status => {
-                        return untrusted_output(
-                            shell, &id, &manifest, canonical, status, &prior_diff,
-                        );
-                    }
-                }
-            } else {
-                trusted_manifest = Some((manifest, manifest_path));
+    // Discover the manifest ancestor chain and split it by trust. Only
+    // manifest layers can inject arbitrary `[env]` vars or run hooks, so they
+    // are the sole sources requiring a trust grant; layers without security
+    // content pass through freely.
+    let chain = ManifestChain::discover(cwd).await;
+    let mut trusted_layers: Vec<&ManifestLayer> = Vec::new();
+    let mut untrusted_layers: Vec<(&ManifestLayer, TrustStatus)> = Vec::new();
+    if !chain.is_empty() {
+        let needs_registry = chain
+            .layers
+            .iter()
+            .any(|layer| manifest_has_security_content(&layer.manifest));
+        let registry = if needs_registry {
+            TrustRegistry::load().await.unwrap_or_default()
+        } else {
+            TrustRegistry::default()
+        };
+        for layer in &chain.layers {
+            if !manifest_has_security_content(&layer.manifest) {
+                trusted_layers.push(layer);
+                continue;
+            }
+            let canonical = canonical_manifest_path(&layer.path);
+            match registry.evaluate(&canonical, &layer.manifest, false) {
+                TrustStatus::Trusted => trusted_layers.push(layer),
+                status => untrusted_layers.push((layer, status)),
             }
         }
     }
 
+    // Surface the nearest untrusted layer as the actionable trust prompt.
+    let trust_prompt = untrusted_layers
+        .last()
+        .map(|(layer, status)| build_trust_prompt(layer, *status));
+
     // Fast path: the directory is already active. Skip re-activation UNLESS a
     // pin file changed on disk since activation (direnv mtime reload), so an
     // edit to `.nvmrc`/`cognia.toml`/etc. in the active dir takes effect on the
-    // next prompt without a `cd` out/in. (The cognia.toml mtime is always one
-    // of the tracked pins, so editing `[env]`/`[hooks]` re-runs the trust gate.)
-    if active_dir.as_deref() == Some(cwd_str.as_str()) {
+    // next prompt without a `cd` out/in. (Every chain layer's mtime is tracked
+    // as a pin, so editing any `[env]`/`[hooks]` re-runs the trust gate.)
+    // While a trust prompt is pending the fast path is skipped so the notice
+    // re-surfaces each prompt (direnv model) and a GUI grant/revoke takes
+    // effect without an mtime change.
+    if active_dir.as_deref() == Some(cwd_str.as_str()) && untrusted_layers.is_empty() {
         let pins_unchanged = prior_diff
             .as_ref()
             .map(|d| {
@@ -211,20 +240,52 @@ pub async fn resolve_hook_output(
         .map(|d| d.base_path.clone())
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
 
-    let (mut mods, detected) = manager
-        .get_merged_modifications_for_dir(cwd)
+    // Session pins (this terminal's overlaid on the shared global session)
+    // override project detection, so `cognia env use --session` governs the
+    // hooked shell too. The pin store file is mtime-tracked below, so a pin
+    // change re-triggers activation on the next prompt.
+    let session_store = crate::core::session_pin::SessionPinStore::load().await;
+    let session_id = crate::core::session_pin::current_session_id();
+    let overrides: Vec<crate::core::DetectedEnvironment> = session_store
+        .overlay_for(session_id.as_deref())
+        .values()
+        .map(crate::core::session_pin::session_detected)
+        .collect();
+    let activation = manager
+        .get_dir_activation_with_overrides(cwd, &overrides)
         .await
-        .unwrap_or_else(|_| (EnvModifications::new(), Vec::new()));
+        .unwrap_or_else(|_| crate::core::environment::DirActivation::default());
+    let (mut mods, detected, tools) = (activation.mods, activation.detected, activation.tools);
 
-    // Fold the trusted manifest's `[env]` block (static vars + dotenv files +
-    // PATH additions) into the modifications.
-    let mut manifest_pin: Option<String> = None;
+    // Fold every trusted layer's `[env]` block (static vars + dotenv files +
+    // PATH additions) into the modifications, outermost layer first so nearer
+    // layers override (mise hierarchy semantics). Each block resolves paths
+    // and `{{config_root}}` against its own layer directory.
     let mut env_applied = false;
     let mut env_warnings: Vec<String> = Vec::new();
-    if let Some((manifest, manifest_path)) = &trusted_manifest {
-        manifest_pin = Some(manifest_path.to_string_lossy().to_string());
-        let project_dir = manifest_path.parent().unwrap_or(cwd);
-        let result = apply_manifest_env(&mut mods, manifest, project_dir, cwd).await;
+    if !trusted_layers.is_empty() {
+        // The active profile belongs to the project root (nearest cognia.toml)
+        // and applies uniformly to every layer's overlays, matching
+        // `manifest apply` semantics.
+        let active_profile = match chain.config_root() {
+            Some(root) => crate::core::project_registry::read_active_profile(root).await,
+            None => None,
+        };
+        let platform = current_platform_key();
+        let env_layers: Vec<(&ManifestLayer, EnvConfig)> = trusted_layers
+            .iter()
+            .filter_map(|layer| {
+                let env = layer
+                    .manifest
+                    .get_effective_env(&platform, active_profile.as_deref());
+                if env.is_empty() {
+                    None
+                } else {
+                    Some((*layer, env))
+                }
+            })
+            .collect();
+        let result = apply_chain_env(&mut mods, &env_layers, cwd, &tools).await;
         env_applied = result.applied;
         env_warnings = result.warnings;
     }
@@ -233,6 +294,52 @@ pub async fn resolve_hook_output(
     // Surface any `[env]` template/exec failures as non-fatal stderr notices.
     for warning in &env_warnings {
         lines.push(render_notice(shell, &format!("cognia: {}", warning)));
+    }
+    // A broken ancestor manifest is a warning, never a hard failure.
+    for (path, error) in &chain.errors {
+        lines.push(render_notice(
+            shell,
+            &format!("cognia: failed to parse {}: {}", path.display(), error),
+        ));
+    }
+    // Untrusted layers are skipped, not activated — say so on every prompt
+    // until the user grants or revokes (direnv model).
+    for (layer, status) in &untrusted_layers {
+        let reason = match status {
+            TrustStatus::Changed => "changed",
+            _ => "needs_confirm",
+        };
+        lines.push(render_notice(
+            shell,
+            &format!(
+                "cognia: {} not trusted ({}). Review and run 'cognia manifest trust' (or trust it in the Projects view) to activate its [env].",
+                layer.path.display(),
+                reason
+            ),
+        ));
+    }
+
+    // Per-layer `leave` hooks (mise model): a trusted layer that was active
+    // but is no longer part of the (trusted) chain fires its leave hooks —
+    // executed by the cognia process, child-first; failures warn, never
+    // break the prompt. Moving between subdirectories of the same project
+    // keeps the layer set identical, so nothing fires.
+    let trusted_layer_paths: Vec<String> = trusted_layers
+        .iter()
+        .map(|layer| layer.path.to_string_lossy().to_string())
+        .collect();
+    if let Some(diff) = &prior_diff {
+        let departed: Vec<&String> = diff
+            .layers
+            .iter()
+            .rev()
+            .filter(|path| !trusted_layer_paths.contains(path))
+            .collect();
+        for path in departed {
+            for warning in run_departed_leave_hooks(Path::new(path)).await {
+                lines.push(render_notice(shell, &warning));
+            }
+        }
     }
 
     // 1. Undo the prior activation's variable changes (restore prev / unset).
@@ -269,7 +376,7 @@ pub async fn resolve_hook_output(
             script: lines.join("\n"),
             active_dir: None,
             activated: Vec::new(),
-            trust_required: None,
+            trust_required: trust_prompt,
         };
     }
 
@@ -311,8 +418,9 @@ pub async fn resolve_hook_output(
     }
 
     // 4. Persist the new activation markers, stamping each pin file's mtime so
-    //    a later in-place edit re-triggers activation. The manifest itself is
-    //    always tracked so editing its `[env]`/`[hooks]` re-runs the trust gate.
+    //    a later in-place edit re-triggers activation. Every chain layer file
+    //    (trusted, untrusted, or unparsable) is tracked so editing any
+    //    `[env]`/`[hooks]` — or fixing a broken file — re-runs the trust gate.
     let mut pins: Vec<(String, u64)> = detected
         .iter()
         .filter_map(|d| {
@@ -321,19 +429,68 @@ pub async fn resolve_hook_output(
                 .map(|p| (p.to_string_lossy().to_string(), file_mtime_secs(p)))
         })
         .collect();
-    if let Some(manifest_pin) = &manifest_pin {
-        if !pins.iter().any(|(path, _)| path == manifest_pin) {
-            pins.push((
-                manifest_pin.clone(),
-                file_mtime_secs(Path::new(manifest_pin)),
-            ));
+    let session_store_pin =
+        crate::core::session_pin::SessionPinStore::state_file_path().into_iter();
+    let layer_pins = chain
+        .layer_paths()
+        .into_iter()
+        .chain(chain.errors.iter().map(|(path, _)| path.clone()))
+        .chain(session_store_pin);
+    for path in layer_pins {
+        let key = path.to_string_lossy().to_string();
+        if !pins.iter().any(|(existing, _)| *existing == key) {
+            pins.push((key, file_mtime_secs(&path)));
         }
     }
+    // Per-layer `enter` hooks: trusted layers newly joining the active set,
+    // parent-first, with the freshly activated PATH/vars in their process env.
+    let entered: Vec<&&ManifestLayer> = trusted_layers
+        .iter()
+        .filter(|layer| {
+            let key = layer.path.to_string_lossy().to_string();
+            let already_active = prior_diff
+                .as_ref()
+                .map(|diff| diff.layers.contains(&key))
+                .unwrap_or(false);
+            !already_active && !layer.manifest.hooks.enter.is_empty()
+        })
+        .collect();
+    if !entered.is_empty() {
+        let mut hook_extra_env: HashMap<String, String> = mods
+            .set_variables
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        hook_extra_env.insert("PATH".to_string(), new_path.clone());
+        let platform = current_platform_key();
+        let redactor = chain_redactor(&chain, &mods);
+        for layer in entered {
+            let report = crate::core::manifest_hooks::run_hooks(
+                &layer.manifest.hooks.enter,
+                &crate::core::manifest_hooks::HookContext {
+                    manifest_path: &layer.path,
+                    installed_specs: &[],
+                    platform: &platform,
+                    extra_env: &hook_extra_env,
+                    redactor: &redactor,
+                },
+            )
+            .await;
+            if let Some(failure) = report.failure_summary() {
+                lines.push(render_notice(
+                    shell,
+                    &format!("cognia: enter hook ({}): {}", layer.path.display(), failure),
+                ));
+            }
+        }
+    }
+
     let new_diff = ActivationDiff {
         dir: cwd_str.clone(),
         base_path: clean_path,
         vars: new_vars,
         pins,
+        layers: trusted_layer_paths,
     };
     if let Some(cmd) = render_set_var(shell, ACTIVE_DIR_VAR, &cwd_str) {
         lines.push(cmd);
@@ -355,31 +512,96 @@ pub async fn resolve_hook_output(
         script: lines.join("\n"),
         active_dir: Some(cwd_str),
         activated,
-        trust_required: None,
+        trust_required: trust_prompt,
     }
 }
 
-/// Build the deactivate-and-notify output for an untrusted directory: restore
-/// the prior activation (if any) and emit a stderr notice, applying NONE of the
-/// directory's security surface.
-fn untrusted_output(
-    shell: ShellType,
-    id: &str,
-    manifest: &Manifest,
-    canonical: String,
-    status: TrustStatus,
-    prior_diff: &Option<ActivationDiff>,
-) -> HookResolveOutput {
-    let summary = manifest_security_summary(manifest);
+/// Build the activation-path redactor: the chain's union `redactions` globs
+/// seeded with the RESOLVED activation values (covers templated vars and
+/// dotenv-loaded secrets alike).
+fn chain_redactor(
+    chain: &ManifestChain,
+    mods: &EnvModifications,
+) -> crate::core::redaction::Redactor {
+    let mut patterns: Vec<String> = Vec::new();
+    for layer in &chain.layers {
+        for pattern in &layer.manifest.redactions {
+            if !patterns.contains(pattern) {
+                patterns.push(pattern.clone());
+            }
+        }
+    }
+    crate::core::redaction::Redactor::new(
+        &patterns,
+        mods.set_variables
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    )
+}
+
+/// Run a departed layer's `leave` hooks. The layer file is re-loaded and its
+/// trust re-evaluated (it may have been edited or revoked since activation);
+/// the hook process inherits the still-exported prior activation env from the
+/// shell. Returns warning notices; failures never break the prompt.
+async fn run_departed_leave_hooks(layer_path: &Path) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let Ok(manifest) = crate::config::manifest::Manifest::load(layer_path).await else {
+        return warnings;
+    };
+    if manifest.hooks.leave.is_empty() {
+        return warnings;
+    }
+    if manifest_has_security_content(&manifest) {
+        let registry = TrustRegistry::load().await.unwrap_or_default();
+        let canonical = canonical_manifest_path(layer_path);
+        if registry.evaluate(&canonical, &manifest, false) != TrustStatus::Trusted {
+            return warnings;
+        }
+    }
+    let platform = current_platform_key();
+    let raw_pairs: Vec<(String, String)> = manifest
+        .env
+        .vars
+        .iter()
+        .filter_map(|(key, value)| value.as_str().map(|v| (key.clone(), v.to_string())))
+        .collect();
+    let redactor = crate::core::redaction::Redactor::new(
+        &manifest.redactions,
+        raw_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+    );
+    let report = crate::core::manifest_hooks::run_hooks(
+        &manifest.hooks.leave,
+        &crate::core::manifest_hooks::HookContext {
+            manifest_path: layer_path,
+            installed_specs: &[],
+            platform: &platform,
+            extra_env: &HashMap::new(),
+            redactor: &redactor,
+        },
+    )
+    .await;
+    if let Some(failure) = report.failure_summary() {
+        warnings.push(format!(
+            "cognia: leave hook ({}): {}",
+            layer_path.display(),
+            failure
+        ));
+    }
+    warnings
+}
+
+/// Build the trust prompt payload for an untrusted chain layer.
+fn build_trust_prompt(layer: &ManifestLayer, status: TrustStatus) -> ProjectTrustPrompt {
+    let summary = manifest_security_summary(&layer.manifest);
     let reason = match status {
         TrustStatus::Changed => "changed",
         _ => "needs_confirm",
     }
     .to_string();
-    let prompt = ProjectTrustPrompt {
-        manifest_path: canonical,
-        security_hash: manifest_security_hash(manifest),
-        reason: reason.clone(),
+    ProjectTrustPrompt {
+        manifest_path: canonical_manifest_path(&layer.path),
+        security_hash: manifest_security_hash(&layer.manifest),
+        reason,
         commands: summary.commands,
         env_keys: summary.env_keys,
         unset_keys: summary.unset_keys,
@@ -387,40 +609,8 @@ fn untrusted_output(
         exec_keys: summary.exec_keys,
         dotenv_files: summary.dotenv_files,
         path_additions: summary.path_additions,
-    };
-
-    let mut lines: Vec<String> = Vec::new();
-    if let Some(diff) = prior_diff {
-        for (key, prev) in &diff.vars {
-            match prev {
-                Some(value) => {
-                    if let Some(cmd) = render_set_var(shell, key, value) {
-                        lines.push(cmd);
-                    }
-                }
-                None => lines.push(render_unset_var(shell, key)),
-            }
-        }
-        if let Some(cmd) = render_set_var(shell, "PATH", &diff.base_path) {
-            lines.push(cmd);
-        }
-        lines.push(render_unset_var(shell, ACTIVE_DIR_VAR));
-        lines.push(render_unset_var(shell, DIFF_VAR));
-    }
-    lines.push(render_notice(
-        shell,
-        &format!(
-            "cognia: project not trusted ({}). Review and run 'cognia manifest trust' (or trust it in the Projects view) to activate.",
-            reason
-        ),
-    ));
-
-    HookResolveOutput {
-        shell: id.to_string(),
-        script: lines.join("\n"),
-        active_dir: None,
-        activated: Vec::new(),
-        trust_required: Some(prompt),
+        venvs: summary.venvs,
+        tasks: summary.tasks,
     }
 }
 
@@ -436,7 +626,108 @@ fn render_notice(shell: ShellType, message: &str) -> String {
     }
 }
 
-/// Outcome of folding a manifest's `[env]` block into `EnvModifications`.
+/// The concrete activation environment for a directory, shared with the task
+/// runner (tasks run inside the same env a hooked shell would see): merged
+/// runtime modifications + every trusted layer's `[env]`/venv, the resolved
+/// tools, and the chain-union redactor.
+pub(crate) struct DirEnvironment {
+    pub mods: EnvModifications,
+    pub tools: IndexMap<String, crate::core::env_template::ToolTemplateInfo>,
+    pub redactor: crate::core::redaction::Redactor,
+    pub warnings: Vec<String>,
+}
+
+/// Build [`DirEnvironment`] for `cwd`: chain discovery, per-layer trust
+/// split (untrusted layers contribute nothing), session-pin overrides, and
+/// the trusted layers' `[env]` blocks — the non-shell-emitting core of
+/// [`resolve_hook_output`].
+pub(crate) async fn build_dir_environment(
+    cwd: &Path,
+    manager: &EnvironmentManager,
+    extra_overrides: &[crate::core::DetectedEnvironment],
+) -> DirEnvironment {
+    let chain = ManifestChain::discover(cwd).await;
+    let mut trusted_layers: Vec<&ManifestLayer> = Vec::new();
+    if !chain.is_empty() {
+        let needs_registry = chain
+            .layers
+            .iter()
+            .any(|layer| manifest_has_security_content(&layer.manifest));
+        let registry = if needs_registry {
+            TrustRegistry::load().await.unwrap_or_default()
+        } else {
+            TrustRegistry::default()
+        };
+        for layer in &chain.layers {
+            if !manifest_has_security_content(&layer.manifest)
+                || registry.evaluate(
+                    &canonical_manifest_path(&layer.path),
+                    &layer.manifest,
+                    false,
+                ) == TrustStatus::Trusted
+            {
+                trusted_layers.push(layer);
+            }
+        }
+    }
+
+    let session_store = crate::core::session_pin::SessionPinStore::load().await;
+    let session_id = crate::core::session_pin::current_session_id();
+    let mut overrides: Vec<crate::core::DetectedEnvironment> = session_store
+        .overlay_for(session_id.as_deref())
+        .values()
+        .map(crate::core::session_pin::session_detected)
+        .collect();
+    // Explicit caller overrides (`cognia exec node@22 -- …`) beat session pins.
+    for extra in extra_overrides {
+        match overrides
+            .iter_mut()
+            .find(|existing| existing.env_type == extra.env_type)
+        {
+            Some(existing) => *existing = extra.clone(),
+            None => overrides.push(extra.clone()),
+        }
+    }
+    let activation = manager
+        .get_dir_activation_with_overrides(cwd, &overrides)
+        .await
+        .unwrap_or_else(|_| crate::core::environment::DirActivation::default());
+    let (mut mods, tools) = (activation.mods, activation.tools);
+
+    let mut warnings: Vec<String> = Vec::new();
+    if !trusted_layers.is_empty() {
+        let active_profile = match chain.config_root() {
+            Some(root) => crate::core::project_registry::read_active_profile(root).await,
+            None => None,
+        };
+        let platform = current_platform_key();
+        let env_layers: Vec<(&ManifestLayer, EnvConfig)> = trusted_layers
+            .iter()
+            .filter_map(|layer| {
+                let env = layer
+                    .manifest
+                    .get_effective_env(&platform, active_profile.as_deref());
+                if env.is_empty() {
+                    None
+                } else {
+                    Some((*layer, env))
+                }
+            })
+            .collect();
+        let result = apply_chain_env(&mut mods, &env_layers, cwd, &tools).await;
+        warnings.extend(result.warnings);
+    }
+
+    let redactor = chain_redactor(&chain, &mods);
+    DirEnvironment {
+        mods,
+        tools,
+        redactor,
+        warnings,
+    }
+}
+
+/// Outcome of folding the chain's `[env]` blocks into `EnvModifications`.
 struct EnvApplyResult {
     /// Whether any env side effect was applied.
     applied: bool,
@@ -445,27 +736,26 @@ struct EnvApplyResult {
     warnings: Vec<String>,
 }
 
-/// Fold a manifest's effective `[env]` block into `mods`. Order: dotenv files
-/// load first, then vars in declaration order (mise semantics) — a `Set` value
-/// is rendered (templates + `exec()`, allowed because the trust gate already
-/// passed) and may reference an earlier var via `env.<NAME>`; an `Unset` removes
-/// the variable. `_path` entries are rendered then prepended ahead of runtime
-/// bin dirs so project-local tools win. A render/exec failure warns and skips
-/// that entry rather than aborting activation.
-async fn apply_manifest_env(
+/// Fold every trusted layer's effective `[env]` block into `mods`, outermost
+/// layer first (mise hierarchy semantics: a nearer layer's same-key var wins,
+/// and its templates may reference variables set by outer layers). Within a
+/// layer: dotenv files load first, then vars in declaration order — a `Set`
+/// value is rendered (templates + `exec()`, allowed because the trust gate
+/// already passed) and may reference an earlier var via `env.<NAME>`; an
+/// `Unset` removes the variable. Every path-like entry (`_files`, `_path`,
+/// `{{config_root}}`) resolves against ITS OWN layer's directory. `_path`
+/// entries are prepended ahead of runtime bin dirs, nearest layer foremost. A
+/// render/exec failure warns and skips that entry rather than aborting
+/// activation.
+async fn apply_chain_env(
     mods: &mut EnvModifications,
-    manifest: &Manifest,
-    project_dir: &Path,
+    env_layers: &[(&ManifestLayer, EnvConfig)],
     cwd: &Path,
+    tools: &IndexMap<String, crate::core::env_template::ToolTemplateInfo>,
 ) -> EnvApplyResult {
     use crate::core::env_template::{render_env_value, EnvTemplateContext};
 
-    // Honor the project's active profile (registry) so profile-specific `[env]`
-    // overrides apply on activation, matching `manifest apply` semantics.
-    let active_profile =
-        crate::core::project_registry::read_active_profile(project_dir).await;
-    let env = manifest.get_effective_env(&current_platform_key(), active_profile.as_deref());
-    if env.is_empty() {
+    if env_layers.is_empty() {
         return EnvApplyResult {
             applied: false,
             warnings: Vec::new(),
@@ -473,73 +763,180 @@ async fn apply_manifest_env(
     }
 
     let mut warnings: Vec<String> = Vec::new();
-    // Template env = process env plus every value resolved so far (declaration
-    // order), exposed to templates as `env.<NAME>`.
+    // Template env = process env plus every value resolved so far (across
+    // layers, in declaration order), exposed to templates as `env.<NAME>`.
     let mut template_env: IndexMap<String, String> = std::env::vars().collect();
 
-    // Dotenv files (in declared order); values feed both mods and template env.
-    for file in &env.files {
-        let path = resolve_project_relative(project_dir, file);
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            for (key, value) in parse_env_file(&content) {
-                template_env.insert(key.clone(), value.clone());
-                mods.set_variables.insert(key, value);
+    for (layer, env) in env_layers {
+        let layer_dir = layer.dir.as_path();
+
+        // Dotenv files (in declared order); values feed both mods and
+        // template env.
+        for file in &env.files {
+            let path = resolve_project_relative(layer_dir, file);
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                for (key, value) in parse_env_file(&content) {
+                    template_env.insert(key.clone(), value.clone());
+                    mods.set_variables.insert(key, value);
+                }
             }
         }
-    }
 
-    // Vars apply in declaration order.
-    for (key, value) in &env.vars {
-        match value {
-            EnvVar::Set(raw) => {
+        // Vars apply in declaration order.
+        for (key, value) in &env.vars {
+            match value {
+                EnvVar::Set(raw) => {
+                    let ctx = EnvTemplateContext {
+                        config_root: layer_dir,
+                        cwd,
+                        env: &template_env,
+                        tools,
+                        allow_exec: true,
+                    };
+                    match render_env_value(raw, &ctx) {
+                        Ok(rendered) => {
+                            template_env.insert(key.clone(), rendered.clone());
+                            mods.set_variables.insert(key.clone(), rendered);
+                        }
+                        Err(e) => warnings.push(format!("[env] {}: {}", key, e)),
+                    }
+                }
+                EnvVar::Unset => {
+                    mods.set_variables.remove(key);
+                    template_env.shift_remove(key);
+                    if !mods.unset_variables.contains(key) {
+                        mods.unset_variables.push(key.clone());
+                    }
+                }
+            }
+        }
+
+        // `_path` dirs: render (supports `{{config_root}}/bin`) then resolve;
+        // a failing entry is skipped with a warning. Prepending per layer in
+        // outer→near order leaves the NEAREST layer's dirs foremost.
+        if !env.path_add.is_empty() {
+            let mut prepend: Vec<PathBuf> = Vec::new();
+            for raw in &env.path_add {
                 let ctx = EnvTemplateContext {
-                    config_root: project_dir,
+                    config_root: layer_dir,
                     cwd,
                     env: &template_env,
+                    tools,
                     allow_exec: true,
                 };
                 match render_env_value(raw, &ctx) {
-                    Ok(rendered) => {
-                        template_env.insert(key.clone(), rendered.clone());
-                        mods.set_variables.insert(key.clone(), rendered);
-                    }
-                    Err(e) => warnings.push(format!("[env] {}: {}", key, e)),
+                    Ok(value) => prepend.push(resolve_project_relative(layer_dir, &value)),
+                    Err(e) => warnings.push(format!("[env] _path {}: {}", raw, e)),
                 }
             }
-            EnvVar::Unset => {
-                mods.set_variables.remove(key);
-                template_env.shift_remove(key);
-                if !mods.unset_variables.contains(key) {
-                    mods.unset_variables.push(key.clone());
-                }
-            }
+            prepend.append(&mut mods.path_prepend);
+            mods.path_prepend = prepend;
         }
-    }
 
-    // `_path` dirs: render (supports `{{config_root}}/bin`) then resolve; a
-    // failing entry is skipped with a warning. Prepend ahead of runtime bins.
-    if !env.path_add.is_empty() {
-        let mut prepend: Vec<PathBuf> = Vec::new();
-        for raw in &env.path_add {
-            let ctx = EnvTemplateContext {
-                config_root: project_dir,
-                cwd,
-                env: &template_env,
-                allow_exec: true,
-            };
-            match render_env_value(raw, &ctx) {
-                Ok(value) => prepend.push(resolve_project_relative(project_dir, &value)),
-                Err(e) => warnings.push(format!("[env] _path {}: {}", raw, e)),
+        // `_venv`: activate (and optionally create) the layer's Python venv.
+        // The venv bin dir goes FOREMOST so its interpreter wins over the
+        // runtime bins; VIRTUAL_ENV is exported for tooling that checks it.
+        if let Some(venv) = &env.venv {
+            match ensure_venv(venv, layer_dir, tools).await {
+                Ok(venv_dir) => {
+                    let venv_str = venv_dir.to_string_lossy().to_string();
+                    template_env.insert("VIRTUAL_ENV".to_string(), venv_str.clone());
+                    mods.set_variables
+                        .insert("VIRTUAL_ENV".to_string(), venv_str);
+                    mods.path_prepend.insert(0, venv_bin_dir(&venv_dir));
+                }
+                Err(e) => warnings.push(format!("[env] _venv: {}", e)),
             }
         }
-        prepend.append(&mut mods.path_prepend);
-        mods.path_prepend = prepend;
     }
 
     EnvApplyResult {
         applied: true,
         warnings,
     }
+}
+
+/// The platform-specific executables directory inside a venv.
+fn venv_bin_dir(venv_dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        venv_dir.join("Scripts")
+    } else {
+        venv_dir.join("bin")
+    }
+}
+
+/// Resolve (and, with `create = true`, create) the declared venv. Creation
+/// prefers `uv venv` when uv is installed (mise model), falling back to
+/// `python -m venv` with the directory's resolved python runtime when one is
+/// active, else the PATH python.
+async fn ensure_venv(
+    venv: &crate::config::manifest::VenvConfig,
+    layer_dir: &Path,
+    tools: &IndexMap<String, crate::core::env_template::ToolTemplateInfo>,
+) -> Result<PathBuf, String> {
+    let venv_dir = resolve_project_relative(layer_dir, &venv.path);
+    // `pyvenv.cfg` is the canonical marker of an initialized venv.
+    if venv_dir.join("pyvenv.cfg").exists() {
+        return Ok(venv_dir);
+    }
+    if !venv.create {
+        return Err(format!(
+            "venv {} does not exist (set `create = true` in [env]._venv to auto-create)",
+            venv_dir.display()
+        ));
+    }
+
+    if which::which("uv").is_ok() {
+        let mut cmd = tokio::process::Command::new("uv");
+        cmd.arg("venv").arg(&venv_dir);
+        if let Some(python) = &venv.python {
+            cmd.args(["--python", python]);
+        }
+        cmd.args(&venv.uv_args);
+        cmd.current_dir(layer_dir);
+        run_venv_creation(cmd, "uv venv").await?;
+        return Ok(venv_dir);
+    }
+
+    // No uv: use the directory's resolved python runtime when available so
+    // the venv matches the pinned version, else whatever python is on PATH.
+    let python_exe = tools
+        .get("python")
+        .and_then(|tool| tool.bin.as_deref())
+        .map(|bin| {
+            Path::new(bin).join(if cfg!(windows) { "python.exe" } else { "python" })
+        })
+        .filter(|candidate| candidate.exists())
+        .map(|candidate| candidate.to_string_lossy().to_string())
+        .unwrap_or_else(|| "python".to_string());
+    let mut cmd = tokio::process::Command::new(python_exe);
+    cmd.args(["-m", "venv"]);
+    cmd.args(&venv.python_args);
+    cmd.arg(&venv_dir);
+    cmd.current_dir(layer_dir);
+    run_venv_creation(cmd, "python -m venv").await?;
+    Ok(venv_dir)
+}
+
+/// Run a venv-creation command, mapping spawn/exit failures to a warning line.
+async fn run_venv_creation(
+    mut cmd: tokio::process::Command,
+    label: &str,
+) -> Result<(), String> {
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("failed to spawn {}: {}", label, e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "{} exited with {}: {}",
+            label,
+            output.status,
+            stderr.trim()
+        ));
+    }
+    Ok(())
 }
 
 /// Resolve a possibly-relative `[env]` path against the project directory.

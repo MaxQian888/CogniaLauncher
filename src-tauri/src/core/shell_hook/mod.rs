@@ -11,7 +11,8 @@ mod generate;
 mod install;
 mod types;
 
-pub use doctor::{build_report, DoctorInputs};
+pub use doctor::{build_report, gather_report, DoctorInputs};
+pub(crate) use generate::build_dir_environment;
 pub use generate::{hook_snippet, is_supported, resolve_hook_output};
 pub use install::{all_status, install_hook, status_for, uninstall_hook, KNOWN_SHELLS};
 pub use types::*;

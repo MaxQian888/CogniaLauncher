@@ -8,12 +8,13 @@ import { useKeyboardShortcuts } from "@/hooks/shared/use-keyboard-shortcuts";
 import { useToolbox } from "@/hooks/toolbox/use-toolbox";
 import { usePluginContributions } from "@/hooks/plugins/use-plugin-contributions";
 import { useWsl } from "@/hooks/wsl/use-wsl";
+import { useProjects } from "@/hooks/projects/use-projects";
 import { useTerminalStore } from "@/lib/stores/terminal";
 import {
   getDesktopAction,
   type DesktopActionId,
 } from "@/lib/desktop-actions";
-import { isTauri, terminalLaunchProfileExternal } from "@/lib/tauri";
+import { isTauri, taskList, taskRun, terminalLaunchProfileExternal } from "@/lib/tauri";
 import { isWindows } from "@/lib/platform";
 import { getToolboxDetailPath } from "@/lib/toolbox-route";
 import { useToolboxStore } from "@/lib/stores/toolbox";
@@ -45,6 +46,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const { paste } = useCopyToClipboard();
   const { available, checkAvailability, refreshStatus, refreshDistros, status, distros } = useWsl();
   const terminalProfiles = useTerminalStore((state) => state.profiles);
+  const { trackedProjects, activeProjectPath } = useProjects();
+  const [activeProjectTasks, setActiveProjectTasks] = useState<
+    import("@/types/tasks").TaskListEntry[]
+  >([]);
   const hydrateTerminalStore = useTerminalStore((state) => state.hydrate);
   const markProfileLaunched = useTerminalStore((state) => state.markProfileLaunched);
   const [search, setSearch] = useState("");
@@ -53,10 +58,31 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     openQuickSearch: () => onOpenChange(true),
   });
 
+  // D5: active project's tasks as palette quick actions (loaded on open).
+  useEffect(() => {
+    if (!open || !activeProjectPath || !isTauri()) {
+      return;
+    }
+    let cancelled = false;
+    void taskList(activeProjectPath)
+      .then((tasks) => {
+        if (!cancelled) {
+          setActiveProjectTasks(tasks.filter((task) => !task.hide));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveProjectTasks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeProjectPath]);
+
   const navigationItems = useMemo(
     () => [
       { href: "/", label: t("nav.dashboard") },
       { href: "/environments", label: t("nav.environments") },
+      { href: "/projects", label: t("nav.projects") },
       { href: "/packages", label: t("nav.packages") },
       { href: "/providers", label: t("nav.providers") },
       { href: "/cache", label: t("nav.cache") },
@@ -191,6 +217,65 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             </CommandItem>
           ))}
         </CommandGroup>
+        {trackedProjects.length > 0 && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading={t("commandPalette.groups.projects")}>
+              {trackedProjects.map((project) => (
+                <CommandItem
+                  key={`open-${project.path}`}
+                  value={`${t("commandPalette.openProject")} ${project.name}`}
+                  onSelect={() => {
+                    router.push(
+                      `/projects/detail?path=${encodeURIComponent(project.path)}`,
+                    );
+                    closePalette();
+                  }}
+                >
+                  {t("commandPalette.openProject")}: {project.name}
+                </CommandItem>
+              ))}
+              {activeProjectTasks.map((task) => (
+                <CommandItem
+                  key={`task-${task.name}`}
+                  value={`${t("commandPalette.runTask")} ${task.name}`}
+                  onSelect={() => {
+                    if (activeProjectPath) {
+                      const runId = `palette-${Date.now()}`;
+                      toast.info(
+                        t("commandPalette.runTaskStarted", { name: task.name }),
+                      );
+                      void taskRun(activeProjectPath, [task.name], runId)
+                        .then((report) => {
+                          if (report.failed || report.trustRequired) {
+                            toast.error(
+                              t("commandPalette.runTaskFailed", {
+                                name: task.name,
+                              }),
+                            );
+                          } else {
+                            toast.success(
+                              t("commandPalette.runTaskDone", {
+                                name: task.name,
+                              }),
+                            );
+                          }
+                        })
+                        .catch((err: unknown) => {
+                          toast.error(
+                            err instanceof Error ? err.message : String(err),
+                          );
+                        });
+                    }
+                    closePalette();
+                  }}
+                >
+                  {t("commandPalette.runTask")}: {task.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
         {terminalProfiles.length > 0 && (
           <>
             <CommandSeparator />

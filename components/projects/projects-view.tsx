@@ -16,6 +16,7 @@ import { Monitor, FolderPlus, FolderGit2 } from "lucide-react";
 import { isTauri } from "@/lib/tauri";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useProjects } from "@/hooks/projects";
+import { ManifestWorkspaceDialog } from "@/components/packages/manifest/manifest-workspace-dialog";
 import { ProjectCard } from "./project-card";
 import { ShellIntegrationPanel } from "./shell-integration-panel";
 import { ShellIntegrationDoctor } from "./shell-integration-doctor";
@@ -89,6 +90,14 @@ export function ProjectsView() {
                 </span>
               </Badge>
             )}
+            <ManifestWorkspaceDialog
+              trigger={
+                <Button size="sm" variant="outline" className="gap-2">
+                  <FolderGit2 className="h-4 w-4" />
+                  {t("projects.manifestWorkspace")}
+                </Button>
+              }
+            />
             <Button size="sm" onClick={() => void add()} className="gap-2">
               <FolderPlus className="h-4 w-4" />
               {t("projects.addProject")}

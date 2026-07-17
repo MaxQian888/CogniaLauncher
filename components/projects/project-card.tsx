@@ -224,6 +224,20 @@ export function ProjectCard({
             <FileText className="h-3.5 w-3.5" />
             {t("projects.card.details")}
           </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            data-testid="project-card-open-detail"
+          >
+            <Link
+              href={`/projects/detail?path=${encodeURIComponent(project.path)}`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {t("projects.card.openDetail")}
+            </Link>
+          </Button>
         </div>
       </CardContent>
 

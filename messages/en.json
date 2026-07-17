@@ -34,6 +34,7 @@
     "error": "Error",
     "save": "Save",
     "cancel": "Cancel",
+    "back": "Back",
     "reset": "Reset",
     "delete": "Delete",
     "edit": "Edit",
@@ -64,6 +65,9 @@
     "browse": "Browse",
     "copy": "Copy",
     "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "dismiss": "Dismiss",
+    "enabled": "Enabled",
     "done": "Done",
     "all": "All",
     "saved": "Saved",
@@ -97,6 +101,43 @@
   },
   "projects": {
     "title": "Projects",
+    "manifestWorkspace": "Manifest workspace",
+    "activeBadge": "active",
+    "tasks": {
+      "title": "Tasks",
+      "description": "Project tasks from cognia.toml [tasks] and cognia-tasks/ scripts",
+      "run": "Run",
+      "upToDate": "up-to-date",
+      "stale": "stale",
+      "fileTask": "File task (cognia-tasks/)",
+      "empty": "No tasks defined. Add a [tasks] table to cognia.toml or scripts under cognia-tasks/.",
+      "output": "Output",
+      "trustRequired": "Tasks did not run: the defining manifest layer is not trusted. Review and trust the project first.",
+      "showHidden": "Show hidden",
+      "hideHidden": "Hide hidden"
+    },
+    "configChain": {
+      "title": "Config chain",
+      "description": "Which cognia.toml / cognia.local.toml layer decides every active value",
+      "layers": "Layers (outermost first — nearer layers win)",
+      "empty": "No cognia.toml / cognia.local.toml found for this directory.",
+      "precedenceNote": "Per key: the nearest layer wins; [tasks] replace per name; hooks run for every layer.",
+      "parseErrors": "Unparsable layers (ignored)",
+      "environments": "Environments",
+      "envVars": "[env] variables",
+      "tasks": "Tasks",
+      "aliases": "Version aliases",
+      "hooks": "Hooks",
+      "localLayer": "cognia.local.toml — personal overlay (not committed)",
+      "projectLayer": "cognia.toml — shared project manifest",
+      "untrustedLayer": "Layer is not trusted — its [env]/hooks/tasks are inert until granted"
+    },
+    "detail": {
+      "detectedEnvironments": "Detected environments",
+      "notSpecified": "No project specified",
+      "notSpecifiedDesc": "Open a project from the Projects page to view its detail.",
+      "goToProjects": "Go to Projects"
+    },
     "description": "Track multi-language project workspaces and manage shell integration",
     "desktopOnly": "Projects require the desktop app",
     "desktopOnlyDescription": "Project tracking and shell integration are only available in the CogniaLauncher desktop application.",
@@ -110,6 +151,7 @@
       "description": "Add a project folder to detect its environments, manifest, and profiles."
     },
     "card": {
+      "openDetail": "Open page",
       "activeProject": "Active: {name}",
       "moreActions": "More actions",
       "details": "Manifest",
@@ -179,6 +221,7 @@
       "revokeConfirmDescription": "Auto-activation will stop for this project until you trust it again."
     },
     "env": {
+      "venv": "Auto-venv",
       "title": "Environment variables ([env])",
       "dotenvFiles": "Dotenv files",
       "pathAdditions": "PATH additions",
@@ -2101,6 +2144,9 @@
       "statsOverview": "Stats Overview",
       "statsOverviewDesc": "Key metrics at a glance",
       "environmentChart": "Environment Distribution",
+      "projects": "Projects",
+      "projectsDesc": "Tracked project workspaces with their detected environments",
+      "projectsViewAll": "View all projects",
       "environmentChartDesc": "Visual breakdown of environments and versions",
       "packageChart": "Package Statistics",
       "packageChartDesc": "Packages grouped by provider",
@@ -3208,6 +3254,11 @@
       "tabCleanup": "Cleanup",
       "tabLock": "Lock",
       "dumpDescription": "Write the currently installed packages into the manifest.",
+      "classicDescription": "Classic JSON package-list export/import.",
+      "exportClassic": "Export classic JSON",
+      "importClassic": "Import classic JSON",
+      "exportClassicDone": "Classic package list exported",
+      "importClassicDone": "Classic package list imported into the manifest",
       "includeVersions": "Record exact versions",
       "merge": "Merge into existing manifest",
       "dumpAction": "Dump installed packages",
@@ -5138,7 +5189,9 @@
     "detectionStrategyDesc": "How a version is chosen when several sources declare one (e.g. .nvmrc, pyproject.toml, .tool-versions, mise.toml, cognia.toml).",
     "detectionFirstAvailable": "First available (tool-native first)",
     "detectionPreferCognia": "Prefer cognia.toml",
-    "detectionOnlyCognia": "Only cognia.toml"
+    "detectionOnlyCognia": "Only cognia.toml",
+    "envSyncGlobalPathRegistry": "Sync global switches to the persistent PATH",
+    "envSyncGlobalPathRegistryDesc": "Windows: mirror a global version switch into the user PATH (registry, with change broadcast) so new terminals and GUI apps pick it up without re-login. Modifies the account-level PATH."
   },
   "validation": {
     "mustBeNumber": "Must be a number",
@@ -5482,6 +5535,11 @@
     "system": "System"
   },
   "commandPalette": {
+    "openProject": "Open project",
+    "runTask": "Run task",
+    "runTaskStarted": "Task {name} started",
+    "runTaskDone": "Task {name} succeeded",
+    "runTaskFailed": "Task {name} failed or needs trust",
     "buttonLabel": "Open command palette (Ctrl+K)",
     "open": "Open command palette",
     "placeholder": "Search commands...",
@@ -5490,6 +5548,7 @@
     "detectNoMatch": "No tool matched the clipboard content",
     "detectEmpty": "Clipboard is empty",
     "groups": {
+      "projects": "Projects",
       "navigation": "Navigation",
       "actions": "Actions",
       "terminalProfiles": "Terminal Profiles",

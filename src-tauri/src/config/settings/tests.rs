@@ -1927,3 +1927,22 @@ fn test_shortcuts_empty_string_allowed() {
     assert_eq!(s.shortcuts.toggle_window, "");
     assert_eq!(s.get_value("shortcuts.toggle_window"), Some("".into()));
 }
+
+#[test]
+fn sync_global_path_registry_roundtrips() {
+    let mut s = Settings::default();
+    assert_eq!(
+        s.get_value("env_management.sync_global_path_registry"),
+        Some("false".to_string())
+    );
+    s.set_value("env_management.sync_global_path_registry", "true")
+        .unwrap();
+    assert!(s.env_management.sync_global_path_registry);
+    assert_eq!(
+        s.get_value("env_management.sync_global_path_registry"),
+        Some("true".to_string())
+    );
+    assert!(s
+        .set_value("env_management.sync_global_path_registry", "bogus")
+        .is_err());
+}

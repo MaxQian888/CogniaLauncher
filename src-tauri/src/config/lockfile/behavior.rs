@@ -67,15 +67,32 @@ impl Lockfile {
     }
 
     pub fn lock_environment(&mut self, env_type: &str, version: &str, provider: &str) {
+        self.lock_environment_with_artifact(env_type, version, provider, None);
+    }
+
+    /// Lock an environment version together with its download artifact
+    /// provenance (direct-download providers only; see `LockedEnvironment`).
+    pub fn lock_environment_with_artifact(
+        &mut self,
+        env_type: &str,
+        version: &str,
+        provider: &str,
+        artifact: Option<LockedArtifact>,
+    ) {
         self.environments.insert(
             env_type.to_string(),
             LockedEnvironment {
                 version: version.to_string(),
                 provider: provider.to_string(),
+                artifact,
                 resolved_at: Utc::now(),
             },
         );
         self.generated_at = Utc::now();
+    }
+
+    pub fn get_environment(&self, env_type: &str) -> Option<&LockedEnvironment> {
+        self.environments.get(env_type)
     }
 
     pub fn lock_package(&mut self, package: LockedPackage) {

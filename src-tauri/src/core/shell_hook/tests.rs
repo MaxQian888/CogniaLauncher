@@ -57,7 +57,13 @@ fn rewrite_block_replaces_and_strips() {
 
 #[tokio::test]
 async fn resolve_for_empty_dir_yields_no_activation() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempfile::tempdir().unwrap();
+    // Isolate the session-pin store: a real global session pin on the host
+    // would otherwise inject an activation into this hermetic test.
+    crate::core::session_pin::set_test_store_path(dir.path().join("session_pins.json"));
     let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
     let manager = EnvironmentManager::new(registry);
 
@@ -72,15 +78,19 @@ async fn resolve_for_empty_dir_yields_no_activation() {
     assert!(output.activated.is_empty());
     // With no detected environments and no prior activation, nothing is active.
     assert!(output.active_dir.is_none());
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
-async fn untrusted_cognia_toml_blocks_activation_with_prompt() {
-    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK.lock().unwrap();
+async fn untrusted_layer_env_is_skipped_with_prompt() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let reg_dir = tempfile::tempdir().unwrap();
     crate::core::manifest_trust::set_test_registry_path(
         reg_dir.path().join("trusted_manifests.json"),
     );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
 
     let project = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -98,7 +108,8 @@ async fn untrusted_cognia_toml_blocks_activation_with_prompt() {
     )
     .await;
 
-    // Untrusted [env] manifest: no activation, prompt surfaced, notice emitted.
+    // Untrusted [env] layer: its security surface is inert, prompt surfaced,
+    // notice emitted every prompt (direnv model).
     assert!(output.activated.is_empty());
     assert!(output.active_dir.is_none());
     let prompt = output.trust_required.expect("trust prompt expected");
@@ -109,11 +120,118 @@ async fn untrusted_cognia_toml_blocks_activation_with_prompt() {
     assert!(!output.script.contains("APP_ENV"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
+}
+
+#[tokio::test]
+async fn local_overlay_env_wins_over_project_layer() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reg_dir = tempfile::tempdir().unwrap();
+    crate::core::manifest_trust::set_test_registry_path(
+        reg_dir.path().join("trusted_manifests.json"),
+    );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
+
+    let project = tempfile::tempdir().unwrap();
+    let project_manifest = project.path().join("cognia.toml");
+    let local_manifest = project.path().join("cognia.local.toml");
+    // Distinctive sentinels — a plain word like "shared" can occur in the
+    // machine PATH that the emitted script re-exports.
+    std::fs::write(&project_manifest, "[env]\nAPP_ENV = \"cognia-vf-project\"\n").unwrap();
+    std::fs::write(&local_manifest, "[env]\nAPP_ENV = \"cognia-vf-local\"\n").unwrap();
+
+    // Both layers need their own trust grant.
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    for path in [&project_manifest, &local_manifest] {
+        let manifest = crate::config::manifest::Manifest::load(path).await.unwrap();
+        reg.grant(
+            &crate::core::manifest_trust::canonical_manifest_path(path),
+            &crate::core::manifest_trust::manifest_security_hash(&manifest),
+        );
+    }
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let manager = EnvironmentManager::new(registry);
+    let output = resolve_hook_output(
+        crate::platform::env::ShellType::Bash,
+        project.path(),
+        &manager,
+    )
+    .await;
+
+    assert!(output.trust_required.is_none());
+    // The local overlay's value wins (later layer overrides per key).
+    assert!(output.script.contains("cognia-vf-local"));
+    assert!(!output.script.contains("cognia-vf-project"));
+
+    crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
+}
+
+#[tokio::test]
+async fn ancestor_and_child_layers_merge_with_child_root_context() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reg_dir = tempfile::tempdir().unwrap();
+    crate::core::manifest_trust::set_test_registry_path(
+        reg_dir.path().join("trusted_manifests.json"),
+    );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
+
+    let root = tempfile::tempdir().unwrap();
+    let child_dir = root.path().join("app");
+    std::fs::create_dir_all(&child_dir).unwrap();
+    let root_manifest = root.path().join("cognia.toml");
+    let child_manifest = child_dir.join("cognia.toml");
+    // The child's templated var proves each layer renders against ITS OWN
+    // config_root, and that a child var may reference an ancestor's var.
+    std::fs::write(&root_manifest, "[env]\nROOT_VAR = \"from-root\"\n").unwrap();
+    std::fs::write(
+        &child_manifest,
+        "[env]\nCHILD_COPY = \"{{ env.ROOT_VAR }}\"\nCHILD_ROOT = \"{{ config_root }}\"\n",
+    )
+    .unwrap();
+
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    for path in [&root_manifest, &child_manifest] {
+        let manifest = crate::config::manifest::Manifest::load(path).await.unwrap();
+        reg.grant(
+            &crate::core::manifest_trust::canonical_manifest_path(path),
+            &crate::core::manifest_trust::manifest_security_hash(&manifest),
+        );
+    }
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let manager = EnvironmentManager::new(registry);
+    let output =
+        resolve_hook_output(crate::platform::env::ShellType::Bash, &child_dir, &manager).await;
+
+    assert!(output.trust_required.is_none());
+    // Ancestor var exported, and the child's cross-layer reference resolved
+    // to the same value (so "from-root" appears at least twice).
+    assert!(output.script.matches("from-root").count() >= 2);
+    // Every template rendered — the child's {{ config_root }} included.
+    assert!(!output.script.contains("{{"));
+    assert!(output.script.contains("CHILD_ROOT"));
+
+    crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
 async fn trusted_cognia_toml_injects_env_block() {
-    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK.lock().unwrap();
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let reg_dir = tempfile::tempdir().unwrap();
     let reg_path = reg_dir.path().join("trusted_manifests.json");
     crate::core::manifest_trust::set_test_registry_path(reg_path.clone());
@@ -151,11 +269,14 @@ async fn trusted_cognia_toml_injects_env_block() {
     assert!(output.script.to_lowercase().contains("bin"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
 async fn trusted_cognia_toml_renders_templated_env() {
-    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK.lock().unwrap();
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let reg_dir = tempfile::tempdir().unwrap();
     let reg_path = reg_dir.path().join("trusted_manifests.json");
     crate::core::manifest_trust::set_test_registry_path(reg_path.clone());
@@ -198,6 +319,7 @@ async fn trusted_cognia_toml_renders_templated_env() {
     assert!(output.script.contains("/sub") || output.script.contains("\\sub"));
 
     crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }
 
 #[tokio::test]
@@ -222,4 +344,167 @@ async fn merged_modifications_fold_multiple_providers() {
     assert_eq!(merged.path_prepend.len(), 2);
     assert_eq!(merged.set_variables.get("A_VAR").map(String::as_str), Some("1"));
     assert_eq!(merged.set_variables.get("B_VAR").map(String::as_str), Some("2"));
+}
+
+#[tokio::test]
+async fn venv_activation_exports_virtual_env_and_prepends_bin() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reg_dir = tempfile::tempdir().unwrap();
+    crate::core::manifest_trust::set_test_registry_path(
+        reg_dir.path().join("trusted_manifests.json"),
+    );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
+
+    let project = tempfile::tempdir().unwrap();
+    let manifest_path = project.path().join("cognia.toml");
+    std::fs::write(&manifest_path, "[env]\n_venv = \".venv\"\n").unwrap();
+    // Pre-create the venv marker so activation needs no interpreter.
+    let venv_dir = project.path().join(".venv");
+    std::fs::create_dir_all(&venv_dir).unwrap();
+    std::fs::write(venv_dir.join("pyvenv.cfg"), "home = /usr\n").unwrap();
+
+    let manifest = crate::config::manifest::Manifest::load(&manifest_path)
+        .await
+        .unwrap();
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    reg.grant(
+        &crate::core::manifest_trust::canonical_manifest_path(&manifest_path),
+        &crate::core::manifest_trust::manifest_security_hash(&manifest),
+    );
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let manager = EnvironmentManager::new(registry);
+    let output = resolve_hook_output(
+        crate::platform::env::ShellType::Bash,
+        project.path(),
+        &manager,
+    )
+    .await;
+
+    assert!(output.trust_required.is_none());
+    assert!(output.script.contains("VIRTUAL_ENV"));
+    let bin_component = if cfg!(windows) { "Scripts" } else { "bin" };
+    assert!(output.script.contains(bin_component));
+
+    crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
+}
+
+#[tokio::test]
+async fn missing_venv_without_create_warns_and_continues() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reg_dir = tempfile::tempdir().unwrap();
+    crate::core::manifest_trust::set_test_registry_path(
+        reg_dir.path().join("trusted_manifests.json"),
+    );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
+
+    let project = tempfile::tempdir().unwrap();
+    let manifest_path = project.path().join("cognia.toml");
+    std::fs::write(
+        &manifest_path,
+        "[env]\nAPP_ENV = \"dev\"\n_venv = \".venv\"\n",
+    )
+    .unwrap();
+
+    let manifest = crate::config::manifest::Manifest::load(&manifest_path)
+        .await
+        .unwrap();
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    reg.grant(
+        &crate::core::manifest_trust::canonical_manifest_path(&manifest_path),
+        &crate::core::manifest_trust::manifest_security_hash(&manifest),
+    );
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let manager = EnvironmentManager::new(registry);
+    let output = resolve_hook_output(
+        crate::platform::env::ShellType::Bash,
+        project.path(),
+        &manager,
+    )
+    .await;
+
+    // Activation proceeds (APP_ENV exported) with a warning notice for the
+    // missing venv; VIRTUAL_ENV is NOT set.
+    assert!(output.trust_required.is_none());
+    assert!(output.script.contains("APP_ENV"));
+    assert!(output.script.contains("_venv"));
+    assert!(!output.script.contains("VIRTUAL_ENV"));
+
+    crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
+}
+
+#[tokio::test]
+async fn enter_hook_runs_on_activation_with_activated_env() {
+    let _guard = crate::core::manifest_trust::TEST_TRUST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reg_dir = tempfile::tempdir().unwrap();
+    crate::core::manifest_trust::set_test_registry_path(
+        reg_dir.path().join("trusted_manifests.json"),
+    );
+    crate::core::session_pin::set_test_store_path(reg_dir.path().join("session_pins.json"));
+
+    let project = tempfile::tempdir().unwrap();
+    let manifest_path = project.path().join("cognia.toml");
+    // The enter hook proves it ran (marker file) AND that it saw the
+    // activated [env] var in its process environment.
+    let hook_cmd = if cfg!(windows) {
+        "cmd /c echo %HOOK_SEES%> entered.txt"
+    } else {
+        "sh -c 'echo $HOOK_SEES > entered.txt'"
+    };
+    std::fs::write(
+        &manifest_path,
+        format!(
+            "[env]\nHOOK_SEES = \"activated-value\"\n\n[hooks]\nenter = [{{ run = \"{}\" }}]\n",
+            hook_cmd
+        ),
+    )
+    .unwrap();
+
+    let manifest = crate::config::manifest::Manifest::load(&manifest_path)
+        .await
+        .unwrap();
+    let mut reg = crate::core::manifest_trust::TrustRegistry::load()
+        .await
+        .unwrap();
+    reg.grant(
+        &crate::core::manifest_trust::canonical_manifest_path(&manifest_path),
+        &crate::core::manifest_trust::manifest_security_hash(&manifest),
+    );
+    reg.save().await.unwrap();
+
+    let registry = Arc::new(RwLock::new(ProviderRegistry::new()));
+    let manager = EnvironmentManager::new(registry);
+    let output = resolve_hook_output(
+        crate::platform::env::ShellType::Bash,
+        project.path(),
+        &manager,
+    )
+    .await;
+
+    assert!(output.trust_required.is_none());
+    let marker = project.path().join("entered.txt");
+    assert!(marker.exists(), "enter hook did not run");
+    let content = std::fs::read_to_string(&marker).unwrap();
+    assert!(
+        content.contains("activated-value"),
+        "enter hook did not see the activated env, saw: {content}"
+    );
+
+    crate::core::manifest_trust::clear_test_registry_path();
+    crate::core::session_pin::clear_test_store_path();
 }

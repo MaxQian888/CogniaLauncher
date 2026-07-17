@@ -895,6 +895,16 @@ impl Provider for ZigProvider {
 
 #[async_trait]
 impl EnvironmentProvider for ZigProvider {
+    async fn version_artifact(
+        &self,
+        version: &str,
+    ) -> Option<crate::provider::traits::EnvVersionArtifact> {
+        // The ziglang.org download index carries both the tarball URL and its
+        // published shasum for the running platform.
+        let (url, sha256) = self.get_download_url(version).await.ok()?;
+        Some(crate::provider::traits::EnvVersionArtifact { url, sha256 })
+    }
+
     async fn list_installed_versions(&self) -> CogniaResult<Vec<InstalledVersion>> {
         let current = self.get_current_version().await?.unwrap_or_default();
         let installed = self.scan_installed_versions()?;

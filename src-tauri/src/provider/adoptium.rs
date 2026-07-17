@@ -758,6 +758,25 @@ impl Provider for AdoptiumProvider {
 
 #[async_trait]
 impl EnvironmentProvider for AdoptiumProvider {
+    async fn version_artifact(
+        &self,
+        version: &str,
+    ) -> Option<crate::provider::traits::EnvVersionArtifact> {
+        // The Adoptium API's release assets carry the package link plus its
+        // published sha256 for the running platform.
+        let feature_version = Self::parse_feature_version(version)
+            .or_else(|| version.parse::<u32>().ok())?;
+        let assets = self.fetch_feature_releases(feature_version).await.ok()?;
+        let asset = assets
+            .iter()
+            .find(|asset| asset.version.full_version() == version)
+            .or_else(|| assets.first())?;
+        Some(crate::provider::traits::EnvVersionArtifact {
+            url: asset.binary.package.link.clone(),
+            sha256: asset.binary.package.checksum.clone(),
+        })
+    }
+
     async fn list_installed_versions(&self) -> CogniaResult<Vec<InstalledVersion>> {
         let current = self.get_current_version().await?.unwrap_or_default();
         let installed = self.scan_installed_versions()?;

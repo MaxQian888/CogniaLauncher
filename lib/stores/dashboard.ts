@@ -172,6 +172,7 @@ export type WidgetType =
   | 'provider-health-matrix'
   | 'recent-activity-feed'
   | 'git-quick-access'
+  | 'projects'
   | 'download-live'
   | 'log-alerts'
   | 'package-conflicts'
@@ -491,6 +492,17 @@ export const WIDGET_DEFINITIONS: Record<WidgetType, WidgetDefinition> = {
       supportedModes: ['feed'],
       defaultMode: 'feed',
     },
+    ...MULTI_INSTANCE_POLICY,
+  },
+  projects: {
+    type: 'projects',
+    titleKey: 'dashboard.widgets.projects',
+    descriptionKey: 'dashboard.widgets.projectsDesc',
+    icon: 'FolderGit2',
+    defaultSize: 'md',
+    minSize: 'sm',
+    category: 'lists',
+    dataSources: ['environments'],
     ...MULTI_INSTANCE_POLICY,
   },
   'git-quick-access': {

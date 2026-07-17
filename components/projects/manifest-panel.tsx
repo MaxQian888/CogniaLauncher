@@ -18,6 +18,7 @@ import { ManifestApplyResult } from "./manifest-apply-result";
 import { ProjectEnvEditor } from "./project-env-editor";
 import {
   MANIFEST_ENV_FILES_KEY,
+  MANIFEST_ENV_VENV_KEY,
   MANIFEST_ENV_PATH_KEY,
   type ManifestApplyReport,
   type ManifestDocument,
@@ -109,6 +110,22 @@ export function ManifestPanel({
   const pathAdditions = Array.isArray(envBlock[MANIFEST_ENV_PATH_KEY])
     ? (envBlock[MANIFEST_ENV_PATH_KEY] as string[])
     : [];
+  // `_venv`: string shorthand or table — render a human chip either way.
+  const venvRaw = envBlock[MANIFEST_ENV_VENV_KEY];
+  const venvChip = (() => {
+    if (typeof venvRaw === "string") return venvRaw;
+    if (venvRaw && typeof venvRaw === "object" && !Array.isArray(venvRaw)) {
+      const venv = venvRaw as import("@/types/manifest").ManifestVenvConfig;
+      const details = [
+        venv.create ? "create" : null,
+        venv.python ? `python ${venv.python}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      return details ? `${venv.path ?? ".venv"} (${details})` : (venv.path ?? ".venv");
+    }
+    return null;
+  })();
   const hasEnvBlock =
     staticVars.length > 0 ||
     unsetVars.length > 0 ||
@@ -154,6 +171,13 @@ export function ManifestPanel({
               })}
             </TableBody>
           </Table>
+        )}
+
+        {venvChip && (
+          <p className="text-xs text-muted-foreground" data-testid="manifest-venv-chip">
+            {t("projects.env.venv")}:{" "}
+            <span className="font-mono">{venvChip}</span>
+          </p>
         )}
 
         {onSaveEnv ? (

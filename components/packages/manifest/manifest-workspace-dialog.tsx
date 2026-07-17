@@ -39,6 +39,7 @@ import {
   ShieldQuestion,
 } from "lucide-react";
 import { toast } from "sonner";
+import * as tauri from "@/lib/tauri";
 import type {
   CheckEntryStatus,
   ManifestApplyReport,
@@ -88,6 +89,43 @@ export function ManifestWorkspaceDialog({
   } = useManifest({ kind: "global" });
 
   const [projectDir, setProjectDir] = useState("");
+
+  /** D2: classic JSON export/import (↔ .tool-versions-era package lists). */
+  const handleExportClassic = useCallback(async () => {
+    try {
+      const list = await tauri.manifestExportClassic(scope);
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const target = await save({
+        defaultPath: "cognia-packages.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!target) return;
+      const { writeTextFile } = await import("@tauri-apps/plugin-fs");
+      await writeTextFile(target, JSON.stringify(list, null, 2));
+      toast.success(t("packages.manifest.exportClassicDone"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }, [scope, t]);
+
+  const handleImportClassic = useCallback(async () => {
+    try {
+      const { open: openDialog } = await import("@tauri-apps/plugin-dialog");
+      const selected = await openDialog({
+        multiple: false,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!selected || Array.isArray(selected)) return;
+      const { readTextFile } = await import("@tauri-apps/plugin-fs");
+      const content = await readTextFile(selected);
+      await tauri.manifestImportClassic(scope, JSON.parse(content));
+      toast.success(t("packages.manifest.importClassicDone"));
+      await refreshPaths();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }, [scope, refreshPaths, t]);
+
   const [includeVersions, setIncludeVersions] = useState(true);
   const [mergeDump, setMergeDump] = useState(false);
   const [respectLock, setRespectLock] = useState(true);
@@ -362,6 +400,29 @@ export function ManifestWorkspaceDialog({
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {t("packages.manifest.dumpAction")}
             </Button>
+            <div className="flex items-center gap-2 border-t pt-3">
+              <p className="mr-auto text-xs text-muted-foreground">
+                {t("packages.manifest.classicDescription")}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleExportClassic()}
+                disabled={busy}
+                data-testid="manifest-export-classic"
+              >
+                {t("packages.manifest.exportClassic")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleImportClassic()}
+                disabled={busy}
+                data-testid="manifest-import-classic"
+              >
+                {t("packages.manifest.importClassic")}
+              </Button>
+            </div>
           </TabsContent>
 
           {/* Check */}

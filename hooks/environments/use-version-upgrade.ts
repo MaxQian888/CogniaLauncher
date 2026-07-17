@@ -8,12 +8,6 @@ import type { UpgradeContext, UpgradeMode, UpgradePhase } from '@/types/environm
 export type { UpgradeContext };
 
 interface UseVersionUpgradeOptions {
-  /** Install driver (from useEnvironments — drives the progress dialog). */
-  installVersion: (
-    envType: string,
-    version: string,
-    providerId?: string,
-  ) => Promise<void>;
   /** Global pin driver (from useEnvironments — keeps the store in sync). */
   setGlobalVersion: (
     envType: string,
@@ -61,7 +55,6 @@ function buildPinRequest(
  * Dialogs stay owned by the page; this hook only sequences open/close flags.
  */
 export function useVersionUpgrade({
-  installVersion,
   setGlobalVersion,
   onCompleted,
 }: UseVersionUpgradeOptions) {
@@ -112,22 +105,29 @@ export function useVersionUpgrade({
       setLastDiff(null);
 
       try {
-        // 1. Install the target when it isn't already the active resolution.
-        if (report.currentResolved !== toVersion) {
-          setPhase('installing');
-          await installVersion(report.envType, toVersion, report.providerId);
-        }
-
-        // 2. Pin update: global pins switch the provider's global version;
-        //    file pins are written back format-preserving.
+        // 1+2. Install + pin update run as ONE backend orchestration
+        //    (env_upgrade): resolve target, install when missing, then either
+        //    switch the global version or write the file pin back format-
+        //    preserving. Migration/cleanup stay interactive dialogs here, so
+        //    the backend flags are off.
+        setPhase('installing');
+        const result = await tauri.envUpgrade(
+          report.envType,
+          report.pinSourcePath ?? '.',
+          mode === 'upgrade' ? { kind: 'matching' } : { kind: 'bump' },
+          {
+            providerId: report.providerId,
+            writeBack: true,
+            migratePackages: false,
+            cleanupOld: false,
+          },
+        );
         setPhase('pinning');
-        if (!report.pinSourceType || report.pinSourceType === 'global') {
+        setLastDiff(result.pinDiff ?? null);
+        // Keep the environments store in sync when the backend switched the
+        // global version (no store event flows from a backend-only switch).
+        if (result.globalSwitched) {
           await setGlobalVersion(report.envType, toVersion, report.providerId);
-        } else {
-          const request = buildPinRequest(report, toVersion);
-          if (request) {
-            setLastDiff(await tauri.envPinWriteback(request));
-          }
         }
 
         // 3. Offer package migration when an old version remains.
@@ -142,7 +142,7 @@ export function useVersionUpgrade({
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [installVersion, setGlobalVersion, finish],
+    [setGlobalVersion, finish],
   );
 
   /** Open the diff preview for the pin write a report would perform. */

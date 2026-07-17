@@ -390,6 +390,17 @@ pub struct ProviderStatus {
     pub platforms: Vec<Platform>,
 }
 
+/// Download artifact provenance for a directly-downloaded runtime version
+/// (see [`EnvironmentProvider::version_artifact`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnvVersionArtifact {
+    /// The platform-specific download URL for the running host.
+    pub url: String,
+    /// Publisher-supplied sha256, when the source index provides one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledVersion {
     pub version: String,
@@ -527,6 +538,15 @@ pub mod system_detection {
 #[async_trait]
 pub trait EnvironmentProvider: Provider {
     async fn list_installed_versions(&self) -> CogniaResult<Vec<InstalledVersion>>;
+
+    /// Download artifact provenance for a version (URL + published sha256),
+    /// for providers that install by DIRECT DOWNLOAD (zig, adoptium, …).
+    /// Feeds the lockfile's environment artifact records so frozen applies
+    /// can verify supply-chain integrity. Shell-out providers (nvm, pyenv, …)
+    /// have no stable artifact and keep the `None` default.
+    async fn version_artifact(&self, _version: &str) -> Option<EnvVersionArtifact> {
+        None
+    }
 
     async fn get_current_version(&self) -> CogniaResult<Option<String>>;
 

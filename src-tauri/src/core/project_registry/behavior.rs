@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::config::manifest::Manifest;
+use crate::config::manifest::ManifestChain;
 use crate::core::environment::EnvironmentManager;
 use crate::error::{CogniaError, CogniaResult};
 use crate::provider::ProviderRegistry;
@@ -121,11 +121,14 @@ impl ProjectRegistry {
             )));
         }
 
-        let manifest = Manifest::load_from_dir(&dir).await.ok().flatten();
-        let has_manifest = manifest.is_some();
-        let name = manifest
-            .as_ref()
-            .and_then(|m| m.project.name.clone())
+        // The full layer chain governs the project: an ancestor cognia.toml or
+        // a local overlay counts as manifest presence too (mise hierarchy).
+        let chain = ManifestChain::discover(&dir).await;
+        let has_manifest = !chain.is_empty();
+        let name = chain
+            .merged()
+            .project
+            .name
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| basename(&key));
 
@@ -160,11 +163,7 @@ impl ProjectRegistry {
         let key = canonical_key(path);
         let dir = PathBuf::from(&key);
         let detected = self.detect_snapshots(&dir).await;
-        let has_manifest = Manifest::load_from_dir(&dir)
-            .await
-            .ok()
-            .flatten()
-            .is_some();
+        let has_manifest = !ManifestChain::discover(&dir).await.is_empty();
 
         let project = self.projects.get_mut(&key).ok_or_else(|| {
             CogniaError::Config(format!("Project is not tracked: {}", key))
