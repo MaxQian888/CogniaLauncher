@@ -3,6 +3,7 @@ import {
   baseJestConfig,
   createProjectJestConfig,
   createScopedProjectConfig,
+  junitReporterOptions,
 } from "./jest.shared.mts";
 
 const baseGlobalThreshold = baseJestConfig.coverageThreshold?.global ?? {};
@@ -637,4 +638,16 @@ export default {
   coverageProvider: "v8",
   forceExit: process.env.JEST_FORCE_EXIT === "true",
   projects: resolvedProjects,
+  // Reporters are a global (not per-project) Jest option; this is the only
+  // place a reporter entry takes effect. CI uploads coverage/junit.xml.
+  reporters: [
+    "default",
+    [
+      "jest-junit",
+      {
+        ...junitReporterOptions,
+        outputDirectory: "coverage",
+      },
+    ],
+  ],
 } satisfies Config;

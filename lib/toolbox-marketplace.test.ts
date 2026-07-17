@@ -339,7 +339,7 @@ describe("toolbox marketplace helpers", () => {
 
     expect(listings[0]).toMatchObject({
       installState: "installed",
-      blockedReason: "Desktop runtime is required for plugin installation.",
+      blockedReason: { key: "toolbox.marketplace.reason.desktopRequired" },
     });
   });
 
@@ -550,9 +550,9 @@ describe("toolbox marketplace helpers", () => {
       isDesktop: false,
     });
     expect(nonDesktopListings[0]?.installState).toBe("blocked");
-    expect(nonDesktopListings[0]?.blockedReason).toBe(
-      "Desktop runtime is required for plugin installation.",
-    );
+    expect(nonDesktopListings[0]?.blockedReason).toEqual({
+      key: "toolbox.marketplace.reason.desktopRequired",
+    });
 
     const contractBlockedListings = buildMarketplaceListings(catalog, {
       installedPlugins: [],
@@ -563,9 +563,10 @@ describe("toolbox marketplace helpers", () => {
       (listing) => listing.id === "contract-plugin",
     );
     expect(contractBlocked?.installState).toBe("blocked");
-    expect(contractBlocked?.blockedReason).toBe(
-      "Requires tool contract 999.0.0.",
-    );
+    expect(contractBlocked?.blockedReason).toEqual({
+      key: "toolbox.marketplace.reason.contractVersion",
+      params: { version: "999.0.0" },
+    });
   });
 
   it("keeps deterministic ordering when sort keys tie", () => {

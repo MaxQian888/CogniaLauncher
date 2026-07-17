@@ -21,7 +21,19 @@ const forwardedArgs = process.argv.slice(2).filter((arg, index) => {
   return !(index === 0 && arg === "--");
 });
 
-const workerArgs = process.platform === "win32" ? ["--runInBand"] : [];
+// On Windows dev machines, cap workers at half the logical cores so the
+// suite parallelizes without starving the rest of the machine. Elsewhere
+// (including CI) Jest's own default applies. Skipped when the caller passes
+// an explicit worker flag.
+const hasWorkerFlag = forwardedArgs.some(
+  (arg) =>
+    arg === "-i" ||
+    arg === "--runInBand" ||
+    arg === "-w" ||
+    arg.startsWith("--maxWorkers"),
+);
+const workerArgs =
+  process.platform === "win32" && !hasWorkerFlag ? ["--maxWorkers=50%"] : [];
 const jestArgs = [
   "exec",
   "jest",

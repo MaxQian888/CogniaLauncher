@@ -89,7 +89,7 @@ describe("AccentColorPicker", () => {
       />,
     );
 
-    const group = screen.getByRole("group");
+    const group = screen.getByRole("radiogroup");
     expect(group).toHaveAttribute("aria-labelledby", "my-label");
     expect(group).toHaveAttribute("aria-describedby", "my-desc");
   });
@@ -97,7 +97,7 @@ describe("AccentColorPicker", () => {
   it("omits aria attributes when not provided", () => {
     render(<AccentColorPicker {...defaultProps} />);
 
-    const group = screen.getByRole("group");
+    const group = screen.getByRole("radiogroup");
     expect(group).not.toHaveAttribute("aria-labelledby");
     expect(group).not.toHaveAttribute("aria-describedby");
   });

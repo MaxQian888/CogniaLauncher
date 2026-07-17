@@ -37,7 +37,6 @@ export type ScopedProjectDefinition = {
   coverageDirectory?: string;
   coverageThreshold?: Config["coverageThreshold"];
   roots?: string[];
-  reporters?: Config["reporters"];
 };
 
 export const baseJestConfig: Config = {
@@ -62,14 +61,11 @@ export const baseJestConfig: Config = {
     "/out/",
     "/coverage/",
   ],
-  coverageReporters: [
-    "json",
-    "text",
-    "lcov",
-    "html",
-    "clover",
-    "cobertura",
-  ],
+  // "text" feeds the console summary; "lcov" produces lcov.info plus the
+  // lcov-report/ HTML that CI reads. The other istanbul formats (json, html,
+  // clover, cobertura) had no consumers — re-add cobertura if the commented
+  // CodeCoverageSummary step in ci.yml is ever enabled.
+  coverageReporters: ["text", "lcov"],
   coverageThreshold: {
     global: {
       branches: 60,
@@ -107,15 +103,16 @@ export const baseJestConfig: Config = {
     "<rootDir>/out/",
     "<rootDir>/.next/",
   ],
-  reporters: [
-    "default",
-    [
-      "jest-junit",
-      {
-        ...junitReporterOptions,
-        outputDirectory: "coverage",
-      },
-    ],
+  // Restrict the file crawl to directories that actually contain tests and
+  // their fixtures; without this every project crawls the whole repository,
+  // including src-tauri/target (tens of thousands of build artifacts).
+  roots: [
+    "<rootDir>/__mocks__",
+    "<rootDir>/app",
+    "<rootDir>/components",
+    "<rootDir>/hooks",
+    "<rootDir>/lib",
+    "<rootDir>/scripts",
   ],
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testEnvironment: "jsdom",
@@ -133,21 +130,6 @@ export const baseJestConfig: Config = {
     "/plugin-sdk-ts/tests/",
   ],
 };
-
-export function createScopedCoverageReporters(
-  scope: string,
-): Config["reporters"] {
-  return [
-    "default",
-    [
-      "jest-junit",
-      {
-        ...junitReporterOptions,
-        outputDirectory: `coverage/${scope}`,
-      },
-    ],
-  ];
-}
 
 export function createScopedProjectConfig(
   definition: ScopedProjectDefinition,
@@ -168,10 +150,7 @@ export function createScopedProjectConfig(
       definition.coverageThreshold ?? {
         global: baseJestConfig.coverageThreshold?.global ?? {},
       },
-    reporters:
-      definition.reporters ??
-      createScopedCoverageReporters(definition.displayName),
-    roots: definition.roots,
+    roots: definition.roots ?? projectBase.roots,
   };
 }
 
